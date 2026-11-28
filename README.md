@@ -58,12 +58,6 @@ Run the GUI:
 ./ipatool-webGUI-arm64-macOS gui
 ```
 
-For the IPA installer to work, you also need `libimobiledevice`:
-
-```shell
-brew install libimobiledevice
-```
-
 If you want to install it as the `ipatool` command:
 
 ```shell
@@ -86,9 +80,6 @@ A Windows build ships as `ipatool.exe`. Double-click `ipatool-gui.bat` (or run
 - The App Store protocol is private and can change without notice.
 - Downloaded App Store packages remain encrypted and are tied to the Apple ID
   that acquired them.
-- Installing `.ipa` from the GUI "Install to device" tab requires
-  `libimobiledevice` (`ideviceinstaller`, `idevice_id`, `idevicedeviceinfo`) on
-  the machine that has the connected iOS device.
 - You are responsible for following Apple's terms and applicable law.
 
 ## Credits and license
