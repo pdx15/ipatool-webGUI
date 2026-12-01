@@ -3,7 +3,7 @@
 [![ViewCount](https://views.whatilearened.today/views/github/pdx15/ipatool-webGUI.svg)](https://github.com/pdx15/ipatool-webGUI)
 [![Donations Page](https://github.com/andry81-cache/gh-content-static-cache/raw/master/common/badges/donate/donate.svg)](https://github.com/pdx15/ipatool-webGUI#%D0%B4%D0%BE%D0%BD%D0%B0%D1%82donate)
 
-![EN](https://img.shields.io/badge/LOC:-EN-blue) ![RU](https://img.shields.io/badge/RU-blue) ![DE](https://img.shields.io/badge/DE-blue) ![VI](https://img.shields.io/badge/VI-blue) ![HI](https://img.shields.io/badge/HI-blue) ![ZH](https://img.shields.io/badge/ZH-blue)
+![EN](https://img.shields.io/badge/LOC:-EN-blue) ![RU](https://img.shields.io/badge/RU-blue) ![DE](https://img.shields.io/badge/DE-blue) ![VI](https://img.shields.io/badge/VI-blue) ![HI](https://img.shields.io/badge/HI-blue) ![ZH](https://img.shields.io/badge/ZH-blue) ![JA](https://img.shields.io/badge/JA-blue) ![ES](https://img.shields.io/badge/ES-blue)
 
 # ipatool webGUI
 Download for macOS/windows - https://github.com/pdx15/ipatool-webGUI/releases
@@ -41,7 +41,14 @@ upstream `ipatool` maintainers.
   browser; its at-rest protection relies on the operating system's file
   permissions. A file-backed session encrypted earlier with a different,
   manually entered passphrase may need one new Apple ID login.
-- Multilanguage interface, dark and light themes.
+- **Developer mode** tab (off by default) that logs the browser/server
+  exchange like a network panel: method, path, status, response time and
+  body size, with a click-through preview of the response body. The log is
+  kept in memory only and can be saved to a text file (whole log or a single
+  entry) from the tab.
+- Multilanguage interface (English, Russian, German, Spanish, Japanese,
+  Vietnamese, Hindi, Chinese) with a language drop-down in the header, dark and
+  light themes.
 
 ## Install
 

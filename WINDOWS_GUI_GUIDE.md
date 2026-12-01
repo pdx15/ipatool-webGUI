@@ -44,3 +44,13 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
 6. **Install `.IPA` on a connected iOS device:**
    - Automatically detects connected iPhone/iPad devices with `libimobiledevice`.
    - Upload (or reuse) a downloaded `.IPA` and install it with `ideviceinstaller`.
+
+7. **Developer Mode (server response log):**
+   - Disabled by default; nothing is recorded until you switch it on, and the
+     preference is remembered between launches.
+   - Lists every browser/server exchange: method, path, HTTP status, response
+     time and body size. Click a row to read the request and response bodies.
+   - Filter by text, hide successful calls, pause the recording, or save the
+     whole log / the selected entry to a text file.
+   - The log lives in the browser tab's memory only (last 200 calls) and is
+     never uploaded anywhere.

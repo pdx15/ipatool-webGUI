@@ -143,27 +143,167 @@ async function initLocalization() {
   setActiveLanguage(code);
 }
 
-// Cycles through the languages listed in index.json and remembers the choice.
-async function toggleLanguage() {
-  const order = availableLanguages();
-  if (order.length < 2) return;
-  const next = order[(order.indexOf(state.lang) + 1) % order.length];
-  if (!next || next === state.lang) return;
+// Name of a language as its speakers write it. index.json carries the names so
+// the menu is complete before any dictionary is fetched; a newly added language
+// still shows up as its code in upper case.
+function languageName(code) {
+  const names = (LOCALIZATION.manifest && LOCALIZATION.manifest.names) || {};
+  return names[code] || getLangMeta(code).name || String(code).toUpperCase();
+}
 
+function languageMenu() {
+  return document.getElementById('lang-menu');
+}
+
+// Builds one entry per language from index.json, current language marked.
+function renderLanguageMenu() {
+  const menu = languageMenu();
+  if (!menu) return;
+
+  menu.textContent = '';
+  menu.setAttribute('aria-label', t('lang_toggle_title'));
+
+  availableLanguages().forEach(code => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'lang-option' + (code === state.lang ? ' is_active' : '');
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', code === state.lang ? 'true' : 'false');
+    option.dataset.lang = code;
+    option.addEventListener('click', () => selectLanguage(code));
+
+    const name = document.createElement('span');
+    name.className = 'lang-option-name';
+    name.textContent = languageName(code);
+
+    const tag = document.createElement('span');
+    tag.className = 'lang-option-code';
+    tag.textContent = String(code).toUpperCase();
+
+    const check = document.createElement('span');
+    check.className = 'lang-option-check';
+    check.textContent = code === state.lang ? '✓' : '';
+    check.setAttribute('aria-hidden', 'true');
+
+    option.append(name, tag, check);
+    menu.appendChild(option);
+  });
+}
+
+function setLanguageMenuOpen(open) {
+  const menu = languageMenu();
+  const button = document.getElementById('lang-toggle');
+  const wrapper = document.getElementById('lang-select');
+  if (!menu) return;
+
+  if (open) renderLanguageMenu();
+  menu.hidden = !open;
+  if (wrapper) wrapper.classList.toggle('is_open', !!open);
+  if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+// Moves the focus inside the open menu, wrapping around at both ends.
+function focusLanguageOption(delta) {
+  const menu = languageMenu();
+  if (!menu) return;
+  const options = Array.from(menu.querySelectorAll('.lang-option'));
+  if (!options.length) return;
+
+  const current = options.indexOf(document.activeElement);
+  const next = current === -1
+    ? (delta > 0 ? 0 : options.length - 1)
+    : (current + delta + options.length) % options.length;
+  options[next].focus();
+}
+
+function toggleLanguageMenu(event) {
+  if (event) event.stopPropagation();
+  const menu = languageMenu();
+  const willOpen = !!menu && menu.hidden;
+  setLanguageMenuOpen(willOpen);
+  if (!willOpen) return;
+
+  const target = menu.querySelector('.lang-option.is_active') || menu.querySelector('.lang-option');
+  if (target) target.focus();
+}
+
+// Loads the chosen language, remembers it and repaints the interface.
+async function selectLanguage(code) {
   const langButton = document.getElementById('lang-toggle');
+  setLanguageMenuOpen(false);
+  if (langButton) langButton.focus();
+  if (!code || code === state.lang) return;
+
   if (langButton) langButton.disabled = true;
   try {
-    await loadLocale(next);
+    await loadLocale(code);
   } catch (err) {
-    console.warn(`Failed to switch language to "${next}":`, err);
-    if (langButton) langButton.disabled = false;
+    console.warn(`Failed to switch language to "${code}":`, err);
     return;
+  } finally {
+    if (langButton) langButton.disabled = false;
   }
-  if (langButton) langButton.disabled = false;
 
-  localStorage.setItem('ipatool_lang', next);
-  setActiveLanguage(next);
+  try {
+    localStorage.setItem('ipatool_lang', code);
+  } catch (err) {
+    console.warn('Could not remember the selected language:', err);
+  }
+  setActiveLanguage(code);
   applyLanguage();
+}
+
+// Called once after the markup is ready: closes the menu on an outside click or
+// Escape and lets the arrow keys walk the list.
+function initLanguageMenu() {
+  const langMenu = languageMenu();
+  const langButton = document.getElementById('lang-toggle');
+
+  renderLanguageMenu();
+  setLanguageMenuOpen(false);
+
+  document.addEventListener('click', (event) => {
+    const wrapper = document.getElementById('lang-select');
+    const target = event.target;
+    if (wrapper && target instanceof Node && wrapper.contains(target)) return;
+    setLanguageMenuOpen(false);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const menu = languageMenu();
+    if (!menu || menu.hidden) return;
+    setLanguageMenuOpen(false);
+    if (langButton) langButton.focus();
+  });
+
+  if (langButton) {
+    langButton.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const menu = languageMenu();
+      if (!menu || menu.hidden) setLanguageMenuOpen(true);
+      focusLanguageOption(event.key === 'ArrowDown' ? 1 : -1);
+    });
+  }
+
+  if (langMenu) {
+    langMenu.addEventListener('keydown', (event) => {
+      const menu = languageMenu();
+      if (!menu) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        focusLanguageOption(event.key === 'ArrowDown' ? 1 : -1);
+      } else if (event.key === 'Home' || event.key === 'End') {
+        event.preventDefault();
+        const options = Array.from(menu.querySelectorAll('.lang-option'));
+        const target = event.key === 'Home' ? options[0] : options[options.length - 1];
+        if (target) target.focus();
+      } else if (event.key === 'Tab') {
+        setLanguageMenuOpen(false);
+      }
+    });
+  }
 }
 
 // Apply UI Localization
@@ -194,9 +334,11 @@ function applyLanguage() {
 
   const langLabel = document.getElementById('lang-label');
   if (langLabel) langLabel.textContent = state.lang.toUpperCase();
+  renderLanguageMenu();
 
   // Re-render purchase history so table buttons/meta follow the language.
   if (typeof renderPurchases === 'function') renderPurchases();
+  if (typeof renderDevmode === 'function') renderDevmode();
   if (typeof renderVersionsPage === 'function' && state.versionsPage) renderVersionsPage();
 
   // Refresh dynamic account labels as well as the static translated markup.
@@ -251,6 +393,10 @@ function switchTab(tabName) {
 
   if (tabName === 'install') {
     refreshInstallDevices();
+  }
+
+  if (tabName === 'devmode') {
+    renderDevmode();
   }
 
   if (tabName === 'purchases') {
@@ -3564,6 +3710,371 @@ function pollInstallJob(jobId) {
 }
 
 // ==========================================
+// Developer mode: server response log
+// ==========================================
+// Everything the interface learns from the backend arrives as a request to
+// /api/…, so one wrapper around fetch sees all of it. Recording is off until
+// the user turns it on: responses can carry account data, and an always-on
+// buffer would quietly grow in the background for every user.
+
+const DEVLOG_LIMIT = 200;
+const DEVLOG_BODY_LIMIT = 512 * 1024;
+
+const devlog = {
+  enabled: false,
+  paused: false,
+  originalFetch: null,
+  entries: [],
+  seq: 0,
+  selectedId: null,
+};
+
+// A request that belongs to the log: same-origin API calls only, so locale
+// files and the release check do not push the real answers out of the buffer.
+function devlogPath(url) {
+  if (!url) return '';
+  try {
+    const parsed = new URL(url, window.location.href);
+    if (parsed.origin !== window.location.origin) return '';
+    if (!parsed.pathname.startsWith('/api/')) return '';
+    return parsed.pathname + parsed.search;
+  } catch (err) {
+    return '';
+  }
+}
+
+function describeDevlogRequest(input, init) {
+  let url = '';
+  let method = 'GET';
+
+  if (typeof input === 'string') {
+    url = input;
+  } else if (input && typeof input.url === 'string') {
+    url = input.url;
+    method = input.method || method;
+  }
+
+  if (init && init.method) method = String(init.method);
+
+  let body = '';
+  if (init && typeof init.body === 'string') body = init.body;
+
+  return { url, method: method.toUpperCase(), body };
+}
+
+function devlogByteLength(text) {
+  if (!text) return 0;
+  try {
+    return new TextEncoder().encode(text).length;
+  } catch (err) {
+    return text.length;
+  }
+}
+
+// Pretty-print JSON when the body is JSON, otherwise keep it as it arrived.
+function devlogPretty(text) {
+  if (!text) return '';
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch (err) {
+    return text;
+  }
+}
+
+function devlogTime(at) {
+  try {
+    return at.toLocaleTimeString(undefined, { hour12: false });
+  } catch (err) {
+    return at.toISOString().slice(11, 19);
+  }
+}
+
+function installDevlogRecorder() {
+  if (devlog.originalFetch || typeof window.fetch !== 'function') return;
+
+  devlog.originalFetch = window.fetch.bind(window);
+
+  window.fetch = async function devlogFetch(input, init) {
+    const started = performance.now();
+    const request = describeDevlogRequest(input, init);
+    // The decision is made when the request starts, so a response that lands
+    // after the mode was switched off is not recorded.
+    const capture = devlog.enabled && !devlog.paused && devlogPath(request.url) !== '';
+
+    let response;
+    try {
+      response = await devlog.originalFetch(input, init);
+    } catch (err) {
+      if (capture) {
+        devlogRecord({
+          request,
+          status: 0,
+          ok: false,
+          ms: performance.now() - started,
+          body: '',
+          error: String((err && err.message) || err),
+        });
+      }
+      throw err;
+    }
+
+    if (capture) {
+      const ms = performance.now() - started;
+      // A copy is read, so the caller still owns the original body.
+      response.clone().text()
+        .then(body => devlogRecord({ request, status: response.status, ok: response.ok, ms, body, error: '' }))
+        .catch(() => devlogRecord({
+          request,
+          status: response.status,
+          ok: response.ok,
+          ms,
+          body: '',
+          error: t('devmode_body_unreadable'),
+        }));
+    }
+
+    return response;
+  };
+}
+
+function devlogRecord(result) {
+  if (!devlog.enabled || devlog.paused) return;
+
+  const body = typeof result.body === 'string' ? result.body : '';
+  const truncated = body.length > DEVLOG_BODY_LIMIT;
+
+  devlog.entries.push({
+    id: ++devlog.seq,
+    at: new Date(),
+    method: result.request.method,
+    url: result.request.url,
+    path: devlogPath(result.request.url),
+    status: result.status,
+    ok: !!result.ok,
+    ms: Math.round(result.ms),
+    bytes: devlogByteLength(body),
+    body: truncated ? body.slice(0, DEVLOG_BODY_LIMIT) : body,
+    truncated,
+    requestBody: result.request.body,
+    error: result.error || '',
+  });
+
+  if (devlog.entries.length > DEVLOG_LIMIT) {
+    devlog.entries.splice(0, devlog.entries.length - DEVLOG_LIMIT);
+  }
+
+  if (state.activeTab === 'devmode') {
+    renderDevmode();
+  } else {
+    const count = document.getElementById('devmode-count');
+    if (count) count.textContent = String(devlog.entries.length);
+  }
+}
+
+function devlogVisibleEntries() {
+  const filterEl = document.getElementById('devmode-filter');
+  const errorsEl = document.getElementById('devmode-errors-only');
+  const needle = ((filterEl && filterEl.value) || '').trim().toLowerCase();
+  const errorsOnly = !!(errorsEl && errorsEl.checked);
+
+  return devlog.entries.filter(entry => {
+    if (errorsOnly && entry.ok && !entry.error) return false;
+    if (!needle) return true;
+    const haystack = `${entry.path} ${entry.requestBody} ${entry.body}`.toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
+function devlogEntryText(entry) {
+  const lines = [];
+  lines.push(`### ${entry.method} ${entry.path}`);
+  lines.push(`# ${t('devmode_col_time')}: ${entry.at.toISOString()}`);
+  lines.push(`# ${t('devmode_col_status')}: ${entry.error ? `error — ${entry.error}` : entry.status}`);
+  lines.push(`# ${entry.ms} ${t('devmode_col_ms')} · ${entry.bytes} ${t('devmode_col_size')}`);
+  lines.push(`# URL: ${entry.url}`);
+  if (entry.truncated) lines.push(`# ${t('devmode_truncated')}`);
+
+  if (entry.requestBody) {
+    lines.push('', '# request:', devlogPretty(entry.requestBody));
+  }
+
+  lines.push('', '# response:', devlogPretty(entry.body) || '(empty)');
+
+  return lines.join('\n');
+}
+
+function devlogRow(entry) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'devmode-row';
+  if (entry.id === devlog.selectedId) row.classList.add('is_selected');
+  if (entry.error || entry.status >= 400 || entry.status === 0) row.classList.add('is_error');
+  row.addEventListener('click', () => {
+    devlog.selectedId = entry.id;
+    renderDevmode();
+  });
+
+  const cells = [
+    ['devmode-cell devmode-cell-time', devlogTime(entry.at)],
+    ['devmode-cell devmode-cell-request', `${entry.method} ${entry.path}`],
+    ['devmode-cell devmode-cell-status', entry.error ? 'ERR' : String(entry.status)],
+    ['devmode-cell devmode-cell-num', String(entry.ms)],
+    ['devmode-cell devmode-cell-num', String(entry.bytes)],
+  ];
+
+  cells.forEach(([className, text]) => {
+    const cell = document.createElement('span');
+    cell.className = className;
+    cell.textContent = text;
+    row.appendChild(cell);
+  });
+
+  return row;
+}
+
+function renderDevmode() {
+  const list = document.getElementById('devmode-list');
+  if (!list) return;
+
+  const entries = devlogVisibleEntries();
+  const empty = document.getElementById('devmode-empty');
+  const count = document.getElementById('devmode-count');
+
+  if (count) count.textContent = String(devlog.entries.length);
+  if (empty) empty.hidden = entries.length > 0;
+
+  list.textContent = '';
+  // Newest first, like the network panel of the developer tools.
+  entries.slice().reverse().forEach(entry => list.appendChild(devlogRow(entry)));
+
+  const selected = devlog.entries.find(entry => entry.id === devlog.selectedId);
+  devlogShowDetail(selected || null);
+}
+
+function devlogShowDetail(entry) {
+  const title = document.getElementById('devmode-detail-title');
+  const body = document.getElementById('devmode-detail-body');
+  if (!title || !body) return;
+
+  if (!entry) {
+    title.textContent = t('devmode_no_selection');
+    title.removeAttribute('title');
+    body.textContent = '';
+    return;
+  }
+
+  const status = entry.error ? `ERR · ${entry.error}` : String(entry.status);
+  title.textContent = `${entry.method} ${entry.path} · ${status} · ${entry.ms} ${t('devmode_col_ms')}`;
+  title.setAttribute('title', entry.url);
+  body.textContent = devlogEntryText(entry);
+}
+
+function setDevmodeEnabled(enabled) {
+  devlog.enabled = !!enabled;
+  try {
+    localStorage.setItem('ipatool_devmode', devlog.enabled ? '1' : '0');
+  } catch (err) {
+    // A blocked storage only costs the preference, not the log itself.
+  }
+
+  if (!devlog.enabled) {
+    devlog.entries = [];
+    devlog.selectedId = null;
+    devlog.paused = false;
+
+    ['devmode-pause', 'devmode-errors-only'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.checked = false;
+    });
+    const filter = document.getElementById('devmode-filter');
+    if (filter) filter.value = '';
+  }
+
+  applyDevmodeVisibility();
+  renderDevmode();
+}
+
+function applyDevmodeVisibility() {
+  const toggle = document.getElementById('devmode-enabled');
+  if (toggle) toggle.checked = devlog.enabled;
+  const panel = document.getElementById('devmode-panel');
+  if (panel) panel.hidden = !devlog.enabled;
+  const hint = document.getElementById('devmode-offhint');
+  if (hint) hint.hidden = devlog.enabled;
+}
+
+function setDevmodePaused(paused) {
+  devlog.paused = !!paused;
+}
+
+function clearDevmodeLog() {
+  devlog.entries = [];
+  devlog.selectedId = null;
+  renderDevmode();
+}
+
+function devlogFileName() {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
+  return `ipatool-devmode-${stamp}.txt`;
+}
+
+function downloadTextFile(filename, text) {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Writes the log (or the one selected answer) as a plain text file, so a slow
+// lookup can be handed over without screenshots.
+function saveDevmodeLog(scope) {
+  if (!devlog.entries.length) {
+    showToast(t('devmode_nothing_to_save'), 'warning');
+    return;
+  }
+
+  let entries = devlog.entries;
+  if (scope === 'selected') {
+    const entry = devlog.entries.find(item => item.id === devlog.selectedId);
+    if (!entry) {
+      showToast(t('devmode_select_first'), 'warning');
+      return;
+    }
+    entries = [entry];
+  }
+
+  const header = [
+    `# ipatool webGUI — ${t('tab_devmode')}`,
+    `# ${new Date().toISOString()}`,
+    `# ${entries.length} / ${devlog.entries.length}`,
+    '',
+  ];
+
+  downloadTextFile(devlogFileName(), header.join('\n') + entries.map(devlogEntryText).join('\n\n'));
+  showToast(t('devmode_saved'), 'success');
+}
+
+function initDevmode() {
+  try {
+    devlog.enabled = localStorage.getItem('ipatool_devmode') === '1';
+  } catch (err) {
+    devlog.enabled = false;
+  }
+
+  applyDevmodeVisibility();
+  renderDevmode();
+}
+
+// Installed at load time: the wrapper has to be in place before the first
+// request of the page, otherwise the startup answers are missing from the log.
+installDevlogRecorder();
+
+// ==========================================
 // Initialization
 // ==========================================
 
@@ -3571,6 +4082,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   await initLocalization();
   applyTheme();
   applyLanguage();
+  initLanguageMenu();
+  initDevmode();
   fetchStatus();
   checkICloudStatus();
   renderDownloadsTab();
