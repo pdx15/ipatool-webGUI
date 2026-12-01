@@ -125,6 +125,13 @@
         </svg>
         <span data-i18n="tab_guide">Инструкция и FAQ</span>
       </button>
+      <button class="tab-btn" data-tab="devmode" onclick="switchTab('devmode')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="16 18 22 12 16 6"></polyline>
+          <polyline points="8 6 2 12 8 18"></polyline>
+        </svg>
+        <span data-i18n="tab_devmode">Режим разработчика</span>
+      </button>
       <button class="tab-btn" data-tab="donate" onclick="switchTab('donate')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
@@ -1065,6 +1072,67 @@
           </div>
         </div>
 
+      </div>
+    </section>
+
+    <!-- TAB: Developer mode -->
+    <section id="tab-devmode" class="tab-content">
+      <div class="card">
+        <div class="devmode-header">
+          <div>
+            <h2 data-i18n="devmode_title">Режим разработчика</h2>
+            <p class="text-secondary" data-i18n="devmode_desc">Показывает ответы сервера так же, как вкладка Network в инструментах разработчика. Запись включается вручную, живёт в памяти этой страницы и очищается при выключении режима.</p>
+          </div>
+          <label class="purchases-hidden-toggle devmode-switch">
+            <input type="checkbox" id="devmode-enabled" onchange="setDevmodeEnabled(this.checked)">
+            <span class="purchases-hidden-toggle-track"><span class="purchases-hidden-toggle-thumb"></span></span>
+            <span class="purchases-hidden-toggle-label" data-i18n="devmode_enable">Включить режим</span>
+          </label>
+        </div>
+
+        <p id="devmode-offhint" class="devmode-offhint" data-i18n="devmode_off_hint">Режим выключен. Включите его, чтобы начать запись ответов сервера.</p>
+
+        <div id="devmode-panel" class="devmode-panel" hidden>
+          <div class="devmode-toolbar">
+            <input type="search" id="devmode-filter" class="devmode-filter" data-i18n-placeholder="devmode_filter" placeholder="Фильтр по пути или телу ответа" oninput="renderDevmode(true)">
+            <label class="devmode-check">
+              <input type="checkbox" id="devmode-errors-only" onchange="renderDevmode(true)">
+              <span data-i18n="devmode_errors_only">Только ошибки</span>
+            </label>
+            <label class="devmode-check">
+              <input type="checkbox" id="devmode-pause" onchange="setDevmodePaused(this.checked)">
+              <span data-i18n="devmode_pause">Пауза</span>
+            </label>
+            <button class="btn btn-outline btn-sm" onclick="clearDevmodeLog()" data-i18n="devmode_clear">Очистить</button>
+            <button class="btn btn-outline btn-sm" onclick="saveDevmodeLog('selected')" data-i18n="devmode_save_selected">Сохранить выбранный</button>
+            <button class="btn btn-primary btn-sm" onclick="saveDevmodeLog('all')" data-i18n="devmode_save_all">Сохранить журнал</button>
+          </div>
+
+          <div class="devmode-body">
+            <div class="devmode-list-wrap">
+              <div class="devmode-list-head">
+                <span data-i18n="devmode_col_time">Время</span>
+                <span data-i18n="devmode_col_request">Запрос</span>
+                <span data-i18n="devmode_col_status">Статус</span>
+                <span data-i18n="devmode_col_ms">мс</span>
+                <span data-i18n="devmode_col_size">Байт</span>
+              </div>
+              <div id="devmode-list" class="devmode-list"></div>
+              <p class="devmode-empty" id="devmode-empty" data-i18n="devmode_empty">Записей пока нет. Сделайте любой запрос в интерфейсе.</p>
+            </div>
+            <div class="devmode-detail">
+              <div class="devmode-detail-head">
+                <span id="devmode-detail-title" data-i18n="devmode_no_selection">Запись не выбрана</span>
+              </div>
+              <pre id="devmode-detail-body" class="devmode-detail-body"></pre>
+            </div>
+          </div>
+
+          <p class="devmode-counter">
+            <span id="devmode-count">0</span>
+            <span data-i18n="devmode_counter">записей в журнале</span>
+          </p>
+        </div>
       </div>
     </section>
 

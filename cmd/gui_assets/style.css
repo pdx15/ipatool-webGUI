@@ -2216,3 +2216,243 @@ body {
 }
 
 
+
+/* ==========================================
+   Developer mode: server response log
+   ========================================== */
+
+.devmode-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.devmode-header h2 {
+  margin: 0 0 6px;
+  font-size: 1.1rem;
+}
+
+.devmode-header p {
+  margin: 0;
+  max-width: 62ch;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.devmode-switch {
+  flex-shrink: 0;
+}
+
+.devmode-offhint {
+  margin: 0;
+  padding: 28px 16px;
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius-md);
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
+
+.devmode-panel[hidden] {
+  display: none;
+}
+
+.devmode-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.devmode-filter {
+  flex: 1 1 220px;
+  min-width: 160px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  font-family: var(--font-sans);
+}
+
+.devmode-filter:focus {
+  outline: none;
+  border-color: rgba(59, 130, 246, 0.6);
+}
+
+.devmode-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.devmode-check input {
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
+
+.devmode-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.devmode-list-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-input);
+}
+
+.devmode-list-head,
+.devmode-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) 54px 54px 64px;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 10px;
+}
+
+.devmode-list-head {
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-color);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.devmode-list {
+  overflow-y: auto;
+  max-height: 480px;
+}
+
+.devmode-row {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.devmode-row:last-child {
+  border-bottom: none;
+}
+
+.devmode-row:hover {
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.devmode-row.is_selected {
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.devmode-row.is_error {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.devmode-row.is_error.is_selected {
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.devmode-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.devmode-cell-time,
+.devmode-cell-num {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.devmode-cell-request {
+  font-family: monospace;
+  font-size: 0.76rem;
+}
+
+.devmode-cell-status {
+  font-weight: 600;
+}
+
+.devmode-row.is_error .devmode-cell-status {
+  color: #ef4444;
+}
+
+.devmode-empty {
+  margin: 0;
+  padding: 24px 12px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+}
+
+.devmode-detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-input);
+}
+
+.devmode-detail-head {
+  padding: 7px 10px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-color);
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.devmode-detail-body {
+  flex: 1;
+  margin: 0;
+  padding: 12px;
+  max-height: 480px;
+  overflow: auto;
+  font-family: monospace;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.devmode-counter {
+  margin: 10px 0 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 900px) {
+  .devmode-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .devmode-detail-body {
+    max-height: 320px;
+  }
+}

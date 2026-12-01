@@ -197,6 +197,7 @@ function applyLanguage() {
 
   // Re-render purchase history so table buttons/meta follow the language.
   if (typeof renderPurchases === 'function') renderPurchases();
+  if (typeof renderDevmode === 'function') renderDevmode();
   if (typeof renderVersionsPage === 'function' && state.versionsPage) renderVersionsPage();
 
   // Refresh dynamic account labels as well as the static translated markup.
@@ -251,6 +252,10 @@ function switchTab(tabName) {
 
   if (tabName === 'install') {
     refreshInstallDevices();
+  }
+
+  if (tabName === 'devmode') {
+    renderDevmode();
   }
 
   if (tabName === 'purchases') {
@@ -3564,6 +3569,371 @@ function pollInstallJob(jobId) {
 }
 
 // ==========================================
+// Developer mode: server response log
+// ==========================================
+// Everything the interface learns from the backend arrives as a request to
+// /api/…, so one wrapper around fetch sees all of it. Recording is off until
+// the user turns it on: responses can carry account data, and an always-on
+// buffer would quietly grow in the background for every user.
+
+const DEVLOG_LIMIT = 200;
+const DEVLOG_BODY_LIMIT = 512 * 1024;
+
+const devlog = {
+  enabled: false,
+  paused: false,
+  originalFetch: null,
+  entries: [],
+  seq: 0,
+  selectedId: null,
+};
+
+// A request that belongs to the log: same-origin API calls only, so locale
+// files and the release check do not push the real answers out of the buffer.
+function devlogPath(url) {
+  if (!url) return '';
+  try {
+    const parsed = new URL(url, window.location.href);
+    if (parsed.origin !== window.location.origin) return '';
+    if (!parsed.pathname.startsWith('/api/')) return '';
+    return parsed.pathname + parsed.search;
+  } catch (err) {
+    return '';
+  }
+}
+
+function describeDevlogRequest(input, init) {
+  let url = '';
+  let method = 'GET';
+
+  if (typeof input === 'string') {
+    url = input;
+  } else if (input && typeof input.url === 'string') {
+    url = input.url;
+    method = input.method || method;
+  }
+
+  if (init && init.method) method = String(init.method);
+
+  let body = '';
+  if (init && typeof init.body === 'string') body = init.body;
+
+  return { url, method: method.toUpperCase(), body };
+}
+
+function devlogByteLength(text) {
+  if (!text) return 0;
+  try {
+    return new TextEncoder().encode(text).length;
+  } catch (err) {
+    return text.length;
+  }
+}
+
+// Pretty-print JSON when the body is JSON, otherwise keep it as it arrived.
+function devlogPretty(text) {
+  if (!text) return '';
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch (err) {
+    return text;
+  }
+}
+
+function devlogTime(at) {
+  try {
+    return at.toLocaleTimeString(undefined, { hour12: false });
+  } catch (err) {
+    return at.toISOString().slice(11, 19);
+  }
+}
+
+function installDevlogRecorder() {
+  if (devlog.originalFetch || typeof window.fetch !== 'function') return;
+
+  devlog.originalFetch = window.fetch.bind(window);
+
+  window.fetch = async function devlogFetch(input, init) {
+    const started = performance.now();
+    const request = describeDevlogRequest(input, init);
+    // The decision is made when the request starts, so a response that lands
+    // after the mode was switched off is not recorded.
+    const capture = devlog.enabled && !devlog.paused && devlogPath(request.url) !== '';
+
+    let response;
+    try {
+      response = await devlog.originalFetch(input, init);
+    } catch (err) {
+      if (capture) {
+        devlogRecord({
+          request,
+          status: 0,
+          ok: false,
+          ms: performance.now() - started,
+          body: '',
+          error: String((err && err.message) || err),
+        });
+      }
+      throw err;
+    }
+
+    if (capture) {
+      const ms = performance.now() - started;
+      // A copy is read, so the caller still owns the original body.
+      response.clone().text()
+        .then(body => devlogRecord({ request, status: response.status, ok: response.ok, ms, body, error: '' }))
+        .catch(() => devlogRecord({
+          request,
+          status: response.status,
+          ok: response.ok,
+          ms,
+          body: '',
+          error: t('devmode_body_unreadable'),
+        }));
+    }
+
+    return response;
+  };
+}
+
+function devlogRecord(result) {
+  if (!devlog.enabled || devlog.paused) return;
+
+  const body = typeof result.body === 'string' ? result.body : '';
+  const truncated = body.length > DEVLOG_BODY_LIMIT;
+
+  devlog.entries.push({
+    id: ++devlog.seq,
+    at: new Date(),
+    method: result.request.method,
+    url: result.request.url,
+    path: devlogPath(result.request.url),
+    status: result.status,
+    ok: !!result.ok,
+    ms: Math.round(result.ms),
+    bytes: devlogByteLength(body),
+    body: truncated ? body.slice(0, DEVLOG_BODY_LIMIT) : body,
+    truncated,
+    requestBody: result.request.body,
+    error: result.error || '',
+  });
+
+  if (devlog.entries.length > DEVLOG_LIMIT) {
+    devlog.entries.splice(0, devlog.entries.length - DEVLOG_LIMIT);
+  }
+
+  if (state.activeTab === 'devmode') {
+    renderDevmode();
+  } else {
+    const count = document.getElementById('devmode-count');
+    if (count) count.textContent = String(devlog.entries.length);
+  }
+}
+
+function devlogVisibleEntries() {
+  const filterEl = document.getElementById('devmode-filter');
+  const errorsEl = document.getElementById('devmode-errors-only');
+  const needle = ((filterEl && filterEl.value) || '').trim().toLowerCase();
+  const errorsOnly = !!(errorsEl && errorsEl.checked);
+
+  return devlog.entries.filter(entry => {
+    if (errorsOnly && entry.ok && !entry.error) return false;
+    if (!needle) return true;
+    const haystack = `${entry.path} ${entry.requestBody} ${entry.body}`.toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
+function devlogEntryText(entry) {
+  const lines = [];
+  lines.push(`### ${entry.method} ${entry.path}`);
+  lines.push(`# ${t('devmode_col_time')}: ${entry.at.toISOString()}`);
+  lines.push(`# ${t('devmode_col_status')}: ${entry.error ? `error — ${entry.error}` : entry.status}`);
+  lines.push(`# ${entry.ms} ${t('devmode_col_ms')} · ${entry.bytes} ${t('devmode_col_size')}`);
+  lines.push(`# URL: ${entry.url}`);
+  if (entry.truncated) lines.push(`# ${t('devmode_truncated')}`);
+
+  if (entry.requestBody) {
+    lines.push('', '# request:', devlogPretty(entry.requestBody));
+  }
+
+  lines.push('', '# response:', devlogPretty(entry.body) || '(empty)');
+
+  return lines.join('\n');
+}
+
+function devlogRow(entry) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'devmode-row';
+  if (entry.id === devlog.selectedId) row.classList.add('is_selected');
+  if (entry.error || entry.status >= 400 || entry.status === 0) row.classList.add('is_error');
+  row.addEventListener('click', () => {
+    devlog.selectedId = entry.id;
+    renderDevmode();
+  });
+
+  const cells = [
+    ['devmode-cell devmode-cell-time', devlogTime(entry.at)],
+    ['devmode-cell devmode-cell-request', `${entry.method} ${entry.path}`],
+    ['devmode-cell devmode-cell-status', entry.error ? 'ERR' : String(entry.status)],
+    ['devmode-cell devmode-cell-num', String(entry.ms)],
+    ['devmode-cell devmode-cell-num', String(entry.bytes)],
+  ];
+
+  cells.forEach(([className, text]) => {
+    const cell = document.createElement('span');
+    cell.className = className;
+    cell.textContent = text;
+    row.appendChild(cell);
+  });
+
+  return row;
+}
+
+function renderDevmode() {
+  const list = document.getElementById('devmode-list');
+  if (!list) return;
+
+  const entries = devlogVisibleEntries();
+  const empty = document.getElementById('devmode-empty');
+  const count = document.getElementById('devmode-count');
+
+  if (count) count.textContent = String(devlog.entries.length);
+  if (empty) empty.hidden = entries.length > 0;
+
+  list.textContent = '';
+  // Newest first, like the network panel of the developer tools.
+  entries.slice().reverse().forEach(entry => list.appendChild(devlogRow(entry)));
+
+  const selected = devlog.entries.find(entry => entry.id === devlog.selectedId);
+  devlogShowDetail(selected || null);
+}
+
+function devlogShowDetail(entry) {
+  const title = document.getElementById('devmode-detail-title');
+  const body = document.getElementById('devmode-detail-body');
+  if (!title || !body) return;
+
+  if (!entry) {
+    title.textContent = t('devmode_no_selection');
+    title.removeAttribute('title');
+    body.textContent = '';
+    return;
+  }
+
+  const status = entry.error ? `ERR · ${entry.error}` : String(entry.status);
+  title.textContent = `${entry.method} ${entry.path} · ${status} · ${entry.ms} ${t('devmode_col_ms')}`;
+  title.setAttribute('title', entry.url);
+  body.textContent = devlogEntryText(entry);
+}
+
+function setDevmodeEnabled(enabled) {
+  devlog.enabled = !!enabled;
+  try {
+    localStorage.setItem('ipatool_devmode', devlog.enabled ? '1' : '0');
+  } catch (err) {
+    // A blocked storage only costs the preference, not the log itself.
+  }
+
+  if (!devlog.enabled) {
+    devlog.entries = [];
+    devlog.selectedId = null;
+    devlog.paused = false;
+
+    ['devmode-pause', 'devmode-errors-only'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.checked = false;
+    });
+    const filter = document.getElementById('devmode-filter');
+    if (filter) filter.value = '';
+  }
+
+  applyDevmodeVisibility();
+  renderDevmode();
+}
+
+function applyDevmodeVisibility() {
+  const toggle = document.getElementById('devmode-enabled');
+  if (toggle) toggle.checked = devlog.enabled;
+  const panel = document.getElementById('devmode-panel');
+  if (panel) panel.hidden = !devlog.enabled;
+  const hint = document.getElementById('devmode-offhint');
+  if (hint) hint.hidden = devlog.enabled;
+}
+
+function setDevmodePaused(paused) {
+  devlog.paused = !!paused;
+}
+
+function clearDevmodeLog() {
+  devlog.entries = [];
+  devlog.selectedId = null;
+  renderDevmode();
+}
+
+function devlogFileName() {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
+  return `ipatool-devmode-${stamp}.txt`;
+}
+
+function downloadTextFile(filename, text) {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Writes the log (or the one selected answer) as a plain text file, so a slow
+// lookup can be handed over without screenshots.
+function saveDevmodeLog(scope) {
+  if (!devlog.entries.length) {
+    showToast(t('devmode_nothing_to_save'), 'warning');
+    return;
+  }
+
+  let entries = devlog.entries;
+  if (scope === 'selected') {
+    const entry = devlog.entries.find(item => item.id === devlog.selectedId);
+    if (!entry) {
+      showToast(t('devmode_select_first'), 'warning');
+      return;
+    }
+    entries = [entry];
+  }
+
+  const header = [
+    `# ipatool webGUI — ${t('tab_devmode')}`,
+    `# ${new Date().toISOString()}`,
+    `# ${entries.length} / ${devlog.entries.length}`,
+    '',
+  ];
+
+  downloadTextFile(devlogFileName(), header.join('\n') + entries.map(devlogEntryText).join('\n\n'));
+  showToast(t('devmode_saved'), 'success');
+}
+
+function initDevmode() {
+  try {
+    devlog.enabled = localStorage.getItem('ipatool_devmode') === '1';
+  } catch (err) {
+    devlog.enabled = false;
+  }
+
+  applyDevmodeVisibility();
+  renderDevmode();
+}
+
+// Installed at load time: the wrapper has to be in place before the first
+// request of the page, otherwise the startup answers are missing from the log.
+installDevlogRecorder();
+
+// ==========================================
 // Initialization
 // ==========================================
 
@@ -3571,6 +3941,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await initLocalization();
   applyTheme();
   applyLanguage();
+  initDevmode();
   fetchStatus();
   checkICloudStatus();
   renderDownloadsTab();
