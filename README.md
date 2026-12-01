@@ -47,7 +47,8 @@ upstream `ipatool` maintainers.
   kept in memory only and can be saved to a text file (whole log or a single
   entry) from the tab.
 - Multilanguage interface (English, Russian, German, Spanish, Japanese,
-  Vietnamese, Hindi, Chinese), dark and light themes.
+  Vietnamese, Hindi, Chinese) with a language drop-down in the header, dark and
+  light themes.
 
 ## Install
 

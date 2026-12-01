@@ -143,27 +143,167 @@ async function initLocalization() {
   setActiveLanguage(code);
 }
 
-// Cycles through the languages listed in index.json and remembers the choice.
-async function toggleLanguage() {
-  const order = availableLanguages();
-  if (order.length < 2) return;
-  const next = order[(order.indexOf(state.lang) + 1) % order.length];
-  if (!next || next === state.lang) return;
+// Name of a language as its speakers write it. index.json carries the names so
+// the menu is complete before any dictionary is fetched; a newly added language
+// still shows up as its code in upper case.
+function languageName(code) {
+  const names = (LOCALIZATION.manifest && LOCALIZATION.manifest.names) || {};
+  return names[code] || getLangMeta(code).name || String(code).toUpperCase();
+}
 
+function languageMenu() {
+  return document.getElementById('lang-menu');
+}
+
+// Builds one entry per language from index.json, current language marked.
+function renderLanguageMenu() {
+  const menu = languageMenu();
+  if (!menu) return;
+
+  menu.textContent = '';
+  menu.setAttribute('aria-label', t('lang_toggle_title'));
+
+  availableLanguages().forEach(code => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'lang-option' + (code === state.lang ? ' is_active' : '');
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', code === state.lang ? 'true' : 'false');
+    option.dataset.lang = code;
+    option.addEventListener('click', () => selectLanguage(code));
+
+    const name = document.createElement('span');
+    name.className = 'lang-option-name';
+    name.textContent = languageName(code);
+
+    const tag = document.createElement('span');
+    tag.className = 'lang-option-code';
+    tag.textContent = String(code).toUpperCase();
+
+    const check = document.createElement('span');
+    check.className = 'lang-option-check';
+    check.textContent = code === state.lang ? '✓' : '';
+    check.setAttribute('aria-hidden', 'true');
+
+    option.append(name, tag, check);
+    menu.appendChild(option);
+  });
+}
+
+function setLanguageMenuOpen(open) {
+  const menu = languageMenu();
+  const button = document.getElementById('lang-toggle');
+  const wrapper = document.getElementById('lang-select');
+  if (!menu) return;
+
+  if (open) renderLanguageMenu();
+  menu.hidden = !open;
+  if (wrapper) wrapper.classList.toggle('is_open', !!open);
+  if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+// Moves the focus inside the open menu, wrapping around at both ends.
+function focusLanguageOption(delta) {
+  const menu = languageMenu();
+  if (!menu) return;
+  const options = Array.from(menu.querySelectorAll('.lang-option'));
+  if (!options.length) return;
+
+  const current = options.indexOf(document.activeElement);
+  const next = current === -1
+    ? (delta > 0 ? 0 : options.length - 1)
+    : (current + delta + options.length) % options.length;
+  options[next].focus();
+}
+
+function toggleLanguageMenu(event) {
+  if (event) event.stopPropagation();
+  const menu = languageMenu();
+  const willOpen = !!menu && menu.hidden;
+  setLanguageMenuOpen(willOpen);
+  if (!willOpen) return;
+
+  const target = menu.querySelector('.lang-option.is_active') || menu.querySelector('.lang-option');
+  if (target) target.focus();
+}
+
+// Loads the chosen language, remembers it and repaints the interface.
+async function selectLanguage(code) {
   const langButton = document.getElementById('lang-toggle');
+  setLanguageMenuOpen(false);
+  if (langButton) langButton.focus();
+  if (!code || code === state.lang) return;
+
   if (langButton) langButton.disabled = true;
   try {
-    await loadLocale(next);
+    await loadLocale(code);
   } catch (err) {
-    console.warn(`Failed to switch language to "${next}":`, err);
-    if (langButton) langButton.disabled = false;
+    console.warn(`Failed to switch language to "${code}":`, err);
     return;
+  } finally {
+    if (langButton) langButton.disabled = false;
   }
-  if (langButton) langButton.disabled = false;
 
-  localStorage.setItem('ipatool_lang', next);
-  setActiveLanguage(next);
+  try {
+    localStorage.setItem('ipatool_lang', code);
+  } catch (err) {
+    console.warn('Could not remember the selected language:', err);
+  }
+  setActiveLanguage(code);
   applyLanguage();
+}
+
+// Called once after the markup is ready: closes the menu on an outside click or
+// Escape and lets the arrow keys walk the list.
+function initLanguageMenu() {
+  const langMenu = languageMenu();
+  const langButton = document.getElementById('lang-toggle');
+
+  renderLanguageMenu();
+  setLanguageMenuOpen(false);
+
+  document.addEventListener('click', (event) => {
+    const wrapper = document.getElementById('lang-select');
+    const target = event.target;
+    if (wrapper && target instanceof Node && wrapper.contains(target)) return;
+    setLanguageMenuOpen(false);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const menu = languageMenu();
+    if (!menu || menu.hidden) return;
+    setLanguageMenuOpen(false);
+    if (langButton) langButton.focus();
+  });
+
+  if (langButton) {
+    langButton.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const menu = languageMenu();
+      if (!menu || menu.hidden) setLanguageMenuOpen(true);
+      focusLanguageOption(event.key === 'ArrowDown' ? 1 : -1);
+    });
+  }
+
+  if (langMenu) {
+    langMenu.addEventListener('keydown', (event) => {
+      const menu = languageMenu();
+      if (!menu) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        focusLanguageOption(event.key === 'ArrowDown' ? 1 : -1);
+      } else if (event.key === 'Home' || event.key === 'End') {
+        event.preventDefault();
+        const options = Array.from(menu.querySelectorAll('.lang-option'));
+        const target = event.key === 'Home' ? options[0] : options[options.length - 1];
+        if (target) target.focus();
+      } else if (event.key === 'Tab') {
+        setLanguageMenuOpen(false);
+      }
+    });
+  }
 }
 
 // Apply UI Localization
@@ -194,6 +334,7 @@ function applyLanguage() {
 
   const langLabel = document.getElementById('lang-label');
   if (langLabel) langLabel.textContent = state.lang.toUpperCase();
+  renderLanguageMenu();
 
   // Re-render purchase history so table buttons/meta follow the language.
   if (typeof renderPurchases === 'function') renderPurchases();
@@ -3941,6 +4082,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await initLocalization();
   applyTheme();
   applyLanguage();
+  initLanguageMenu();
   initDevmode();
   fetchStatus();
   checkICloudStatus();

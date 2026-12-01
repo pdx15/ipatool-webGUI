@@ -47,10 +47,14 @@
         </svg>
       </button>
 
-      <!-- Language Switcher: cycles through the languages listed in assets/locales/index.json -->
-      <button id="lang-toggle" class="btn btn-outline btn-sm" onclick="toggleLanguage()" title="Switch language" data-i18n-title="lang_toggle_title">
-        <span id="lang-label">RU</span>
-      </button>
+      <!-- Language Switcher: the button opens the list from assets/locales/index.json -->
+      <div id="lang-select" class="lang-select">
+        <button id="lang-toggle" class="btn btn-outline btn-sm" onclick="toggleLanguageMenu(event)" aria-haspopup="listbox" aria-expanded="false" title="Switch language" data-i18n-title="lang_toggle_title">
+          <span id="lang-label">RU</span>
+          <svg class="lang-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div id="lang-menu" class="lang-menu" role="listbox" hidden></div>
+      </div>
     </div>
   </header>
 
