@@ -70,18 +70,17 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      Bonjour service is running (it comes with iTunes on Windows), what
      `idevice_id -n` answered and whether this PC is paired with the device over
      Wi-Fi, plus the steps to try on this system.
-   - **The bundled tools cannot list Wi-Fi devices.** The release ships
-     `libimobile-suite` builds of `idevice_id`/`ideviceinstaller`/`idevicepair`
-     that were compiled **without** the mDNS backend: `-n` is in their help, but
-     `idevice_id -d -n` prints nothing at all (no list, no debug output) even
-     when `dns-sd -L <mac>@fe80::… _apple-mobdev2._tcp local.` resolves the
-     phone to `iPhone-Name.local.:32498`. The GUI detects that by reading the
-     binaries (the `_apple-mobdev2`/`DNSServiceBrowse` strings) and says so in
-     the install tab instead of pretending the network is empty. The way out is
-     a build with mDNS support (drop-in replacement, select it with
-     `IPATOOL_IDEVICE_ID`/`IPATOOL_IDEVICEINSTALLER`, or just put the whole set
-     into `tools\`); `idevice_id -l` may also reach the phone through Apple's
-     Mobile Device service, in which case installs work without `-n`.
+   - **Wi-Fi discovery on Windows is done by Apple's service, not by the tools.**
+     `idevice_id -n` asks the usbmux service for the device list, and Apple's
+     `Apple Mobile Device Service` (AMDS) does the Bonjour work: the bundled
+     `libimobiledevice` has no mDNS code of its own, so a binary without
+     `_apple-mobdev2` strings is normal, not broken. If the diagnostics show the
+     phone advertising itself (`dns-sd -L` resolves `iPhone-Name.local.:32498`)
+     while `idevice_id -n` stays empty, the missing link is AMDS: restart
+     **Apple Mobile Device Service** in `services.msc`, keep iTunes open, and
+     press **Apply** on the "Sync with this iPhone over Wi-Fi" checkbox again.
+     Plain `idevice_id -l` hides network devices by design, so the diagnostics
+     ask for `-l -n`.
    - **Apple TV / tvOS:** the TV has no USB port, so it is paired over the
      network. On the Apple TV open Settings → Remotes and Devices → Remote App
      and Devices, press **Pair** next to the device in the GUI and type the PIN

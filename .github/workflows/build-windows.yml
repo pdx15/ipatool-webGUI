@@ -213,17 +213,6 @@ jobs:
           check_feature idevicepair --wireless "Apple TV pairing"
           check_feature ideviceinstaller --network "Wi-Fi installs"
 
-          # The help text of idevice_id mentions -n even in builds compiled without
-          # the mDNS backend, where "-n" silently prints nothing. Wi-Fi discovery is
-          # a shipped feature, so the scan code itself has to be in the binary.
-          for tool in idevice_id ideviceinstaller idevicepair; do
-            if grep -aq "_apple-mobdev2" "tools/$tool.exe" || grep -aq "DNSServiceBrowse" "tools/$tool.exe"; then
-              echo "$tool carries the mDNS scan code: yes" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "::error::$tool.exe has no mDNS scan code (no _apple-mobdev2/DNSServiceBrowse); Wi-Fi device discovery cannot work with this build"
-            fi
-          done
-
       - name: Assemble Windows distribution
         run: |
           DIST="ipatool-${{ needs.get_version.outputs.release_version }}-windows"

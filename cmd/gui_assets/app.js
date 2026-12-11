@@ -4512,7 +4512,6 @@ function renderInstallNetworkIssue(devices) {
   const hasNetworkDevice = (devices || []).some(dev => dev.network);
   const network = installState.network || null;
   const listSupported = !(network && network.listSupported === false);
-  const scanSupported = !(network && network.scanSupported === false);
   const listError = installState.listError || (network && network.listError) || '';
 
   if (hasNetworkDevice) {
@@ -4525,10 +4524,6 @@ function renderInstallNetworkIssue(devices) {
   if (issueText) {
     if (!listSupported) {
       issueText.textContent = batchText('install_network_flag_missing');
-    } else if (!scanSupported) {
-      // The binary itself lacks the mDNS backend: no amount of waiting or
-      // restarting will make the Wi-Fi list fill up in this build.
-      issueText.textContent = batchText('install_network_scan_unsupported');
     } else if (listError) {
       issueText.textContent = listError;
     } else {
@@ -4625,7 +4620,6 @@ function renderWifiDebug(report) {
   if (report.addressCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.addressCommand}`);
   if (report.addressOutput) raw.push(`${batchText('wifi_debug_address')}:\n${report.addressOutput}`);
   if (report.toolDebug) raw.push(`${batchText('wifi_debug_tool_log')}:\n${report.toolDebug}`);
-  if (report.toolBackend && report.toolBackend.detail) raw.push(`${batchText('wifi_debug_backend')}: ${report.toolBackend.detail}`);
   if (report.localList) raw.push(`${batchText('wifi_debug_local_list')}:\n${report.localList}`);
   if (Array.isArray(report.attempts) && report.attempts.length) raw.push(`${batchText('wifi_debug_attempts')}: ${report.attempts.join(', ')}`);
   if (report.listOutput) raw.push(`${batchText('wifi_debug_output')}:

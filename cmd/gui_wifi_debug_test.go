@@ -382,95 +382,12 @@ func TestParseIPv4Addresses(t *testing.T) {
 	}
 }
 
-func TestProbeNetworkListDebugSpotsAMissingMDNSBackend(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake tools are shell scripts")
-	}
-
-	dir := t.TempDir()
-
-	silent := writeFakeTool(t, dir, "idevice_id_silent", "exit 0\n")
-	debug := writeFakeTool(t, dir, "idevice_id_debug", `
-if [ "$1" = "-d" ]; then
-  echo "dns_sd: DNSServiceBrowse for _apple-mobdev2._tcp started"
-fi
-`)
-
-	quiet := probeNetworkListDebug(silent)
-	if quiet.HasMDNS {
-		t.Fatalf("a silent build must not report dns_sd activity: %+v", quiet)
-	}
-
-	if !strings.Contains(quiet.Detail, "no mDNS backend") {
-		t.Fatalf("detail = %q", quiet.Detail)
-	}
-
-	loud := probeNetworkListDebug(debug)
-	if !loud.HasMDNS {
-		t.Fatalf("a build with dns_sd activity was not detected: %+v", loud)
-	}
-}
-
 func TestResolveAdvertisementNeedsAnInstance(t *testing.T) {
 	t.Setenv("IPATOOL_DNSSD", "")
 
 	result := resolveAdvertisement("")
 	if result.Host != "" || result.LookupCommand != "" {
 		t.Fatalf("an empty instance must not start a lookup: %+v", result)
-	}
-}
-
-func TestInspectNetworkBackendFindsTheScanCode(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake tools are shell scripts")
-	}
-
-	dir := t.TempDir()
-
-	// A build with the network scan: the service name and the DNS-SD calls are
-	// compiled in.
-	withScan := filepath.Join(dir, "idevice_id_bin_with")
-	payload := []byte("\x7fELF binary stub DNSServiceBrowse _apple-mobdev2._tcp dns_sd.dll more bytes")
-	if err := os.WriteFile(withScan, payload, 0o755); err != nil {
-		t.Fatalf("failed to write the fake binary: %v", err)
-	}
-
-	backend := inspectNetworkBackend(withScan)
-	if !backend.HasScanCode || !backend.NeedsDNSSD {
-		t.Fatalf("a build with the scan code was not detected: %+v", backend)
-	}
-
-	if !strings.Contains(backend.Detail, "network scan code: yes") {
-		t.Fatalf("detail = %q", backend.Detail)
-	}
-
-	// A build without it: the tool answers "no network scan code", which is the
-	// exact reason "idevice_id -n" prints nothing.
-	withoutScan := filepath.Join(dir, "idevice_id_bin_without")
-	if err := os.WriteFile(withoutScan, []byte("just a stub without discovery"), 0o755); err != nil {
-		t.Fatalf("failed to write the fake binary: %v", err)
-	}
-
-	plain := inspectNetworkBackend(withoutScan)
-	if plain.HasScanCode {
-		t.Fatalf("a build without the scan code was reported as capable: %+v", plain)
-	}
-
-	if !strings.Contains(plain.Detail, "build without mDNS") {
-		t.Fatalf("detail = %q", plain.Detail)
-	}
-}
-
-func TestInspectNetworkBackendReportsAMissingTool(t *testing.T) {
-	t.Setenv("IPATOOL_IDEVICE_ID", "")
-
-	backend := inspectNetworkBackend("/nonexistent/idevice_id")
-	if backend.HasScanCode {
-		t.Fatalf("a missing tool cannot have the scan code: %+v", backend)
-	}
-
-	if !strings.Contains(backend.Detail, "not a file") {
-		t.Fatalf("detail = %q, want the missing binary to be named", backend.Detail)
 	}
 }
 
@@ -502,7 +419,7 @@ exit 0
 		checks[check.ID] = check
 	}
 
-	for _, id := range []string{"wifi_check_tool_backend", "wifi_check_local_list"} {
+	for _, id := range []string{"wifi_check_advert_tcp", "wifi_check_local_list"} {
 		if _, ok := checks[id]; !ok {
 			t.Fatalf("check %q is missing", id)
 		}
@@ -517,37 +434,6 @@ exit 0
 	}
 }
 
-func TestNetworkSupportReportsAMissingScanCode(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake tools are shell scripts")
-	}
-
-	dir := t.TempDir()
-
-	// A build that knows -n from its help but not from its code: this is what the
-	// bundled Windows suite looks like, and the GUI must say so instead of
-	// pretending the network is simply empty.
-	plain := writeFakeTool(t, dir, "idevice_id", "echo 'usage: idevice_id [-n]'\nexit 0\n")
-	t.Setenv("IPATOOL_IDEVICE_ID", plain)
-
-	if support := networkSupportTools(""); support.ScanSupported {
-		t.Fatalf("a build without the scan code was reported as capable: %+v", support)
-	}
-
-	// Replacing the tool with one that carries the scan code must be picked up
-	// without a restart.
-	patched := filepath.Join(dir, "idevice_id_patched")
-	if err := os.WriteFile(patched, []byte("\x7fELF DNSServiceBrowse _apple-mobdev2._tcp"), 0o755); err != nil {
-		t.Fatalf("failed to write the fake binary: %v", err)
-	}
-
-	t.Setenv("IPATOOL_IDEVICE_ID", patched)
-
-	if support := networkSupportTools(""); !support.ScanSupported {
-		t.Fatalf("a build with the scan code was not detected: %+v", support)
-	}
-}
-
 func verdictWithChecks(checks ...wifiDebugCheck) wifiDebugVerdict {
 	return wifiDebugVerdictFor(wifiDebugReport{Checks: checks})
 }
@@ -557,29 +443,32 @@ func ok(id string) wifiDebugCheck { return wifiDebugCheck{ID: id, OK: true} }
 func bad(id, detail string) wifiDebugCheck { return wifiDebugCheck{ID: id, Detail: detail} }
 
 // TestWifiDebugVerdictNamesTheBrokenLink covers the exact report from Windows:
-// everything is fine except the binary itself, which has no mDNS scan code.
+// the phone advertises itself, the port answers, but the mux service never lists
+// it, so there is nothing to install to.
 func TestWifiDebugVerdictNamesTheBrokenLink(t *testing.T) {
 	verdict := verdictWithChecks(
 		ok("wifi_check_tools"),
 		ok("wifi_check_network_flag"),
 		ok("wifi_check_mdns"),
-		bad("wifi_check_advert", "no advertisement"),
-		bad("wifi_check_tool_mdns", "no debug output: the build has no mDNS backend"),
-		bad("wifi_check_tool_backend", "network scan code: no (build without mDNS)"),
+		ok("wifi_check_advert"),
+		ok("wifi_check_advert_host"),
+		ok("wifi_check_advert_ipv4"),
+		ok("wifi_check_advert_tcp"),
 		bad("wifi_check_devices", ""),
-		bad("wifi_check_local_list", ""),
+		bad("wifi_check_local_list", "0"),
 		bad("wifi_check_pairing", "0/0"),
 	)
 
-	if verdict.ID != "wifi_verdict_no_scan" {
-		t.Fatalf("verdict = %+v, want the missing scan code to be named", verdict)
+	if verdict.ID != "wifi_verdict_no_devices" {
+		t.Fatalf("verdict = %+v, want the empty device list to be named", verdict)
 	}
 
-	// A phone that Apple's own service exposes makes the missing scan code
-	// irrelevant: the install path works without -n.
+	// A phone that Apple's own service exposes is reachable even when the
+	// network scan lists nothing.
 	verdict = verdictWithChecks(
 		ok("wifi_check_tools"),
-		bad("wifi_check_tool_backend", "network scan code: no (build without mDNS)"),
+		ok("wifi_check_advert"),
+		bad("wifi_check_devices", ""),
 		ok("wifi_check_local_list"),
 	)
 
@@ -608,11 +497,22 @@ func TestWifiDebugVerdictNamesTheBrokenLink(t *testing.T) {
 		t.Fatalf("verdict = %+v, want success", verdict)
 	}
 
-	// Nothing advertised and a capable binary: the computer is not registered for
-	// Wi-Fi sync yet.
-	verdict = verdictWithChecks(ok("wifi_check_tools"), ok("wifi_check_tool_backend"), bad("wifi_check_advert", ""), bad("wifi_check_devices", ""))
+	// Nothing advertised: the computer is not registered for Wi-Fi sync yet.
+	verdict = verdictWithChecks(ok("wifi_check_tools"), bad("wifi_check_advert", ""), bad("wifi_check_devices", ""))
 
 	if verdict.ID != "wifi_verdict_no_advert" {
 		t.Fatalf("verdict = %+v, want the missing advertisement to be named", verdict)
+	}
+
+	// Advertised but unreachable: a firewall or client isolation.
+	verdict = verdictWithChecks(
+		ok("wifi_check_tools"),
+		ok("wifi_check_advert"),
+		bad("wifi_check_advert_tcp", "192.168.1.238:32498: i/o timeout"),
+		bad("wifi_check_devices", ""),
+	)
+
+	if verdict.ID != "wifi_verdict_no_tcp" {
+		t.Fatalf("verdict = %+v, want the closed port to be named", verdict)
 	}
 }
