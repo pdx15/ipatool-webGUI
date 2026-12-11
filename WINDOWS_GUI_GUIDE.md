@@ -44,6 +44,16 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
 6. **Install `.IPA` on a connected iOS device:**
    - Automatically detects connected iPhone/iPad devices with `libimobiledevice`.
    - Upload (or reuse) a downloaded `.IPA` and install it with `ideviceinstaller`.
+   - **Wireless install:** devices on the same Wi-Fi network are listed next to
+     the USB ones (enable Wi-Fi sync on the iPhone/iPad once and it can stay
+     unplugged). The install then runs with `ideviceinstaller -n`.
+   - **Apple TV / tvOS:** the TV has no USB port, so it is paired over the
+     network. On the Apple TV open Settings → Remotes and Devices → Remote App
+     and Devices, press **Pair** next to the device in the GUI and type the PIN
+     shown on the TV. On Windows `idevicepair` reads the PIN straight from a
+     console keyboard, so the GUI shows the exact command to run in the `tools`
+     folder instead; after that the TV can be installed to over Wi-Fi like any
+     other device.
 
 7. **Developer Mode (server response log):**
    - Disabled by default; nothing is recorded until you switch it on, and the

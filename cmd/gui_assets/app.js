@@ -339,6 +339,7 @@ function applyLanguage() {
   // Re-render purchase history so table buttons/meta follow the language.
   if (typeof renderPurchases === 'function') renderPurchases();
   if (typeof renderDevmode === 'function') renderDevmode();
+  if (typeof renderInstallDevices === 'function' && (installState.devices || []).length) renderInstallDevices();
   if (typeof renderVersionsPage === 'function' && state.versionsPage) renderVersionsPage();
 
   // Refresh dynamic account labels as well as the static translated markup.
@@ -3410,7 +3411,11 @@ const installState = {
   devices: [],
   toolsAvailable: false,
   tools: [],
-  currentJobId: null
+  network: null,
+  currentJobId: null,
+  pairJobId: null,
+  pairModalUDID: '',
+  pairPollTimer: null
 };
 
 let installPollTimer = null;
@@ -3419,9 +3424,6 @@ async function refreshInstallDevices() {
   const loading = document.getElementById('install-devices-loading');
   const empty = document.getElementById('install-devices-empty');
   const list = document.getElementById('install-devices-list');
-  const select = document.getElementById('install-device-select');
-  const warning = document.getElementById('install-tools-warning');
-  const warningText = document.getElementById('install-tools-warning-text');
 
   if (loading) loading.style.display = 'block';
   if (empty) empty.style.display = 'none';
@@ -3438,80 +3440,388 @@ async function refreshInstallDevices() {
       return;
     }
 
-    const devices = data.devices || [];
-    installState.devices = devices;
+    installState.devices = data.devices || [];
     installState.toolsAvailable = !!data.toolsAvailable;
     installState.tools = data.tools || [];
+    installState.network = data.network || null;
     renderInstallDriverStatus(data.driver);
-
-    // Refresh the device selector while preserving the prior selection.
-    const previous = select ? select.getAttribute('data-udid') || select.value : '';
-    if (select) {
-      select.innerHTML = '';
-      const placeholder = document.createElement('option');
-      placeholder.value = '';
-      placeholder.textContent = batchText('install_device_select_placeholder');
-      select.appendChild(placeholder);
-      devices.forEach(dev => {
-        const opt = document.createElement('option');
-        opt.value = dev.udid;
-        const label = dev.modelName || dev.name || dev.udid;
-        const desc = `${label}${dev.productVersion ? ` (iOS ${dev.productVersion})` : ''}${dev.name && dev.name !== dev.modelName ? ` — ${dev.name}` : ''}`;
-        opt.textContent = desc;
-        select.appendChild(opt);
-      });
-      if (devices.some(d => d.udid === previous)) {
-        select.value = previous;
-        select.setAttribute('data-udid', previous);
-      }
-    }
-
-    if (list) {
-      devices.forEach(dev => {
-        const card = document.createElement('div');
-        card.className = 'install-device-card' + (select && select.value === dev.udid ? ' selected' : '');
-        const label = dev.modelName || dev.name || batchText('install_device_select_placeholder');
-        const nameSuffix = dev.name && dev.name !== dev.modelName ? dev.name : '';
-        const version = dev.productVersion ? (dev.productVersion || '') : '';
-        card.innerHTML = `
-          <div class="install-device-icon">📱</div>
-          <div class="install-device-meta">
-            <div class="install-device-name">${batchEscapeHtml(label)}${nameSuffix ? ` <span class="install-device-model">${batchEscapeHtml(nameSuffix)}</span>` : ''}</div>
-            <div class="install-device-udid">${batchEscapeHtml(dev.udid)}</div>
-            <div class="install-device-detail">
-              ${version ? `iOS ${batchEscapeHtml(version)}` : ''}
-              ${dev.modelName && dev.modelName !== dev.name ? ` · ${batchEscapeHtml(dev.modelName)}` : ''}
-            </div>
-          </div>
-        `;
-        card.addEventListener('click', () => {
-          if (select) {
-            select.value = dev.udid;
-            select.setAttribute('data-udid', dev.udid);
-          }
-          document.querySelectorAll('.install-device-card').forEach(c => c.classList.remove('selected'));
-          card.classList.add('selected');
-        });
-        list.appendChild(card);
-      });
-    }
-
-    if (devices.length === 0) {
-      if (empty) empty.style.display = 'block';
-    }
-
-    if (warning && warningText) {
-      if (installState.toolsAvailable) {
-        warning.style.display = 'none';
-      } else {
-        warning.style.display = 'flex';
-        warningText.textContent = batchText('install_tools_missing_desc');
-      }
-    }
+    renderInstallDevices();
   } catch (err) {
     if (loading) loading.style.display = 'none';
     if (empty) empty.style.display = 'block';
     showToast(batchText('install_devices_refresh_error'), 'error');
+  }
+}
+
+// Device cards, the device selector and the network hints, all drawn from the
+// cached device list so a language switch can repaint them without refetching.
+function renderInstallDevices() {
+  const devices = installState.devices || [];
+  const list = document.getElementById('install-devices-list');
+  const select = document.getElementById('install-device-select');
+  const empty = document.getElementById('install-devices-empty');
+  const warning = document.getElementById('install-tools-warning');
+  const warningText = document.getElementById('install-tools-warning-text');
+  const networkHint = document.getElementById('install-network-hint');
+  const networkMissing = document.getElementById('install-network-missing');
+
+  const networkTools = installState.network || null;
+  const pairToolMissing = !!(networkTools && networkTools.pairTool && networkTools.pairTool.found === false);
+
+  if (networkHint) networkHint.style.display = 'block';
+  if (networkMissing) networkMissing.style.display = pairToolMissing ? 'flex' : 'none';
+
+  // Refresh the device selector while preserving the prior selection.
+  const previous = select ? select.getAttribute('data-udid') || select.value : '';
+  if (select) {
+    select.innerHTML = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = batchText('install_device_select_placeholder');
+    select.appendChild(placeholder);
+    devices.forEach(dev => {
+      const opt = document.createElement('option');
+      opt.value = dev.udid;
+      const label = dev.modelName || dev.name || dev.udid;
+      const parts = [label];
+      if (dev.productVersion) parts.push(dev.platform === 'tvos' ? `tvOS ${dev.productVersion}` : `iOS ${dev.productVersion}`);
+      if (dev.name && dev.name !== dev.modelName) parts.push(dev.name);
+      if (dev.network) parts.push(batchText('install_network_badge'));
+      opt.textContent = parts.join(' · ');
+      select.appendChild(opt);
+    });
+    if (devices.some(d => d.udid === previous)) {
+      select.value = previous;
+      select.setAttribute('data-udid', previous);
+    }
+  }
+
+  if (list) {
+    list.innerHTML = '';
+    devices.forEach(dev => {
+      const card = document.createElement('div');
+      card.className = 'install-device-card' + (select && select.value === dev.udid ? ' selected' : '');
+      const label = dev.modelName || dev.name || batchText('install_device_select_placeholder');
+      const nameSuffix = dev.name && dev.name !== dev.modelName ? dev.name : '';
+      const version = dev.productVersion || '';
+      const versionLabel = version ? (dev.platform === 'tvos' ? `tvOS ${version}` : `iOS ${version}`) : '';
+
+      let badges = `<span class="install-device-badge">${dev.network ? batchText('install_network_badge') : 'USB'}</span>`;
+      if (dev.network) {
+        badges += `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')}</span>`;
+      }
+
+      card.innerHTML = `
+        <div class="install-device-icon">${dev.platform === 'tvos' ? '📺' : '📱'}</div>
+        <div class="install-device-meta">
+          <div class="install-device-name">${batchEscapeHtml(label)}${nameSuffix ? ` <span class="install-device-model">${batchEscapeHtml(nameSuffix)}</span>` : ''}</div>
+          <div class="install-device-udid">${batchEscapeHtml(dev.udid)}</div>
+          <div class="install-device-detail">
+            ${batchEscapeHtml(versionLabel)}
+            ${dev.modelName && dev.modelName !== dev.name ? ` · ${batchEscapeHtml(dev.modelName)}` : ''}
+            ${badges}
+          </div>
+          ${dev.network && !dev.paired ? `<button type="button" class="btn btn-outline btn-sm install-pair-btn">🔗 <span>${batchEscapeHtml(batchText('install_pair_btn'))}</span></button>` : ''}
+        </div>
+      `;
+      const pairButton = card.querySelector('.install-pair-btn');
+      if (pairButton) {
+        pairButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openPairModal(dev.udid);
+        });
+      }
+      card.addEventListener('click', () => {
+        if (select) {
+          select.value = dev.udid;
+          select.setAttribute('data-udid', dev.udid);
+        }
+        document.querySelectorAll('.install-device-card').forEach(c => c.classList.remove('selected'));
+        card.classList.add('selected');
+      });
+      list.appendChild(card);
+    });
+  }
+
+  if (empty) empty.style.display = devices.length === 0 ? 'block' : 'none';
+
+  if (warning && warningText) {
+    if (installState.toolsAvailable) {
+      warning.style.display = 'none';
+    } else {
+      warning.style.display = 'flex';
+      warningText.textContent = batchText('install_tools_missing_desc');
+    }
+  }
+}
+
+// ---------- Wi-Fi pairing (Apple TV / network devices) ----------
+
+function installDeviceByUDID(udid) {
+  return (installState.devices || []).find(d => d.udid === udid) || null;
+}
+
+function setPairModalStatus(text, isError) {
+  const status = document.getElementById('pair-modal-status');
+  if (!status) return;
+  status.textContent = text || '';
+  status.classList.toggle('is_error', !!isError);
+}
+
+function setPairLog(text) {
+  const log = document.getElementById('pair-modal-log');
+  const details = document.getElementById('pair-modal-log-details');
+  if (log) log.textContent = text || '';
+  if (details) details.style.display = text ? 'block' : 'none';
+}
+
+function setPairBusy(busy) {
+  const startBtn = document.getElementById('pair-start-btn');
+  const closeBtn = document.getElementById('pair-modal-close');
+  if (startBtn) startBtn.disabled = !!busy;
+  if (closeBtn) closeBtn.disabled = false;
+}
+
+function openPairModal(udid) {
+  const device = installDeviceByUDID(udid);
+  if (!device) return;
+
+  installState.pairModalUDID = udid;
+  installState.pairJobId = null;
+
+  const modal = document.getElementById('pair-modal');
+  const deviceLabel = document.getElementById('pair-modal-device');
+  const manualBlock = document.getElementById('pair-modal-manual');
+  const manualCommand = document.getElementById('pair-modal-command');
+  const pinForm = document.getElementById('pair-pin-form');
+  const pinInput = document.getElementById('pair-pin-input');
+  const startBtn = document.getElementById('pair-start-btn');
+  const steps = document.getElementById('pair-modal-steps');
+  const toolsMissing = document.getElementById('pair-modal-tools-missing');
+
+  const support = installState.network || null;
+  const manual = (support && support.manualCommand) || '';
+  const pairTool = support && support.pairTool ? support.pairTool : null;
+  const pairToolFound = !pairTool || pairTool.found !== false;
+  const manualOnly = !!manual && (!support || support.wirelessPairing === false);
+
+  if (deviceLabel) {
+    const label = device.modelName || device.name || device.udid;
+    deviceLabel.textContent = `${label} · ${device.udid}`;
+  }
+
+  // Apple TV pairing has its own instructions; for anything else (an iPhone or an
+  // Apple TV that answers no properties yet) the generic Wi-Fi note fits better.
+  const desc = document.getElementById('pair-modal-desc');
+  if (desc) {
+    desc.textContent = batchText(device.platform === 'tvos' ? 'install_pair_desc' : 'install_network_hint');
+  }
+  if (steps) steps.style.display = manualOnly ? 'none' : 'flex';
+  if (toolsMissing) toolsMissing.style.display = pairToolFound ? 'none' : 'flex';
+  if (manualBlock) manualBlock.style.display = manualOnly ? 'flex' : 'none';
+  if (manualCommand) manualCommand.textContent = manual || '—';
+  if (pinForm) pinForm.style.display = 'none';
+  if (pinInput) pinInput.value = '';
+  if (startBtn) {
+    startBtn.style.display = (manualOnly || !pairToolFound) ? 'none' : 'inline-flex';
+    startBtn.disabled = false;
+  }
+
+  setPairModalStatus(batchText('install_pair_ready'), false);
+  setPairLog('');
+
+  if (modal) modal.style.display = 'flex';
+}
+
+function closePairModal(silent) {
+  const wasRunning = !!installState.pairJobId && !silent;
+  const jobId = installState.pairJobId;
+
+  if (installState.pairPollTimer) {
+    clearInterval(installState.pairPollTimer);
+    installState.pairPollTimer = null;
+  }
+  installState.pairJobId = null;
+  installState.pairModalUDID = '';
+
+  const modal = document.getElementById('pair-modal');
+  if (modal) modal.style.display = 'none';
+
+  if (wasRunning && jobId) {
+    fetch('/api/install/pair/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId })
+    }).catch(() => {});
+  }
+}
+
+async function startPairing() {
+  const udid = installState.pairModalUDID;
+  if (!udid) return;
+  const device = installDeviceByUDID(udid);
+  const wireless = !!(device && !device.paired);
+
+  setPairBusy(true);
+  setPairModalStatus(batchText('install_pair_waiting'), false);
+  setPairLog('');
+
+  try {
+    const res = await fetch('/api/install/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        udid,
+        deviceName: device ? (device.modelName || device.name || '') : '',
+        wireless
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!data.success) {
+      if (data.manualCommand) {
+        const manualBlock = document.getElementById('pair-modal-manual');
+        const manualCommand = document.getElementById('pair-modal-command');
+        const startBtn = document.getElementById('pair-start-btn');
+        if (manualCommand) manualCommand.textContent = data.manualCommand;
+        if (manualBlock) manualBlock.style.display = 'flex';
+        if (startBtn) startBtn.style.display = 'none';
+        setPairModalStatus(data.message || batchText('install_pair_manual_title'), true);
+        return;
+      }
+      setPairModalStatus(data.message || batchText('install_pair_failed'), true);
+      return;
+    }
+
+    installState.pairJobId = data.jobId;
+    pollPairJob();
+  } catch (err) {
+    setPairModalStatus(batchText('install_pair_failed'), true);
+  } finally {
+    setPairBusy(false);
+  }
+}
+
+function pollPairJob() {
+  if (installState.pairPollTimer) clearInterval(installState.pairPollTimer);
+
+  installState.pairPollTimer = setInterval(async () => {
+    const jobId = installState.pairJobId;
+    if (!jobId) return;
+
+    try {
+      const res = await fetch(`/api/install/pair/status?jobId=${encodeURIComponent(jobId)}`);
+      if (!res.ok) {
+        // The job may have been evicted from the bounded list.
+        clearInterval(installState.pairPollTimer);
+        installState.pairPollTimer = null;
+        setPairModalStatus(batchText('install_pair_failed'), true);
+        return;
+      }
+      const job = await res.json();
+      setPairLog(job.log || '');
+
+      if (job.status === 'pin_required') {
+        const pinForm = document.getElementById('pair-pin-form');
+        const pinInput = document.getElementById('pair-pin-input');
+        if (pinForm) pinForm.style.display = 'block';
+        setPairModalStatus(batchText('install_pair_pin_hint'), false);
+        if (pinInput && document.activeElement !== pinInput) pinInput.focus();
+        return;
+      }
+
+      if (job.status === 'completed') {
+        clearInterval(installState.pairPollTimer);
+        installState.pairPollTimer = null;
+        setPairModalStatus(batchText('install_pair_success'), false);
+        showToast(batchText('install_pair_success'), 'success');
+        closePairModal(true);
+        refreshInstallDevices();
+        return;
+      }
+
+      if (job.status === 'error' || job.status === 'cancelled') {
+        clearInterval(installState.pairPollTimer);
+        installState.pairPollTimer = null;
+        setPairModalStatus(job.error || batchText('install_pair_failed'), true);
+        return;
+      }
+
+      if (job.message) setPairModalStatus(job.message, false);
+    } catch (err) {
+      // Keep polling on a transient network error.
+    }
+  }, 1000);
+}
+
+async function submitPairPin(event) {
+  event.preventDefault();
+  const input = document.getElementById('pair-pin-input');
+  const jobId = installState.pairJobId;
+  const pin = input ? input.value.replace(/\D/g, '') : '';
+
+  if (!jobId) return;
+  if (!pin) {
+    setPairModalStatus(batchText('install_pair_pin_required'), true);
+    return;
+  }
+
+  const form = document.getElementById('pair-pin-form');
+  if (form) form.style.display = 'none';
+  setPairModalStatus(batchText('install_pair_pin_sent'), false);
+
+  try {
+    const res = await fetch('/api/install/pair/pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId, pin })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!data.success) {
+      if (form) form.style.display = 'block';
+      setPairModalStatus(data.message || batchText('install_pair_failed'), true);
+      return;
+    }
+    if (input) input.value = '';
+  } catch (err) {
+    if (form) form.style.display = 'block';
+    setPairModalStatus(batchText('install_pair_failed'), true);
+  }
+}
+
+async function cancelPairing() {
+  const jobId = installState.pairJobId;
+  if (jobId) {
+    fetch('/api/install/pair/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId })
+    }).catch(() => {});
+  }
+  closePairModal(true);
+}
+
+async function copyPairCommand() {
+  const command = document.getElementById('pair-modal-command');
+  const text = command ? command.textContent : '';
+  if (!text || text === '—') return;
+
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(batchText('copied_toast'), 'success');
+  } catch (err) {
+    // Fallback for browsers without the async clipboard API.
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+      showToast(batchText('copied_toast'), 'success');
+    } catch (err2) {
+      showToast(batchText('copy_failed'), 'error');
+    }
   }
 }
 
@@ -3600,9 +3910,12 @@ async function handleInstallSubmit(e) {
     btn.textContent = '⏳ ...';
   }
 
+  const device = installDeviceByUDID(udid);
   const formData = new FormData();
   formData.append('udid', udid);
   formData.append('deviceName', deviceName);
+  // Devices reached over Wi-Fi need ideviceinstaller -n on the server side.
+  if (device && device.network) formData.append('network', '1');
   formData.append('file', file, file.name);
 
   try {

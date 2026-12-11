@@ -2554,3 +2554,76 @@ body {
   text-align: right;
   color: var(--accent-primary);
 }
+
+/* ==========================================
+   Wi-Fi devices and pairing
+   ========================================== */
+
+.install-network-hint {
+  margin-top: 14px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.install-device-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
+.install-device-badge.is_ok {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.install-device-badge.is_warn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.install-pair-btn {
+  margin-top: 10px;
+}
+
+.pair-modal-command {
+  display: block;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+#pair-modal-status {
+  margin-top: 8px;
+}
+
+#pair-modal-status.is_error {
+  color: var(--danger);
+}
+
+#pair-modal .modal-card {
+  max-width: 560px;
+}
+
+#pair-pin-form .code-input {
+  letter-spacing: 0.4em;
+  text-align: center;
+  font-size: 1.1rem;
+}

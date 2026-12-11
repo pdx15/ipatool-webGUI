@@ -793,6 +793,16 @@
 
           <div id="install-devices-list" class="install-devices-grid"></div>
 
+          <p id="install-network-hint" class="install-network-hint" data-i18n="install_network_hint">Устройства по Wi-Fi находятся автоматически: включите синхронизацию по Wi-Fi для iPhone/iPad или переведите Apple TV в режим сопряжения.</p>
+
+          <div id="install-network-missing" class="info-alert" style="display:none; margin-top:12px">
+            <span class="alert-icon">⚠️</span>
+            <div>
+              <strong data-i18n="install_pair_btn">Сопряжение</strong>
+              <p data-i18n="install_pair_tools_missing">idevicepair не найден — сопряжение по Wi-Fi недоступно.</p>
+            </div>
+          </div>
+
           <div id="install-tools-warning" class="info-alert" style="display:none; margin-top:16px">
             <span class="alert-icon">⚠️</span>
             <div>
@@ -1236,6 +1246,74 @@
           </button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Wi-Fi / Apple TV pairing modal -->
+  <div id="pair-modal" class="modal-overlay" style="display:none">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-icon">📺</div>
+        <h3 data-i18n="install_pair_title">Сопряжение по Wi-Fi</h3>
+        <p class="text-secondary" id="pair-modal-device">—</p>
+      </div>
+
+      <div class="info-alert" id="pair-modal-steps">
+        <span class="alert-icon">ⓘ</span>
+        <div>
+          <p id="pair-modal-desc" data-i18n="install_pair_desc">На Apple TV откройте «Настройки → Пульты и устройства → Remote App and Devices» и оставьте экран открытым: на телевизоре появится PIN.</p>
+          <p class="text-secondary" id="pair-modal-status">—</p>
+        </div>
+      </div>
+
+      <div class="info-alert" id="pair-modal-tools-missing" style="display:none">
+        <span class="alert-icon">⚠️</span>
+        <div>
+          <p data-i18n="install_pair_tools_missing">idevicepair не найден — сопряжение по Wi-Fi недоступно.</p>
+        </div>
+      </div>
+
+      <div class="info-alert" id="pair-modal-manual" style="display:none">
+        <span class="alert-icon">💻</span>
+        <div>
+          <strong data-i18n="install_pair_manual_title">Сопряжение Apple TV на Windows</strong>
+          <p data-i18n="install_pair_manual_desc">На Windows idevicepair читает PIN с клавиатуры консоли, поэтому сопряжение запускается вручную. Выполните команду в папке tools и введите PIN с экрана Apple TV:</p>
+          <code class="pair-modal-command" id="pair-modal-command">—</code>
+          <button type="button" class="btn btn-outline btn-sm" onclick="copyPairCommand()">
+            📋 <span data-i18n="install_pair_copy">Скопировать команду</span>
+          </button>
+        </div>
+      </div>
+
+      <details class="install-log-details" id="pair-modal-log-details" style="display:none">
+        <summary>idevicepair log</summary>
+        <pre id="pair-modal-log" class="install-log-output"></pre>
+      </details>
+
+      <form id="pair-pin-form" onsubmit="submitPairPin(event)" style="display:none">
+        <div class="form-group">
+          <label for="pair-pin-input" data-i18n="install_pair_pin_label">PIN с экрана устройства</label>
+          <input type="text" id="pair-pin-input" class="input-control code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="0000">
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" onclick="cancelPairing()">
+            <span data-i18n="cancel_btn">Отмена</span>
+          </button>
+          <button type="submit" class="btn btn-primary">
+            <span data-i18n="install_pair_pin_submit">Подтвердить PIN</span>
+          </button>
+        </div>
+      </form>
+
+      <div class="modal-actions">
+        <button type="button" id="pair-modal-close" class="btn btn-outline" onclick="closePairModal()">
+          <span data-i18n="close_btn">Закрыть</span>
+        </button>
+        <button type="button" id="pair-start-btn" class="btn btn-primary" onclick="startPairing()">
+          🔗 <span data-i18n="install_pair_start">Начать сопряжение</span>
+        </button>
+      </div>
     </div>
   </div>
 

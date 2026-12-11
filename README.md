@@ -33,7 +33,15 @@ upstream `ipatool` maintainers.
   account never owned are filtered out, and the remaining list can be saved back
   to a text file.
 - **Version history** for downloading older builds of an app.
-- **Install to device** through `libimobiledevice` (`ideviceinstaller`).
+- **Install to device** through `libimobiledevice` (`ideviceinstaller`), by cable
+  or **over Wi-Fi** (`ideviceinstaller -n`). Devices found on the local network
+  are listed next to the USB ones, so the iPhone/iPad can stay unplugged once
+  Wi-Fi sync is enabled.
+- **Apple TV (tvOS) support without a cable** — the Apple TV has no USB port, so
+  it is paired from the GUI with the PIN it shows on screen (`idevicepair -w`,
+  Settings → Remotes and Devices → Remote App and Devices) and installed over
+  the network. All device tools, `idevicepair` included, ship in the release
+  archive.
 - Built-in **Apple ID login** with 2FA support.
 - The GUI automatically creates and reuses ipatool's local keychain passphrase,
   so file-backed storage does not prompt in the terminal. The passphrase stays

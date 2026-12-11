@@ -410,6 +410,10 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	mux.HandleFunc("/api/install/devices", handleAPIInstallDevices)
 	mux.HandleFunc("/api/install/upload", handleAPIInstallUpload)
 	mux.HandleFunc("/api/install/status", handleAPIInstallStatus)
+	mux.HandleFunc("/api/install/pair", handleAPIInstallPair)
+	mux.HandleFunc("/api/install/pair/pin", handleAPIInstallPairPin)
+	mux.HandleFunc("/api/install/pair/status", handleAPIInstallPairStatus)
+	mux.HandleFunc("/api/install/pair/cancel", handleAPIInstallPairCancel)
 	mux.HandleFunc("/api/open-folder", handleAPIOpenFolder)
 
 	// Wrap mux with CORS headers for local/preview access

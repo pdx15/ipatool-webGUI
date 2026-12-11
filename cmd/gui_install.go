@@ -24,6 +24,12 @@ type installDevice struct {
 	ModelName      string `json:"modelName,omitempty"`
 	ProductVersion string `json:"productVersion,omitempty"`
 	SerialNumber   string `json:"serialNumber,omitempty"`
+	// Network marks a device reached over Wi-Fi instead of USB (Apple TV, or an
+	// iPhone/iPad with Wi-Fi sync enabled). Paired is only meaningful there: a
+	// network device cannot be talked to before idevicepair has paired it.
+	Network  bool   `json:"network,omitempty"`
+	Paired   bool   `json:"paired,omitempty"`
+	Platform string `json:"platform,omitempty"` // "ios" or "tvos"
 }
 
 // installTool describes one command required for device listing/installation.
@@ -39,6 +45,7 @@ type installJob struct {
 	ID         string  `json:"id"`
 	UDID       string  `json:"udid"`
 	DeviceName string  `json:"deviceName,omitempty"`
+	Network    bool    `json:"network,omitempty"`
 	FileName   string  `json:"fileName,omitempty"`
 	FilePath   string  `json:"-"`
 	Status     string  `json:"status"` // "queued", "installing", "completed", "error"
@@ -332,6 +339,7 @@ func listInstallDevices() ([]installDevice, string, string, string) {
 			device.SerialNumber = info["SerialNumber"]
 			device.ModelName = deviceModelName(info["ProductType"], info["ProductName"], device.Name)
 		}
+		device.Platform = installDevicePlatform(device.ProductType, device.ProductName)
 		devices = append(devices, device)
 	}
 
@@ -384,10 +392,10 @@ func deviceModelName(productType, productName, name string) string {
 	name = strings.TrimSpace(name)
 
 	byProductType := map[string]string{
-		"iphone9,1": "iPhone 7",
-		"iphone9,2": "iPhone 7 Plus",
-		"iphone9,3": "iPhone 7",
-		"iphone9,4": "iPhone 7 Plus",
+		"iphone9,1":  "iPhone 7",
+		"iphone9,2":  "iPhone 7 Plus",
+		"iphone9,3":  "iPhone 7",
+		"iphone9,4":  "iPhone 7 Plus",
 		"iphone10,1": "iPhone 8",
 		"iphone10,2": "iPhone 8 Plus",
 		"iphone10,3": "iPhone X",
@@ -424,24 +432,24 @@ func deviceModelName(productType, productName, name string) string {
 		"iphone17,3": "iPhone 16",
 		"iphone17,4": "iPhone 16 Plus",
 		"iphone17,5": "iPhone 16e",
-		"iphone1,1": "iPhone",
-		"iphone1,2": "iPhone 3G",
-		"iphone2,1": "iPhone 3GS",
-		"iphone3,1": "iPhone 4",
-		"iphone3,2": "iPhone 4",
-		"iphone3,3": "iPhone 4 CDMA",
-		"iphone4,1": "iPhone 4S",
-		"iphone5,1": "iPhone 5",
-		"iphone5,2": "iPhone 5",
-		"iphone5,3": "iPhone 5c",
-		"iphone5,4": "iPhone 5c",
-		"iphone6,1": "iPhone 5s",
-		"iphone6,2": "iPhone 5s",
-		"iphone7,1": "iPhone 6 Plus",
-		"iphone7,2": "iPhone 6",
-		"iphone8,1": "iPhone 6s",
-		"iphone8,2": "iPhone 6s Plus",
-		"iphone8,4": "iPhone SE (1st generation)",
+		"iphone1,1":  "iPhone",
+		"iphone1,2":  "iPhone 3G",
+		"iphone2,1":  "iPhone 3GS",
+		"iphone3,1":  "iPhone 4",
+		"iphone3,2":  "iPhone 4",
+		"iphone3,3":  "iPhone 4 CDMA",
+		"iphone4,1":  "iPhone 4S",
+		"iphone5,1":  "iPhone 5",
+		"iphone5,2":  "iPhone 5",
+		"iphone5,3":  "iPhone 5c",
+		"iphone5,4":  "iPhone 5c",
+		"iphone6,1":  "iPhone 5s",
+		"iphone6,2":  "iPhone 5s",
+		"iphone7,1":  "iPhone 6 Plus",
+		"iphone7,2":  "iPhone 6",
+		"iphone8,1":  "iPhone 6s",
+		"iphone8,2":  "iPhone 6s Plus",
+		"iphone8,4":  "iPhone SE (1st generation)",
 	}
 
 	if product != "" {
@@ -473,9 +481,9 @@ func deviceModelName(productType, productName, name string) string {
 func checkAppleMobileDeviceSupport() map[string]interface{} {
 	if runtime.GOOS != "windows" {
 		return map[string]interface{}{
-			"installed":  true,
-			"required":   false,
-			"message":    "Проверка драйвера Apple Mobile Device Support требуется только на Windows.",
+			"installed":   true,
+			"required":    false,
+			"message":     "Проверка драйвера Apple Mobile Device Support требуется только на Windows.",
 			"downloadUrl": "",
 		}
 	}
@@ -527,11 +535,11 @@ func checkAppleMobileDeviceSupport() map[string]interface{} {
 	installed := foundPath != "" || serviceInstalled
 
 	return map[string]interface{}{
-		"installed": installed,
-		"required":  true,
-		"path":      foundPath,
-		"service":   serviceInstalled,
-		"message":   "Драйвер и служба Apple Mobile Device Support не найдены. Установите iTunes (встроенный Apple Mobile Device Support) или обновите драйвер USB.",
+		"installed":   installed,
+		"required":    true,
+		"path":        foundPath,
+		"service":     serviceInstalled,
+		"message":     "Драйвер и служба Apple Mobile Device Support не найдены. Установите iTunes (встроенный Apple Mobile Device Support) или обновите драйвер USB.",
 		"downloadUrl": "https://support.apple.com/en-us/HT210384",
 		"itunesUrl":   "https://www.apple.com/itunes/",
 	}
@@ -554,13 +562,25 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 
 	devices, listErr, infoTool, installerTool := listInstallDevices()
 
+	listTool := findDeviceListTool()
+	pairTool := findPairTool()
+
+	// Network devices are appended after the USB ones. When network discovery is
+	// unavailable (old idevice_id, no usbmuxd) the list simply stays as it was and
+	// the hint in the response explains why.
+	networkDevices, networkListErr := detectNetworkDevices(listTool, infoTool, pairTool)
+	devices = append(devices, networkDevices...)
+
+	networkSupport := networkSupportTools(networkListErr)
+
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"devices": devices,
 		"tools": []installTool{
-			{Name: "idevice_id", Path: findDeviceListTool(), Found: findDeviceListTool() != "", Kind: "list"},
+			{Name: "idevice_id", Path: listTool, Found: listTool != "", Kind: "list"},
 			{Name: "idevicedeviceinfo", Path: findDeviceInfoTool(), Found: findDeviceInfoTool() != "", Kind: "info"},
-			{Name: "ideviceinstaller", Path: findInstallTool(), Found: findInstallTool() != "", Kind: "install"},
+			{Name: "ideviceinstaller", Path: installerTool, Found: installerTool != "", Kind: "install"},
+			{Name: "idevicepair", Path: pairTool, Found: pairTool != "", Kind: "pair"},
 		},
 		"driver":         checkAppleMobileDeviceSupport(),
 		"listError":      listErr,
@@ -568,6 +588,7 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 		"infoTool":       infoTool,
 		"installTool":    installerTool,
 		"toolsAvailable": installerTool != "",
+		"network":        networkSupport,
 	})
 }
 
@@ -591,6 +612,8 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 
 	udid := strings.TrimSpace(r.FormValue("udid"))
 	deviceName := strings.TrimSpace(r.FormValue("deviceName"))
+	// A device reached over Wi-Fi needs ideviceinstaller -n; USB is the default.
+	network := isTruthyFormValue(r.FormValue("network"))
 	if udid == "" {
 		jsonError(w, http.StatusBadRequest, "device UDID is required")
 		return
@@ -644,6 +667,7 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 		ID:         fmt.Sprintf("install_%d", time.Now().UnixNano()),
 		UDID:       udid,
 		DeviceName: deviceName,
+		Network:    network,
 		FileName:   filepath.Base(header.Filename),
 		FilePath:   finalPath,
 		Status:     "queued",
@@ -651,7 +675,7 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	installJobs.add(job)
 
-	go executeInstallJob(job, installer, udid)
+	go executeInstallJob(job, installer, udid, network)
 
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"success": true,
@@ -659,13 +683,17 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func executeInstallJob(job *installJob, installer, udid string) {
+func executeInstallJob(job *installJob, installer, udid string, network bool) {
+	message := "Подключение и установка .IPA на устройство..."
+	if network {
+		message = "Подключение по Wi-Fi и установка .IPA..."
+	}
 	installJobs.update(job.ID, func(j *installJob) {
 		j.Status = "installing"
-		j.Message = "Подключение и установка .IPA на устройство..."
+		j.Message = message
 	})
 
-	cmd := exec.Command(installer, "-u", udid, "install", job.FilePath)
+	cmd := exec.Command(installer, buildInstallArgs(udid, network, job.FilePath)...)
 
 	writer := &installLogWriter{
 		jobID: job.ID,
@@ -753,5 +781,3 @@ func handleAPIInstallStatus(w http.ResponseWriter, r *http.Request) {
 
 	jsonResponse(w, http.StatusOK, job)
 }
-
-
