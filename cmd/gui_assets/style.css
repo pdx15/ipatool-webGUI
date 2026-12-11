@@ -2963,3 +2963,78 @@ body {
     align-items: flex-start;
   }
 }
+
+/* Wi-Fi diagnostics panel of the install tab */
+.install-wifi-debug {
+  margin-top: 12px;
+  padding: 14px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.install-wifi-debug-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.wifi-debug-check {
+  display: flex;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 0.85rem;
+  align-items: flex-start;
+}
+
+.wifi-debug-check.is_warn .wifi-debug-title {
+  color: var(--warning-color, #f59e0b);
+}
+
+.wifi-debug-icon {
+  flex: 0 0 auto;
+  line-height: 1.2;
+}
+
+.wifi-debug-title {
+  font-weight: 600;
+}
+
+.wifi-debug-detail {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+
+.wifi-debug-raw {
+  margin-top: 10px;
+  padding: 10px;
+  max-height: 260px;
+  overflow: auto;
+  background: var(--bg-secondary, rgba(0, 0, 0, 0.25));
+  border-radius: var(--radius-sm, 6px);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wifi-debug-hints {
+  margin: 12px 0 0 18px;
+  padding: 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.wifi-debug-hints li {
+  margin-bottom: 4px;
+}
+
+.install-wifi-debug-btn {
+  margin-top: 10px;
+}

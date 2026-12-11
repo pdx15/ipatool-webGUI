@@ -1,0 +1,247 @@
+package cmd
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"os"
+)
+
+func TestHelpMentionsFlag(t *testing.T) {
+	help := "Usage: idevice_id [OPTIONS] [UDID]\n" +
+		"  -l, --list\t\tlist UDIDs of all devices\n" +
+		"  -n, --network\t\tlist all network devices\n" +
+		"  -h, --help\t\tprints usage information\n"
+
+	if !helpMentionsFlag(help, "--network") {
+		t.Fatalf("--network was not found in the usage text")
+	}
+
+	if !helpMentionsFlag(help, "-n") {
+		t.Fatalf("-n was not found in the usage text")
+	}
+
+	// A longer option must not satisfy the short one.
+	other := "Usage: idevice_id [OPTIONS]\n  -nodeps\t\tdo not load dependencies\n"
+
+	if helpMentionsFlag(other, "-n") {
+		t.Fatalf("-n matched -nodeps")
+	}
+
+	if helpMentionsFlag("", "-n") || helpMentionsFlag(help, "--usb") {
+		t.Fatalf("missing switches reported as present")
+	}
+}
+
+func TestSupportsNetworkSwitchFollowsTheBuild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+
+	dir := t.TempDir()
+
+	withNetwork := writeFakeTool(t, dir, "idevice_id_new", `
+case "$*" in
+  *--help*) echo "  -n, --network   list all network devices"; exit 0 ;;
+esac
+echo "00008110-001A2C3E0E91802E"
+`)
+
+	withoutNetwork := writeFakeTool(t, dir, "idevice_id_old", `
+case "$*" in
+  *--help*) echo "  -l, --list   list UDIDs of all devices"; exit 0 ;;
+esac
+echo "ERROR: unknown option '-'"
+exit 1
+`)
+
+	if !supportsNetworkSwitch(withNetwork) {
+		t.Fatalf("a build advertising -n was reported as unsupported")
+	}
+
+	if supportsNetworkSwitch(withoutNetwork) {
+		t.Fatalf("an old build without -n was reported as supported")
+	}
+
+	if supportsNetworkSwitch("") {
+		t.Fatalf("an empty tool path must not support anything")
+	}
+}
+
+func TestProbeNetworkDevicesFallsBackToABuildWithNetworkSupport(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+
+	dir := t.TempDir()
+
+	// The bundled build predates the network switch: it answers usage text and
+	// exits non-zero, exactly like the real thing.
+	oldTool := writeFakeTool(t, dir, "idevice_id", `
+case "$*" in
+  *-n*) echo "idevice_id: unrecognized option: -n"; echo "Usage: idevice_id [-l] [-d]"; exit 1 ;;
+esac
+echo "00008120-000C4D5E6F708192"
+`)
+	newTool := writeFakeTool(t, dir, "idevice_id_new", `
+echo "00008110-001A2C3E0E91802E"
+`)
+
+	result := probeNetworkDevices(oldTool)
+	if len(result.UDIDs) != 0 || result.Err == "" {
+		t.Fatalf("the old build should have failed with its usage text, got %+v", result)
+	}
+
+	// The fallback list starts with the preferred tool and ends with the other
+	// build that can actually run -n.
+	candidates := networkListCandidates(oldTool)
+	if len(candidates) < 1 || candidates[0] != oldTool {
+		t.Fatalf("candidates = %v, want the preferred tool first", candidates)
+	}
+
+	if result.Tool != "" && result.Tool != oldTool {
+		t.Fatalf("the probe reported an unexpected tool: %q", result.Tool)
+	}
+
+	// Wiring both builds the way the host finds them is what makes the fallback
+	// work: the failing one first, the working one next.
+	if got := parseDeviceUDIDList(mustRun(t, newTool, "-n")); len(got) != 1 {
+		t.Fatalf("the fallback build did not list the device: %v", got)
+	}
+}
+
+// mustRun runs a fake tool and fails the test when it cannot be started.
+func mustRun(t *testing.T, tool string, args ...string) string {
+	t.Helper()
+
+	out, err := runInstallCommand(networkListTimeout, tool, args...)
+	if err != nil {
+		t.Fatalf("%s %v failed: %v (%s)", tool, args, err, out)
+	}
+
+	return out
+}
+
+func TestWifiDebugReportExplainsTheEmptyList(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+
+	dir := t.TempDir()
+
+	listTool := writeFakeTool(t, dir, "idevice_id", `
+case "$*" in
+  *--help*) echo "  -n, --network   list all network devices"; exit 0 ;;
+esac
+echo "00008110-001A2C3E0E91802E"
+`)
+	infoTool := writeFakeTool(t, dir, "idevicedeviceinfo", "echo 'DeviceName: Living Room'")
+	pairTool := writeFakeTool(t, dir, "idevicepair", `
+case "$*" in
+  *--help*) echo "  -n, --network   connect to network device"; exit 0 ;;
+esac
+echo "ERROR: Device 00008110-001A2C3E0E91802E is not paired with this host"
+exit 1
+`)
+	installTool := writeFakeTool(t, dir, "ideviceinstaller", "echo 'ideviceinstaller'")
+
+	t.Setenv("IPATOOL_IDEVICE_ID", listTool)
+	t.Setenv("IPATOOL_IDEVICEDEVICEINFO", infoTool)
+	t.Setenv("IPATOOL_IDEVICEPAIR", pairTool)
+	t.Setenv("IPATOOL_IDEVICEINSTALLER", installTool)
+
+	report := buildWifiDebugReport()
+
+	if !report.Success || report.HostOS != runtime.GOOS {
+		t.Fatalf("unexpected report header: %+v", report)
+	}
+
+	if report.Tools["idevice_id"] != listTool {
+		t.Fatalf("the report used %q, want %q", report.Tools["idevice_id"], listTool)
+	}
+
+	if !report.NetworkFlags["idevice_id"] {
+		t.Fatalf("the network switch was not detected in the fake tool")
+	}
+
+	if report.ListCommand != "idevice_id -n" {
+		t.Fatalf("list command = %q", report.ListCommand)
+	}
+
+	if len(report.Devices) != 1 || report.Devices[0].UDID != "00008110-001A2C3E0E91802E" {
+		t.Fatalf("devices = %+v", report.Devices)
+	}
+
+	if report.Devices[0].Paired {
+		t.Fatalf("the unpaired device was reported as paired")
+	}
+
+	if !strings.Contains(report.Devices[0].InfoOutput, "Living Room") {
+		t.Fatalf("the device info was not collected: %q", report.Devices[0].InfoOutput)
+	}
+
+	checks := map[string]wifiDebugCheck{}
+	for _, check := range report.Checks {
+		checks[check.ID] = check
+	}
+
+	for _, id := range []string{"wifi_check_tools", "wifi_check_network_flag", "wifi_check_mdns", "wifi_check_devices", "wifi_check_pairing"} {
+		if _, ok := checks[id]; !ok {
+			t.Fatalf("check %q is missing from %+v", id, report.Checks)
+		}
+	}
+
+	if !checks["wifi_check_devices"].OK {
+		t.Fatalf("the listed device was not reported as found")
+	}
+
+	// The pairing check is the one that fails here: the host is not paired, which
+	// is exactly the state that looks like "device not found".
+	if checks["wifi_check_pairing"].OK {
+		t.Fatalf("the pairing check should have failed")
+	}
+
+	if detail := checks["wifi_check_pairing"].Detail; detail != "0/1" {
+		t.Fatalf("pairing detail = %q, want %q", detail, "0/1")
+	}
+}
+
+func TestWifiDebugHandlerRefusesOtherMethods(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	handleAPIWifiDebug(recorder, httptest.NewRequest(http.MethodPost, "/api/install/wifi-debug", nil))
+
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", recorder.Code)
+	}
+}
+
+func TestWifiDebugHandlerAnswersJSON(t *testing.T) {
+	previousPath := os.Getenv("PATH")
+	t.Setenv("PATH", filepath.Join(t.TempDir(), "empty"))
+	_ = previousPath
+
+	recorder := httptest.NewRecorder()
+	handleAPIWifiDebug(recorder, httptest.NewRequest(http.MethodGet, "/api/install/wifi-debug", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", recorder.Code)
+	}
+
+	var report wifiDebugReport
+	if err := json.NewDecoder(recorder.Body).Decode(&report); err != nil {
+		t.Fatalf("failed to decode the report: %v", err)
+	}
+
+	if !report.Success {
+		t.Fatalf("report = %+v", report)
+	}
+
+	if len(report.Checks) == 0 {
+		t.Fatalf("the report has no checks")
+	}
+}

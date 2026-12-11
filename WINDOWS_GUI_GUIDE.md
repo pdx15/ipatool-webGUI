@@ -61,7 +61,15 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
    - **Install queue:** every install goes through a per-device queue, so one device installs one package at a time (two parallel `ideviceinstaller` runs collide in `lockdownd`) while different devices work in parallel. Waiting installs show their place in line and can be cancelled — a waiting one leaves the queue, a running one has its process killed.
    - **Wireless install:** devices on the same Wi-Fi network are listed next to
      the USB ones (enable Wi-Fi sync on the iPhone/iPad once and it can stay
-     unplugged). The install then runs with `ideviceinstaller -n`.
+     unplugged). The install then runs with `ideviceinstaller -n`. The list
+     refreshes itself every five seconds while the tab is open.
+   - **When no Wi-Fi device shows up**, the tab says why it could be (a build of
+     `idevice_id` without `-n`, or the raw error from the tool) and the
+     **"Why is my device not listed over Wi-Fi?"** button opens the diagnostics:
+     which tools were found, whether they support `-n`, whether the mDNS/
+     Bonjour service is running (it comes with iTunes on Windows), what
+     `idevice_id -n` answered and whether this PC is paired with the device over
+     Wi-Fi, plus the steps to try on this system.
    - **Apple TV / tvOS:** the TV has no USB port, so it is paired over the
      network. On the Apple TV open Settings → Remotes and Devices → Remote App
      and Devices, press **Pair** next to the device in the GUI and type the PIN

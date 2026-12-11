@@ -199,47 +199,69 @@ func findInstallTool() string {
 	return ""
 }
 
-func findDeviceListTool() string {
-	if path := os.Getenv("IPATOOL_IDEVICE_ID"); path != "" {
-		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
-			return path
+// deviceListToolCandidates returns every idevice_id this host can use, best
+// first. Wi-Fi discovery needs the network switch (-n), which older builds of
+// the bundled tool lack, so the network list falls back to the next candidate.
+func deviceListToolCandidates() []string {
+	candidates := []string{}
+
+	add := func(path string) {
+		if path == "" {
+			return
 		}
+
+		if fi, err := os.Stat(path); err != nil || fi.IsDir() {
+			return
+		}
+
+		for _, seen := range candidates {
+			if seen == path {
+				return
+			}
+		}
+
+		candidates = append(candidates, path)
 	}
 
-	if path := findToolInAppBundle("idevice_id"); path != "" {
-		return path
-	}
+	add(os.Getenv("IPATOOL_IDEVICE_ID"))
+	add(findToolInAppBundle("idevice_id"))
 
 	for _, name := range []string{"idevice_id", "idevice_id.exe"} {
 		if path, err := exec.LookPath(name); err == nil && path != "" {
-			return path
+			add(path)
 		}
 	}
 
-	var candidates []string
 	if runtime.GOOS == "windows" {
-		candidates = []string{
+		for _, path := range []string{
 			`C:\Program Files\idevice\idevice_id.exe`,
 			`C:\Program Files (x86)\idevice\idevice_id.exe`,
 			`C:\Program Files\libimobiledevice\idevice_id.exe`,
 			`C:\Program Files (x86)\libimobiledevice\idevice_id.exe`,
+		} {
+			add(path)
 		}
 	} else {
-		candidates = []string{
+		for _, path := range []string{
 			"/opt/homebrew/bin/idevice_id",
 			"/usr/local/bin/idevice_id",
 			"/opt/local/bin/idevice_id",
 			"/usr/bin/idevice_id",
+		} {
+			add(path)
 		}
 	}
 
-	for _, path := range candidates {
-		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
-			return path
-		}
+	return candidates
+}
+
+func findDeviceListTool() string {
+	candidates := deviceListToolCandidates()
+	if len(candidates) == 0 {
+		return ""
 	}
 
-	return ""
+	return candidates[0]
 }
 
 func findDeviceInfoTool() string {

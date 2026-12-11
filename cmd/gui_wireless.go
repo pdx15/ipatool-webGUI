@@ -221,17 +221,84 @@ func parseDeviceUDIDList(raw string) []string {
 	return udids
 }
 
+// networkListResult is the outcome of the "idevice_id -n" call that fills the
+// Wi-Fi part of the device list.
+type networkListResult struct {
+	Tool   string
+	Output string
+	// Err holds the raw tool output when the call failed, empty on success.
+	Err   string
+	UDIDs []string
+}
+
 // networkDeviceUDIDs lists the UDIDs reachable over the network, together with
 // the raw tool output when the call failed (used for the GUI hint).
 func networkDeviceUDIDs(listTool string) ([]string, string) {
-	if listTool == "" {
-		return nil, "idevice_id was not found"
+	result := probeNetworkDevices(listTool)
+	return result.UDIDs, result.Err
+}
+
+// probeNetworkDevices asks idevice_id for the network devices. A bundled build
+// without the network switch answers with a usage error instead of a list, so
+// the next candidate on the host is tried before the GUI reports "nothing
+// found" - that is the difference between "no device" and "this build cannot
+// see network devices at all".
+func probeNetworkDevices(listTool string) networkListResult {
+	candidates := networkListCandidates(listTool)
+	if len(candidates) == 0 {
+		return networkListResult{Err: "idevice_id was not found"}
 	}
-	raw, err := runInstallCommand(networkListTimeout, listTool, "-n")
-	if err != nil {
-		return parseDeviceUDIDList(raw), strings.TrimSpace(raw)
+
+	var last networkListResult
+
+	for _, tool := range candidates {
+		raw, err := runInstallCommand(networkListTimeout, tool, "-n")
+		result := networkListResult{
+			Tool:   tool,
+			Output: strings.TrimSpace(raw),
+			UDIDs:  parseDeviceUDIDList(raw),
+		}
+		if err == nil {
+			return result
+		}
+
+		result.Err = result.Output
+		if last.Err == "" {
+			last = result
+		}
 	}
-	return parseDeviceUDIDList(raw), ""
+
+	return last
+}
+
+// networkListCandidates returns the idevice_id builds worth trying for the
+// network list: the one the GUI picked first, then the other builds on the host
+// that advertise the network switch.
+func networkListCandidates(listTool string) []string {
+	all := deviceListToolCandidates()
+	if listTool != "" {
+		all = append([]string{listTool}, all...)
+	}
+
+	candidates := []string{}
+	seen := map[string]bool{}
+
+	for _, tool := range all {
+		if tool == "" || seen[tool] {
+			continue
+		}
+
+		seen[tool] = true
+		candidates = append(candidates, tool)
+	}
+
+	// Trying every binary on the host would stall the device list, so the probe
+	// stops at the first build that runs the command successfully anyway.
+	if len(candidates) > 3 {
+		candidates = candidates[:3]
+	}
+
+	return candidates
 }
 
 // validateNetworkPairing reports whether this host is already paired with the

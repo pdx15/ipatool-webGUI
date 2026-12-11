@@ -893,6 +893,28 @@
 
           <p id="install-network-hint" class="install-network-hint" data-i18n="install_network_hint">Устройства по Wi-Fi находятся автоматически: включите синхронизацию по Wi-Fi для iPhone/iPad или переведите Apple TV в режим сопряжения.</p>
 
+          <button type="button" class="btn btn-outline btn-sm install-wifi-debug-btn" onclick="toggleWifiDebug()">
+            🔍 <span data-i18n="install_wifi_debug_btn">Почему не видно по Wi-Fi?</span>
+          </button>
+
+          <div id="install-network-issue" class="info-alert" style="display:none; margin-top:12px">
+            <span class="alert-icon">📶</span>
+            <div>
+              <strong data-i18n="install_network_none_found">Устройства по Wi-Fi не найдены</strong>
+              <p id="install-network-issue-text"></p>
+            </div>
+          </div>
+
+          <div id="install-wifi-debug" class="install-wifi-debug" style="display:none">
+            <div class="install-wifi-debug-head">
+              <strong data-i18n="install_wifi_debug_title">Диагностика Wi-Fi</strong>
+              <button type="button" class="btn btn-outline btn-sm" onclick="toggleWifiDebug()">
+                ✕ <span data-i18n="install_wifi_debug_hide">Скрыть</span>
+              </button>
+            </div>
+            <div id="install-wifi-debug-body"></div>
+          </div>
+
           <div id="install-network-missing" class="info-alert" style="display:none; margin-top:12px">
             <span class="alert-icon">⚠️</span>
             <div>

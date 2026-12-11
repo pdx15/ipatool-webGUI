@@ -406,6 +406,9 @@ function switchTab(tabName) {
 
   if (tabName === 'install') {
     refreshInstallDevices();
+    startInstallDevicesPolling();
+  } else {
+    stopInstallDevicesPolling();
   }
 
   if (tabName === 'devmode') {
@@ -4317,6 +4320,7 @@ const installState = {
   toolsAvailable: false,
   tools: [],
   network: null,
+  listError: '',
   currentJobId: null,
   pairJobId: null,
   pairModalUDID: '',
@@ -4325,14 +4329,41 @@ const installState = {
 
 let installPollTimer = null;
 
-async function refreshInstallDevices() {
+let installDevicesTimer = null;
+let installDevicesInFlight = false;
+
+// A Wi-Fi device shows up minutes after the tab was opened and can drop off the
+// network at any moment, so the list refreshes itself while the tab is visible.
+function startInstallDevicesPolling() {
+  if (installDevicesTimer) return;
+  installDevicesTimer = setInterval(() => refreshInstallDevices(true), 5000);
+}
+
+function stopInstallDevicesPolling() {
+  if (installDevicesTimer) {
+    clearInterval(installDevicesTimer);
+    installDevicesTimer = null;
+  }
+}
+
+async function refreshInstallDevices(quiet) {
   const loading = document.getElementById('install-devices-loading');
   const empty = document.getElementById('install-devices-empty');
   const list = document.getElementById('install-devices-list');
 
-  if (loading) loading.style.display = 'block';
-  if (empty) empty.style.display = 'none';
-  if (list) list.innerHTML = '';
+  // A background poll must not stack up behind a slow mDNS scan.
+  if (installDevicesInFlight) return;
+
+  // The quiet refresh keeps the current cards on screen: wiping them every five
+  // seconds would make the selected device blink.
+  const first = shouldShowDeviceSpinner(quiet);
+  if (first) {
+    if (loading) loading.style.display = 'block';
+    if (empty) empty.style.display = 'none';
+    if (list) list.innerHTML = '';
+  }
+
+  installDevicesInFlight = true;
 
   try {
     const res = await fetch('/api/install/devices');
@@ -4340,8 +4371,8 @@ async function refreshInstallDevices() {
     if (loading) loading.style.display = 'none';
 
     if (!data.success) {
-      showToast(data.message || batchText('install_devices_refresh_error'), 'error');
-      if (empty) empty.style.display = 'block';
+      if (!quiet) showToast(data.message || batchText('install_devices_refresh_error'), 'error');
+      if (!installState.devices.length && empty) empty.style.display = 'block';
       return;
     }
 
@@ -4349,13 +4380,21 @@ async function refreshInstallDevices() {
     installState.toolsAvailable = !!data.toolsAvailable;
     installState.tools = data.tools || [];
     installState.network = data.network || null;
+    installState.listError = data.listError || '';
     renderInstallDriverStatus(data.driver);
     renderInstallDevices();
   } catch (err) {
     if (loading) loading.style.display = 'none';
-    if (empty) empty.style.display = 'block';
-    showToast(batchText('install_devices_refresh_error'), 'error');
+    if (!installState.devices.length && empty) empty.style.display = 'block';
+    if (!quiet) showToast(batchText('install_devices_refresh_error'), 'error');
+  } finally {
+    installDevicesInFlight = false;
   }
+}
+
+// The spinner is for the first load and for an explicit refresh only.
+function shouldShowDeviceSpinner(quiet) {
+  return !quiet || !(installState.devices && installState.devices.length);
 }
 
 // Device cards, the device selector and the network hints, all drawn from the
@@ -4450,6 +4489,8 @@ function renderInstallDevices() {
 
   if (empty) empty.style.display = devices.length === 0 ? 'block' : 'none';
 
+  renderInstallNetworkIssue(devices);
+
   if (warning && warningText) {
     if (installState.toolsAvailable) {
       warning.style.display = 'none';
@@ -4458,6 +4499,140 @@ function renderInstallDevices() {
       warningText.textContent = batchText('install_tools_missing_desc');
     }
   }
+}
+
+// renderInstallNetworkIssue explains the most common reason the Wi-Fi list is
+// empty - a build without the network switch or an error from idevice_id - and
+// keeps the diagnostics button reachable in every "no network device" case.
+function renderInstallNetworkIssue(devices) {
+  const issue = document.getElementById('install-network-issue');
+  const issueText = document.getElementById('install-network-issue-text');
+  if (!issue) return;
+
+  const hasNetworkDevice = (devices || []).some(dev => dev.network);
+  const network = installState.network || null;
+  const listSupported = !(network && network.listSupported === false);
+  const listError = installState.listError || (network && network.listError) || '';
+
+  if (hasNetworkDevice) {
+    issue.style.display = 'none';
+    return;
+  }
+
+  issue.style.display = 'flex';
+
+  if (issueText) {
+    if (!listSupported) {
+      issueText.textContent = batchText('install_network_flag_missing');
+    } else if (listError) {
+      issueText.textContent = listError;
+    } else {
+      issueText.textContent = batchText('install_network_none_found_desc');
+    }
+  }
+}
+
+// ---------- Wi-Fi diagnostics ----------
+
+async function toggleWifiDebug() {
+  const panel = document.getElementById('install-wifi-debug');
+  if (!panel) return;
+
+  const visible = panel.style.display === 'block';
+  panel.style.display = visible ? 'none' : 'block';
+
+  if (!visible) await runWifiDebug();
+}
+
+async function runWifiDebug() {
+  const body = document.getElementById('install-wifi-debug-body');
+  if (!body) return;
+
+  body.textContent = batchText('install_wifi_debug_loading');
+
+  try {
+    const res = await fetch('/api/install/wifi-debug');
+    const report = await res.json();
+    renderWifiDebug(report);
+  } catch (err) {
+    body.textContent = batchText('install_wifi_debug_failed');
+  }
+}
+
+// renderWifiDebug paints the server report: the five checks with their result,
+// the raw idevice_id output and the per-device pairing answers, plus the steps
+// worth trying on this operating system.
+function renderWifiDebug(report) {
+  const body = document.getElementById('install-wifi-debug-body');
+  if (!body) return;
+
+  body.innerHTML = '';
+
+  const checks = Array.isArray(report.checks) ? report.checks : [];
+  checks.forEach(check => {
+    const row = document.createElement('div');
+    row.className = 'wifi-debug-check ' + (check.ok ? 'is_ok' : 'is_warn');
+
+    const icon = document.createElement('span');
+    icon.className = 'wifi-debug-icon';
+    icon.textContent = check.ok ? '✅' : '⚠️';
+    row.appendChild(icon);
+
+    const text = document.createElement('div');
+    const title = document.createElement('div');
+    title.className = 'wifi-debug-title';
+    title.textContent = batchText(check.id);
+    text.appendChild(title);
+
+    if (check.detail) {
+      const detail = document.createElement('code');
+      detail.className = 'wifi-debug-detail';
+      detail.textContent = String(check.detail);
+      text.appendChild(detail);
+    }
+
+    row.appendChild(text);
+    body.appendChild(row);
+  });
+
+  const raw = [];
+  if (report.listCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.listCommand}`);
+  if (Array.isArray(report.attempts) && report.attempts.length) raw.push(`${batchText('wifi_debug_attempts')}: ${report.attempts.join(', ')}`);
+  if (report.listOutput) raw.push(`${batchText('wifi_debug_output')}:
+${report.listOutput}`);
+  if (report.listError) raw.push(`${batchText('wifi_debug_error')}:
+${report.listError}`);
+
+  (report.devices || []).forEach(device => {
+    raw.push(`\n${device.udid} (${device.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')})`);
+    if (device.pairOutput) raw.push(device.pairOutput);
+    if (device.infoOutput) raw.push(device.infoOutput);
+  });
+
+  const tools = report.tools || {};
+  const toolLines = Object.keys(tools).map(name => `${name}: ${tools[name] || batchText('wifi_debug_tool_missing')}`);
+  if (toolLines.length) raw.push(`\n${batchText('wifi_debug_tools')}:\n${toolLines.join('\n')}`);
+
+  if (raw.length) {
+    const pre = document.createElement('pre');
+    pre.className = 'wifi-debug-raw';
+    pre.textContent = raw.join('\n');
+    body.appendChild(pre);
+  }
+
+  const hints = ['wifi_hint_ios', 'wifi_hint_network', `wifi_hint_${report.hostOS || 'linux'}`];
+  const list = document.createElement('ul');
+  list.className = 'wifi-debug-hints';
+  hints.forEach(key => {
+    const text = batchText(key);
+    if (!text || text === key) return;
+
+    const item = document.createElement('li');
+    item.textContent = text;
+    list.appendChild(item);
+  });
+
+  if (list.children.length) body.appendChild(list);
 }
 
 // ---------- Wi-Fi pairing (Apple TV / network devices) ----------

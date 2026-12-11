@@ -53,6 +53,10 @@ upstream `ipatool` maintainers.
   one iPhone installs strictly one package at a time while two devices work in
   parallel. Waiting jobs show their place in line and can be cancelled, which
   either drops them from the queue or kills the running `ideviceinstaller`.
+- **Wi-Fi troubleshooting:** the install tab refreshes the device list by itself
+  and, when no network device is listed, names the reason and runs a built-in
+  diagnostic (`idevice_id -n` support, mDNS/Bonjour responder, raw tool output,
+  pairing state) instead of silently showing nothing.
 - **Version history** for downloading older builds of an app.
 - **Install to device** through `libimobiledevice` (`ideviceinstaller`), by cable
   or **over Wi-Fi** (`ideviceinstaller -n`). Devices found on the local network
