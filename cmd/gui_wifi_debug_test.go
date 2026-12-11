@@ -245,3 +245,81 @@ func TestWifiDebugHandlerAnswersJSON(t *testing.T) {
 		t.Fatalf("the report has no checks")
 	}
 }
+
+func TestBrowseDeviceAdvertisementsCountsThePhone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+
+	dir := t.TempDir()
+
+	// dns-sd browses forever; the GUI stops it after a few seconds, so the fake
+	// one prints one advertisement and then keeps quiet.
+	browser := writeFakeTool(t, dir, "dns-sd", `
+echo "Browsing for _apple-mobdev2._tcp.local."
+echo "Timestamp     A/R    Flags  if Domain               Service Type         Instance Name"
+echo "17:12:03.123  Add        2  12 local.               _apple-mobdev2._tcp. iPhone"
+exec sleep 60
+`)
+	t.Setenv("IPATOOL_DNSSD", browser)
+
+	result := browseDeviceAdvertisements()
+	if result.Advertised != 1 {
+		t.Fatalf("advertisements = %d, want 1 (output: %q)", result.Advertised, result.Output)
+	}
+
+	if !strings.Contains(result.Command, "_apple-mobdev2._tcp") {
+		t.Fatalf("command = %q", result.Command)
+	}
+
+	// A network with nothing to show must be reported as "no advertisement", not
+	// as a discovery that found something.
+	silent := writeFakeTool(t, dir, "dns-sd-silent", "exec sleep 60\n")
+	t.Setenv("IPATOOL_DNSSD", silent)
+
+	quiet := browseDeviceAdvertisements()
+	if quiet.Advertised != 0 || quiet.Detail != "no advertisement" {
+		t.Fatalf("silent browse = %+v", quiet)
+	}
+}
+
+func TestWifiDebugReportIncludesTheAdvertisementCheck(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+
+	dir := t.TempDir()
+
+	t.Setenv("IPATOOL_IDEVICE_ID", writeFakeTool(t, dir, "idevice_id", "echo ''\n"))
+	t.Setenv("IPATOOL_IDEVICEPAIR", writeFakeTool(t, dir, "idevicepair", "echo 'ERROR: no device'\nexit 1\n"))
+	t.Setenv("IPATOOL_IDEVICEDEVICEINFO", writeFakeTool(t, dir, "idevicedeviceinfo", "true\n"))
+	t.Setenv("IPATOOL_IDEVICEINSTALLER", writeFakeTool(t, dir, "ideviceinstaller", "true\n"))
+	t.Setenv("IPATOOL_DNSSD", writeFakeTool(t, dir, "dns-sd", `
+echo "Browsing for _apple-mobdev2._tcp.local."
+exec sleep 60
+`))
+
+	report := buildWifiDebugReport()
+
+	checks := map[string]wifiDebugCheck{}
+	for _, check := range report.Checks {
+		checks[check.ID] = check
+	}
+
+	check, ok := checks["wifi_check_advert"]
+	if !ok {
+		t.Fatalf("the advertisement check is missing: %+v", report.Checks)
+	}
+
+	if check.OK {
+		t.Fatalf("an empty network must not report a device advertisement")
+	}
+
+	if check.Detail != "no advertisement" {
+		t.Fatalf("detail = %q", check.Detail)
+	}
+
+	if report.BrowseCommand == "" || report.Advertised != 0 {
+		t.Fatalf("browse fields = %q / %d", report.BrowseCommand, report.Advertised)
+	}
+}

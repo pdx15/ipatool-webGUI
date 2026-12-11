@@ -4597,6 +4597,8 @@ function renderWifiDebug(report) {
 
   const raw = [];
   if (report.listCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.listCommand}`);
+  if (report.browseCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.browseCommand}`);
+  if (report.browseOutput) raw.push(`${batchText('wifi_debug_browse')}:\n${report.browseOutput}`);
   if (Array.isArray(report.attempts) && report.attempts.length) raw.push(`${batchText('wifi_debug_attempts')}: ${report.attempts.join(', ')}`);
   if (report.listOutput) raw.push(`${batchText('wifi_debug_output')}:
 ${report.listOutput}`);

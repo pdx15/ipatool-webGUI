@@ -46,9 +46,14 @@ type wifiDebugReport struct {
 	ListCommand  string            `json:"listCommand"`
 	ListOutput   string            `json:"listOutput,omitempty"`
 	ListError    string            `json:"listError,omitempty"`
-	Attempts     []string          `json:"attempts"`
-	Devices      []wifiDebugDevice `json:"devices"`
-	Checks       []wifiDebugCheck  `json:"checks"`
+	// BrowseCommand/BrowseOutput show what the phone advertises on the network:
+	// no advertisement at all means Wi-Fi sync is off, not a broken tool.
+	BrowseCommand string            `json:"browseCommand,omitempty"`
+	BrowseOutput  string            `json:"browseOutput,omitempty"`
+	Advertised    int               `json:"advertised"`
+	Attempts      []string          `json:"attempts"`
+	Devices       []wifiDebugDevice `json:"devices"`
+	Checks        []wifiDebugCheck  `json:"checks"`
 }
 
 // handleAPIWifiDebug reports what the Wi-Fi discovery does on this machine.
@@ -118,6 +123,18 @@ func buildWifiDebugReport() wifiDebugReport {
 	// 3. Is there an mDNS responder to hear the device announce itself?
 	report.Checks = append(report.Checks, mdnsResponderCheck())
 
+	// 3b. Does the phone announce itself as _apple-mobdev2._tcp? Without that
+	// advertisement no tool can find it, whatever the rest of the setup is.
+	browse := browseDeviceAdvertisements()
+	report.BrowseCommand = browse.Command
+	report.BrowseOutput = browse.Output
+	report.Advertised = browse.Advertised
+	report.Checks = append(report.Checks, wifiDebugCheck{
+		ID:     "wifi_check_advert",
+		OK:     browse.Advertised > 0,
+		Detail: browse.Detail,
+	})
+
 	// 4. What does the tool actually answer?
 	result := probeNetworkDevices(listTool)
 
@@ -172,6 +189,87 @@ func buildWifiDebugReport() wifiDebugReport {
 	})
 
 	return report
+}
+
+// mdnsBrowseResult is what the Bonjour browser saw on the network.
+type mdnsBrowseResult struct {
+	Command    string
+	Output     string
+	Advertised int
+	Detail     string
+}
+
+// browseDeviceAdvertisements looks for the _apple-mobdev2._tcp service the phone
+// publishes once "sync over Wi-Fi" is enabled for this computer. The browser runs
+// forever, so it is stopped after a few seconds; the services found until then
+// are exactly the devices the tools could reach.
+func browseDeviceAdvertisements() mdnsBrowseResult {
+	const service = "_apple-mobdev2._tcp"
+
+	tool := findMDNSBrowser()
+	if tool == "" {
+		return mdnsBrowseResult{Detail: "dns-sd not found"}
+	}
+
+	result := mdnsBrowseResult{Command: "dns-sd -B " + service}
+
+	// The discovery window is deliberately short: the advertisement repeats
+	// every second, so three seconds are more than one full announcement.
+	raw, _ := runInstallCommand(3*time.Second, tool, "-B", service, "local")
+	result.Output = strings.TrimSpace(raw)
+
+	for _, line := range strings.Split(result.Output, "\n") {
+		lower := strings.ToLower(line)
+		if !strings.Contains(lower, "_apple-mobdev2._tcp") || !strings.Contains(lower, "add") {
+			continue
+		}
+
+		result.Advertised++
+	}
+
+	if result.Advertised == 0 {
+		result.Detail = "no advertisement"
+	} else {
+		result.Detail = fmt.Sprintf("%d", result.Advertised)
+	}
+
+	return result
+}
+
+// findMDNSBrowser returns the Bonjour command line browser: dns-sd ships with
+// iTunes on Windows and with macOS itself.
+func findMDNSBrowser() string {
+	if path := os.Getenv("IPATOOL_DNSSD"); path != "" {
+		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
+			return path
+		}
+	}
+
+	candidates := []string{}
+
+	if runtime.GOOS == "windows" {
+		candidates = append(candidates,
+			`C:\Program Files\Bonjour\dns-sd.exe`,
+			`C:\Program Files (x86)\Bonjour\dns-sd.exe`,
+			`C:\Windows\System32\dns-sd.exe`,
+		)
+	} else {
+		candidates = append(candidates, "/usr/bin/dns-sd", "/usr/sbin/dns-sd")
+	}
+
+	for _, name := range []string{"dns-sd", "dns-sd.exe"} {
+		if path, err := exec.LookPath(name); err == nil && path != "" {
+			candidates = append(candidates, path)
+		}
+	}
+
+	for _, path := range candidates {
+		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
+			return path
+		}
+	}
+
+	return ""
 }
 
 // supportsNetworkSwitch reports whether a tool advertises the network switch,

@@ -324,6 +324,9 @@ func runInstallCommand(timeout time.Duration, name string, args ...string) (stri
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, name, args...)
+	// A tool that hangs (or keeps a helper process alive) must not stall the GUI
+	// after its timeout: the pipes are closed instead of waited on forever.
+	cmd.WaitDelay = 2 * time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
