@@ -4573,6 +4573,22 @@ function renderWifiDebug(report) {
 
   body.innerHTML = '';
 
+  // The verdict comes first: the checklist below explains the state, this line
+  // says what to do about it.
+  const verdict = report.verdict || null;
+  if (verdict && verdict.id) {
+    const box = document.createElement('div');
+    box.className = 'wifi-debug-verdict is_' + (verdict.id === 'wifi_verdict_ok' ? 'ok' : 'warn');
+    box.textContent = batchText(verdict.id);
+    if (verdict.detail) {
+      const detail = document.createElement('code');
+      detail.className = 'wifi-debug-detail';
+      detail.textContent = String(verdict.detail);
+      box.appendChild(detail);
+    }
+    body.appendChild(box);
+  }
+
   const checks = Array.isArray(report.checks) ? report.checks : [];
   checks.forEach(check => {
     const row = document.createElement('div');

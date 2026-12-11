@@ -2981,6 +2981,21 @@ body {
   margin-bottom: 10px;
 }
 
+.wifi-debug-verdict {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border-left: 3px solid var(--warning);
+  background: var(--warning-bg);
+  font-size: 0.87rem;
+  line-height: 1.45;
+}
+
+.wifi-debug-verdict.is_ok {
+  border-left-color: var(--success);
+  background: var(--success-bg);
+}
+
 .wifi-debug-check {
   display: flex;
   gap: 10px;

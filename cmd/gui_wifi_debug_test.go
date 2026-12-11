@@ -547,3 +547,72 @@ func TestNetworkSupportReportsAMissingScanCode(t *testing.T) {
 		t.Fatalf("a build with the scan code was not detected: %+v", support)
 	}
 }
+
+func verdictWithChecks(checks ...wifiDebugCheck) wifiDebugVerdict {
+	return wifiDebugVerdictFor(wifiDebugReport{Checks: checks})
+}
+
+func ok(id string) wifiDebugCheck { return wifiDebugCheck{ID: id, OK: true} }
+
+func bad(id, detail string) wifiDebugCheck { return wifiDebugCheck{ID: id, Detail: detail} }
+
+// TestWifiDebugVerdictNamesTheBrokenLink covers the exact report from Windows:
+// everything is fine except the binary itself, which has no mDNS scan code.
+func TestWifiDebugVerdictNamesTheBrokenLink(t *testing.T) {
+	verdict := verdictWithChecks(
+		ok("wifi_check_tools"),
+		ok("wifi_check_network_flag"),
+		ok("wifi_check_mdns"),
+		bad("wifi_check_advert", "no advertisement"),
+		bad("wifi_check_tool_mdns", "no debug output: the build has no mDNS backend"),
+		bad("wifi_check_tool_backend", "network scan code: no (build without mDNS)"),
+		bad("wifi_check_devices", ""),
+		bad("wifi_check_local_list", ""),
+		bad("wifi_check_pairing", "0/0"),
+	)
+
+	if verdict.ID != "wifi_verdict_no_scan" {
+		t.Fatalf("verdict = %+v, want the missing scan code to be named", verdict)
+	}
+
+	// A phone that Apple's own service exposes makes the missing scan code
+	// irrelevant: the install path works without -n.
+	verdict = verdictWithChecks(
+		ok("wifi_check_tools"),
+		bad("wifi_check_tool_backend", "network scan code: no (build without mDNS)"),
+		ok("wifi_check_local_list"),
+	)
+
+	if verdict.ID != "wifi_verdict_local" {
+		t.Fatalf("verdict = %+v, want the local list to win", verdict)
+	}
+
+	// A missing binary explains more than anything else.
+	verdict = verdictWithChecks(bad("wifi_check_tools", "idevice_id: missing"), ok("wifi_check_local_list"))
+
+	if verdict.ID != "wifi_verdict_tools" {
+		t.Fatalf("verdict = %+v, want the missing tools to win", verdict)
+	}
+
+	// A reachable but unpaired device asks for the pairing.
+	verdict = verdictWithChecks(ok("wifi_check_tools"), ok("wifi_check_devices"), bad("wifi_check_pairing", "0/1"))
+
+	if verdict.ID != "wifi_verdict_pairing" {
+		t.Fatalf("verdict = %+v, want the pairing to be named", verdict)
+	}
+
+	// Everything green: say so instead of staying silent.
+	verdict = verdictWithChecks(ok("wifi_check_tools"), ok("wifi_check_devices"), ok("wifi_check_pairing"))
+
+	if verdict.ID != "wifi_verdict_ok" {
+		t.Fatalf("verdict = %+v, want success", verdict)
+	}
+
+	// Nothing advertised and a capable binary: the computer is not registered for
+	// Wi-Fi sync yet.
+	verdict = verdictWithChecks(ok("wifi_check_tools"), ok("wifi_check_tool_backend"), bad("wifi_check_advert", ""), bad("wifi_check_devices", ""))
+
+	if verdict.ID != "wifi_verdict_no_advert" {
+		t.Fatalf("verdict = %+v, want the missing advertisement to be named", verdict)
+	}
+}

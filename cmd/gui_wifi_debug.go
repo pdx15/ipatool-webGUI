@@ -78,6 +78,15 @@ type wifiDebugReport struct {
 	Attempts  []string          `json:"attempts"`
 	Devices   []wifiDebugDevice `json:"devices"`
 	Checks    []wifiDebugCheck  `json:"checks"`
+	// Verdict is the single actionable line shown above the checklist: eleven
+	// green ticks are useless if none of them says what to do next.
+	Verdict wifiDebugVerdict `json:"verdict"`
+}
+
+// wifiDebugVerdict names the broken link and what to fix.
+type wifiDebugVerdict struct {
+	ID     string `json:"id"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // handleAPIWifiDebug reports what the Wi-Fi discovery does on this machine.
@@ -234,10 +243,17 @@ func buildWifiDebugReport() wifiDebugReport {
 	// local mux, in which case the tools reach it without any network switch.
 	localRaw, _ := runInstallCommand(networkListTimeout, chooseNetworkTool(listTool), "-l")
 	report.LocalList = strings.TrimSpace(localRaw)
+	localUDIDs := parseDeviceUDIDList(report.LocalList)
+	localDetail := strings.Join(localUDIDs, ", ")
+	if localDetail == "" {
+		// An empty line would look like a rendering bug; "0" says the list is empty.
+		localDetail = "0"
+	}
+
 	report.Checks = append(report.Checks, wifiDebugCheck{
 		ID:     "wifi_check_local_list",
-		OK:     len(parseDeviceUDIDList(report.LocalList)) > 0,
-		Detail: strings.Join(parseDeviceUDIDList(report.LocalList), ", "),
+		OK:     len(localUDIDs) > 0,
+		Detail: localDetail,
 	})
 
 	// 5. Is this host paired with the devices it can see? An unpaired device is
@@ -275,7 +291,47 @@ func buildWifiDebugReport() wifiDebugReport {
 		Detail: fmt.Sprintf("%d/%d", paired, len(result.UDIDs)),
 	})
 
+	report.Verdict = wifiDebugVerdictFor(report)
+
 	return report
+}
+
+// wifiDebugVerdictFor reduces the checklist to the first thing worth fixing. The
+// order matters: a missing binary explains more than an empty list, and a phone
+// that Apple's own service already exposes makes the network scan irrelevant.
+func wifiDebugVerdictFor(report wifiDebugReport) wifiDebugVerdict {
+	checks := map[string]wifiDebugCheck{}
+	for _, check := range report.Checks {
+		checks[check.ID] = check
+	}
+
+	if check, ok := checks["wifi_check_tools"]; ok && !check.OK {
+		return wifiDebugVerdict{ID: "wifi_verdict_tools", Detail: check.Detail}
+	}
+
+	if check, ok := checks["wifi_check_devices"]; ok && check.OK {
+		if pairing, ok := checks["wifi_check_pairing"]; ok && !pairing.OK {
+			return wifiDebugVerdict{ID: "wifi_verdict_pairing", Detail: pairing.Detail}
+		}
+
+		return wifiDebugVerdict{ID: "wifi_verdict_ok"}
+	}
+
+	// Apple's own service reaches the device over Wi-Fi, so the install path works
+	// without any network support in the bundled tools.
+	if check, ok := checks["wifi_check_local_list"]; ok && check.OK {
+		return wifiDebugVerdict{ID: "wifi_verdict_local"}
+	}
+
+	if check, ok := checks["wifi_check_tool_backend"]; ok && !check.OK {
+		return wifiDebugVerdict{ID: "wifi_verdict_no_scan", Detail: report.ToolBackend.Tool}
+	}
+
+	if check, ok := checks["wifi_check_advert"]; ok && !check.OK {
+		return wifiDebugVerdict{ID: "wifi_verdict_no_advert"}
+	}
+
+	return wifiDebugVerdict{ID: "wifi_verdict_no_devices"}
 }
 
 // mdnsBrowseResult is what the Bonjour browser saw on the network.
