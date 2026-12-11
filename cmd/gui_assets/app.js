@@ -4599,6 +4599,11 @@ function renderWifiDebug(report) {
   if (report.listCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.listCommand}`);
   if (report.browseCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.browseCommand}`);
   if (report.browseOutput) raw.push(`${batchText('wifi_debug_browse')}:\n${report.browseOutput}`);
+  if (report.lookupCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.lookupCommand}`);
+  if (report.lookupOutput) raw.push(`${batchText('wifi_debug_resolve')}:\n${report.lookupOutput}`);
+  if (report.addressCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.addressCommand}`);
+  if (report.addressOutput) raw.push(`${batchText('wifi_debug_address')}:\n${report.addressOutput}`);
+  if (report.toolDebug) raw.push(`${batchText('wifi_debug_tool_log')}:\n${report.toolDebug}`);
   if (Array.isArray(report.attempts) && report.attempts.length) raw.push(`${batchText('wifi_debug_attempts')}: ${report.attempts.join(', ')}`);
   if (report.listOutput) raw.push(`${batchText('wifi_debug_output')}:
 ${report.listOutput}`);

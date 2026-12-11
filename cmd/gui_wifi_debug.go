@@ -48,12 +48,25 @@ type wifiDebugReport struct {
 	ListError    string            `json:"listError,omitempty"`
 	// BrowseCommand/BrowseOutput show what the phone advertises on the network:
 	// no advertisement at all means Wi-Fi sync is off, not a broken tool.
-	BrowseCommand string            `json:"browseCommand,omitempty"`
-	BrowseOutput  string            `json:"browseOutput,omitempty"`
-	Advertised    int               `json:"advertised"`
-	Attempts      []string          `json:"attempts"`
-	Devices       []wifiDebugDevice `json:"devices"`
-	Checks        []wifiDebugCheck  `json:"checks"`
+	BrowseCommand string `json:"browseCommand,omitempty"`
+	BrowseOutput  string `json:"browseOutput,omitempty"`
+	Advertised    int    `json:"advertised"`
+	// The advertised service resolves to <UDID>.<service>:<port>; listing that
+	// address shows whether the network publishes IPv4 for the device, which is
+	// what the tools connect to.
+	LookupCommand  string   `json:"lookupCommand,omitempty"`
+	LookupOutput   string   `json:"lookupOutput,omitempty"`
+	ResolveHost    string   `json:"resolveHost,omitempty"`
+	ResolvePort    string   `json:"resolvePort,omitempty"`
+	AddressCommand string   `json:"addressCommand,omitempty"`
+	AddressOutput  string   `json:"addressOutput,omitempty"`
+	IPv4           []string `json:"ipv4,omitempty"`
+	// ToolDebug is the output of "idevice_id -d -n": it shows whether the build
+	// actually runs an mDNS scan or silently does nothing.
+	ToolDebug string            `json:"toolDebug,omitempty"`
+	Attempts  []string          `json:"attempts"`
+	Devices   []wifiDebugDevice `json:"devices"`
+	Checks    []wifiDebugCheck  `json:"checks"`
 }
 
 // handleAPIWifiDebug reports what the Wi-Fi discovery does on this machine.
@@ -135,6 +148,50 @@ func buildWifiDebugReport() wifiDebugReport {
 		Detail: browse.Detail,
 	})
 
+	// 3c. Resolve the advertisement: the service target carries the UDID and the
+	// port, and the address record tells whether IPv4 exists on this network.
+	resolve := resolveAdvertisement(browse.Instance)
+	report.LookupCommand = resolve.LookupCommand
+	report.LookupOutput = resolve.LookupOutput
+	report.ResolveHost = resolve.Host
+	report.ResolvePort = resolve.Port
+	report.AddressCommand = resolve.AddressCommand
+	report.AddressOutput = resolve.AddressOutput
+	report.IPv4 = resolve.IPv4
+
+	hostDetail := resolve.Host
+	if resolve.Port != "" {
+		hostDetail = resolve.Host + ":" + resolve.Port
+	}
+
+	report.Checks = append(report.Checks, wifiDebugCheck{
+		ID:     "wifi_check_advert_host",
+		OK:     resolve.Host != "",
+		Detail: hostDetail,
+	})
+
+	ipv4Detail := "no IPv4 address"
+	if len(resolve.IPv4) > 0 {
+		ipv4Detail = strings.Join(resolve.IPv4, ", ")
+	}
+
+	report.Checks = append(report.Checks, wifiDebugCheck{
+		ID:     "wifi_check_advert_ipv4",
+		OK:     len(resolve.IPv4) > 0,
+		Detail: ipv4Detail,
+	})
+
+	// 3d. What does the tool itself do when asked with debug logging? A build
+	// without the mDNS backend prints nothing and lists nothing, which looks
+	// exactly like an empty network.
+	toolDebug := probeNetworkListDebug(listTool)
+	report.ToolDebug = toolDebug.Output
+	report.Checks = append(report.Checks, wifiDebugCheck{
+		ID:     "wifi_check_tool_mdns",
+		OK:     toolDebug.HasMDNS,
+		Detail: toolDebug.Detail,
+	})
+
 	// 4. What does the tool actually answer?
 	result := probeNetworkDevices(listTool)
 
@@ -196,7 +253,9 @@ type mdnsBrowseResult struct {
 	Command    string
 	Output     string
 	Advertised int
-	Detail     string
+	// Instance is the service instance name the resolve step needs.
+	Instance string
+	Detail   string
 }
 
 // browseDeviceAdvertisements looks for the _apple-mobdev2._tcp service the phone
@@ -225,12 +284,198 @@ func browseDeviceAdvertisements() mdnsBrowseResult {
 		}
 
 		result.Advertised++
+		if result.Instance == "" {
+			if instance := parseAdvertisementInstance(line); instance != "" {
+				result.Instance = instance
+			}
+		}
 	}
 
 	if result.Advertised == 0 {
 		result.Detail = "no advertisement"
 	} else {
 		result.Detail = fmt.Sprintf("%d", result.Advertised)
+	}
+
+	return result
+}
+
+// parseAdvertisementInstance pulls the instance name out of a dns-sd browse line,
+// e.g. "... Add 2 5 local. _apple-mobdev2._tcp. ac:1f:74:3d:a6:c6@fe80::1".
+func parseAdvertisementInstance(line string) string {
+	const service = "_apple-mobdev2._tcp."
+
+	idx := strings.LastIndex(strings.ToLower(line), service)
+	if idx < 0 {
+		return ""
+	}
+
+	instance := strings.TrimSpace(line[idx+len(service):])
+	lower := strings.ToLower(instance)
+	if instance == "" || strings.HasPrefix(lower, "instance") || lower == "local" || lower == "local." {
+		return ""
+	}
+
+	return instance
+}
+
+// mdnsResolveResult is the resolved service: the target hostname carries the
+// UDID and the port the device listens on, the address record carries the IP.
+type mdnsResolveResult struct {
+	LookupCommand  string
+	LookupOutput   string
+	Host           string
+	Port           string
+	AddressCommand string
+	AddressOutput  string
+	IPv4           []string
+}
+
+// resolveAdvertisement resolves the advertised service and its host address.
+func resolveAdvertisement(instance string) mdnsResolveResult {
+	result := mdnsResolveResult{IPv4: []string{}}
+
+	tool := findMDNSBrowser()
+	if tool == "" || instance == "" {
+		return result
+	}
+
+	result.LookupCommand = fmt.Sprintf("dns-sd -L %q _apple-mobdev2._tcp local", instance)
+	raw, _ := runInstallCommand(3*time.Second, tool, "-L", instance, "_apple-mobdev2._tcp", "local")
+	result.LookupOutput = strings.TrimSpace(raw)
+	result.Host, result.Port = parseReachableAddress(result.LookupOutput)
+
+	if result.Host == "" {
+		return result
+	}
+
+	result.AddressCommand = "dns-sd -G v4 " + result.Host
+	addressRaw, _ := runInstallCommand(3*time.Second, tool, "-G", "v4", result.Host)
+	result.AddressOutput = strings.TrimSpace(addressRaw)
+	result.IPv4 = parseIPv4Addresses(result.AddressOutput)
+
+	return result
+}
+
+// parseReachableAddress reads "can be reached at <host>:<port>" out of the
+// dns-sd lookup output.
+func parseReachableAddress(output string) (string, string) {
+	const marker = "can be reached at "
+
+	for _, line := range strings.Split(output, "\n") {
+		idx := strings.Index(strings.ToLower(line), strings.ToLower(marker))
+		if idx < 0 {
+			continue
+		}
+
+		rest := strings.TrimSpace(line[idx+len(marker):])
+		// The interface is appended in parentheses on some builds.
+		if paren := strings.Index(rest, " ("); paren > 0 {
+			rest = strings.TrimSpace(rest[:paren])
+		}
+
+		host, port := rest, ""
+		if colon := strings.LastIndex(rest, ":"); colon > 0 {
+			candidate := rest[colon+1:]
+			if candidate != "" && strings.Trim(candidate, "0123456789") == "" {
+				host = rest[:colon]
+				port = candidate
+			}
+		}
+
+		return strings.TrimSuffix(strings.TrimSpace(host), "."), port
+	}
+
+	return "", ""
+}
+
+// parseIPv4Addresses keeps the dotted quads of the dns-sd -G output and drops
+// the IPv6 rows.
+func parseIPv4Addresses(output string) []string {
+	found := []string{}
+	seen := map[string]bool{}
+
+	for _, line := range strings.Split(output, "\n") {
+		for _, field := range strings.Fields(line) {
+			if !looksLikeIPv4(field) {
+				continue
+			}
+
+			if !seen[field] {
+				seen[field] = true
+				found = append(found, field)
+			}
+		}
+	}
+
+	return found
+}
+
+func looksLikeIPv4(value string) bool {
+	parts := strings.Split(value, ".")
+	if len(parts) != 4 {
+		return false
+	}
+
+	for _, part := range parts {
+		if part == "" || len(part) > 3 {
+			return false
+		}
+
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+// networkListDebug is the output of "idevice_id -d -n" and whether it shows an
+// mDNS scan at all.
+type networkListDebug struct {
+	Output  string
+	HasMDNS bool
+	Detail  string
+}
+
+// probeNetworkListDebug runs the list command with debug logging. A build
+// compiled without the mDNS backend answers nothing and logs nothing about
+// dns_sd, which is exactly what a silent "no devices" looks like.
+func probeNetworkListDebug(listTool string) networkListDebug {
+	tool := listTool
+	if tool == "" {
+		if candidates := networkListCandidates(listTool); len(candidates) > 0 {
+			tool = candidates[0]
+		}
+	}
+
+	if tool == "" {
+		return networkListDebug{Detail: "idevice_id was not found"}
+	}
+
+	raw, _ := runInstallCommand(networkListTimeout, tool, "-d", "-n")
+	output := strings.TrimSpace(raw)
+
+	result := networkListDebug{Output: output}
+
+	lower := strings.ToLower(output)
+	for _, marker := range []string{"dns_sd", "dnsservice", "_apple-mobdev2", "mdns"} {
+		if strings.Contains(lower, marker) {
+			result.HasMDNS = true
+			result.Detail = "dns_sd activity found"
+
+			break
+		}
+	}
+
+	if !result.HasMDNS {
+		if output == "" {
+			result.Detail = "no debug output: the build has no mDNS backend"
+		} else {
+			result.Detail = "no dns_sd activity in the debug output"
+		}
 	}
 
 	return result

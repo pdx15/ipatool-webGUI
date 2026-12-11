@@ -323,3 +323,99 @@ exec sleep 60
 		t.Fatalf("browse fields = %q / %d", report.BrowseCommand, report.Advertised)
 	}
 }
+
+func TestParseAdvertisementInstance(t *testing.T) {
+	line := " 1:29:47.138  Add     2  5 local.                    _apple-mobdev2._tcp.      ac:1f:74:3d:a6:c6@fe80::ae1f:74ff:fe3d:a6c6"
+
+	got := parseAdvertisementInstance(line)
+	want := "ac:1f:74:3d:a6:c6@fe80::ae1f:74ff:fe3d:a6c6"
+	if got != want {
+		t.Fatalf("instance = %q, want %q", got, want)
+	}
+
+	header := "Timestamp     A/R Flags if Domain                    Service Type              Instance Name"
+	if got := parseAdvertisementInstance(header); got != "" {
+		t.Fatalf("the header line must not yield an instance, got %q", got)
+	}
+
+	if got := parseAdvertisementInstance("Browsing for _apple-mobdev2._tcp.local"); got != "" {
+		t.Fatalf("the browse banner must not yield an instance, got %q", got)
+	}
+}
+
+func TestParseReachableAddress(t *testing.T) {
+	output := "Lookup ac:1f:74:3d:a6:c6@fe80::1._apple-mobdev2._tcp.local\n" +
+		"DATE: ---Thu 11 Dec 2025---\n" +
+		" 1:31:02.456  ac:1f:74:3d:a6:c6@fe80::1._apple-mobdev2._tcp.local. can be reached at 00008120-000C4D5E6F708192._apple-mobdev2._tcp.local.:27015 (interface 5)\n"
+
+	host, port := parseReachableAddress(output)
+	if host != "00008120-000C4D5E6F708192._apple-mobdev2._tcp.local" {
+		t.Fatalf("host = %q", host)
+	}
+
+	if port != "27015" {
+		t.Fatalf("port = %q, want 27015", port)
+	}
+
+	if host, _ := parseReachableAddress("nothing here"); host != "" {
+		t.Fatalf("an empty lookup must not resolve a host, got %q", host)
+	}
+}
+
+func TestParseIPv4Addresses(t *testing.T) {
+	output := " 1:32:01.123  ...STARTING...\n" +
+		" 1:32:01.456  00008120-000C4D5E6F708192._apple-mobdev2._tcp.local.  Add  192.168.1.42  120  5\n"
+
+	got := parseIPv4Addresses(output)
+	if len(got) != 1 || got[0] != "192.168.1.42" {
+		t.Fatalf("addresses = %v", got)
+	}
+
+	// An IPv6-only network yields nothing: the tools need the IPv4 record.
+	ipv6Only := " 1:32:01.456  host  Add  fe80::1%5  120  5"
+	if got := parseIPv4Addresses(ipv6Only); len(got) != 0 {
+		t.Fatalf("IPv6 rows must not count as IPv4: %v", got)
+	}
+
+	if looksLikeIPv4("1.2.3") || looksLikeIPv4("1.2.3.4.5") || looksLikeIPv4("1.2.3.a") || looksLikeIPv4("fe80::1") {
+		t.Fatalf("looksLikeIPv4 accepted an invalid address")
+	}
+}
+
+func TestProbeNetworkListDebugSpotsAMissingMDNSBackend(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+
+	dir := t.TempDir()
+
+	silent := writeFakeTool(t, dir, "idevice_id_silent", "exit 0\n")
+	debug := writeFakeTool(t, dir, "idevice_id_debug", `
+if [ "$1" = "-d" ]; then
+  echo "dns_sd: DNSServiceBrowse for _apple-mobdev2._tcp started"
+fi
+`)
+
+	quiet := probeNetworkListDebug(silent)
+	if quiet.HasMDNS {
+		t.Fatalf("a silent build must not report dns_sd activity: %+v", quiet)
+	}
+
+	if !strings.Contains(quiet.Detail, "no mDNS backend") {
+		t.Fatalf("detail = %q", quiet.Detail)
+	}
+
+	loud := probeNetworkListDebug(debug)
+	if !loud.HasMDNS {
+		t.Fatalf("a build with dns_sd activity was not detected: %+v", loud)
+	}
+}
+
+func TestResolveAdvertisementNeedsAnInstance(t *testing.T) {
+	t.Setenv("IPATOOL_DNSSD", "")
+
+	result := resolveAdvertisement("")
+	if result.Host != "" || result.LookupCommand != "" {
+		t.Fatalf("an empty instance must not start a lookup: %+v", result)
+	}
+}
