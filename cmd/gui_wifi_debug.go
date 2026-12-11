@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -63,7 +66,14 @@ type wifiDebugReport struct {
 	IPv4           []string `json:"ipv4,omitempty"`
 	// ToolDebug is the output of "idevice_id -d -n": it shows whether the build
 	// actually runs an mDNS scan or silently does nothing.
-	ToolDebug string            `json:"toolDebug,omitempty"`
+	ToolDebug string `json:"toolDebug,omitempty"`
+	// ToolBackend describes what the idevice_id binary contains and whether the
+	// DNS-SD library it would load is anywhere on disk.
+	ToolBackend toolBackend `json:"toolBackend"`
+	// LocalList is the plain "idevice_id -l" answer: Apple's own service can expose
+	// a Wi-Fi device through the local mux, which makes it installable without any
+	// network support in the tools.
+	LocalList string            `json:"localList,omitempty"`
 	Attempts  []string          `json:"attempts"`
 	Devices   []wifiDebugDevice `json:"devices"`
 	Checks    []wifiDebugCheck  `json:"checks"`
@@ -192,6 +202,15 @@ func buildWifiDebugReport() wifiDebugReport {
 		Detail: toolDebug.Detail,
 	})
 
+	// 3e. What is inside the tool binary and can it load a DNS-SD library at all?
+	backend := inspectNetworkBackend(listTool)
+	report.ToolBackend = backend
+	report.Checks = append(report.Checks, wifiDebugCheck{
+		ID:     "wifi_check_tool_backend",
+		OK:     backend.HasScanCode,
+		Detail: backend.Detail,
+	})
+
 	// 4. What does the tool actually answer?
 	result := probeNetworkDevices(listTool)
 
@@ -208,6 +227,16 @@ func buildWifiDebugReport() wifiDebugReport {
 		ID:     "wifi_check_devices",
 		OK:     len(result.UDIDs) > 0,
 		Detail: result.Tool,
+	})
+
+	// 4b. Apple's own service may already expose the Wi-Fi device through the
+	// local mux, in which case the tools reach it without any network switch.
+	localRaw, _ := runInstallCommand(networkListTimeout, chooseNetworkTool(listTool), "-l")
+	report.LocalList = strings.TrimSpace(localRaw)
+	report.Checks = append(report.Checks, wifiDebugCheck{
+		ID:     "wifi_check_local_list",
+		OK:     len(parseDeviceUDIDList(report.LocalList)) > 0,
+		Detail: strings.Join(parseDeviceUDIDList(report.LocalList), ", "),
 	})
 
 	// 5. Is this host paired with the devices it can see? An unpaired device is
@@ -432,6 +461,171 @@ func looksLikeIPv4(value string) bool {
 	return true
 }
 
+// toolBackend is what an idevice_id binary contains and which DNS-SD library the
+// system could give it.
+type toolBackend struct {
+	Tool string `json:"tool,omitempty"`
+	// HasScanCode is true when the binary carries the network scan code at all.
+	HasScanCode bool `json:"hasScanCode"`
+	// NeedsDNSSD is true when the binary imports Apple's DNS-SD library.
+	NeedsDNSSD bool `json:"needsDnsSd"`
+	// DNSSDLL is the dns_sd.dll found next to the tool, in Bonjour or on PATH.
+	DNSSDLL string `json:"dnsSdDll,omitempty"`
+	// DNSSDNextToTool is true when the library sits in the tool folder, which is
+	// the only place Windows searches by default before PATH.
+	DNSSDNextToTool bool   `json:"dnsSdNextToTool"`
+	Detail          string `json:"detail,omitempty"`
+}
+
+// inspectNetworkBackend looks for the strings that prove the binary can scan the
+// network and for the DNS-SD library it needs at run time. A build compiled
+// without the mDNS backend answers "idevice_id -n" with nothing at all - no list,
+// no error, not even debug output - which is impossible to tell apart from an
+// empty network without looking inside the file.
+func inspectNetworkBackend(listTool string) toolBackend {
+	tool := chooseNetworkTool(listTool)
+	if tool == "" {
+		return toolBackend{Detail: "idevice_id was not found"}
+	}
+
+	backend := toolBackend{Tool: tool}
+
+	if !fileExists(tool) {
+		backend.Detail = "idevice_id is not a file"
+
+		return backend
+	}
+
+	mentions := toolBinaryMentions(tool, []string{
+		"_apple-mobdev2",
+		"DNSServiceBrowse",
+		"DNSServiceResolve",
+		"dns_sd.dll",
+		"dns_sd",
+	})
+
+	backend.HasScanCode = mentions["_apple-mobdev2"] || mentions["DNSServiceBrowse"] || mentions["DNSServiceResolve"]
+	backend.NeedsDNSSD = mentions["dns_sd.dll"] || mentions["dns_sd"]
+
+	backend.DNSSDLL = findDnsSdLibrary()
+	if backend.DNSSDLL != "" {
+		backend.DNSSDNextToTool = strings.EqualFold(filepath.Dir(backend.DNSSDLL), filepath.Dir(tool))
+	}
+
+	parts := []string{}
+	if backend.HasScanCode {
+		parts = append(parts, "network scan code: yes")
+	} else {
+		parts = append(parts, "network scan code: no (build without mDNS)")
+	}
+
+	if backend.NeedsDNSSD {
+		switch {
+		case backend.DNSSDLL == "":
+			parts = append(parts, "dns_sd.dll: not found")
+		case backend.DNSSDNextToTool:
+			parts = append(parts, "dns_sd.dll: "+backend.DNSSDLL)
+		default:
+			parts = append(parts, "dns_sd.dll: "+backend.DNSSDLL+" (not next to the tool)")
+		}
+	}
+
+	backend.Detail = strings.Join(parts, "; ")
+
+	return backend
+}
+
+// toolBinaryMentions reports which of the needles appear in the file. Reads are
+// capped so a huge tool cannot stall the diagnostics.
+func toolBinaryMentions(path string, needles []string) map[string]bool {
+	found := map[string]bool{}
+
+	file, err := os.Open(path)
+	if err != nil {
+		return found
+	}
+	defer file.Close()
+
+	const maxRead = 48 << 20
+
+	data, err := io.ReadAll(io.LimitReader(file, maxRead))
+	if err != nil {
+		return found
+	}
+
+	lower := bytes.ToLower(data)
+
+	for _, needle := range needles {
+		found[needle] = bytes.Contains(lower, bytes.ToLower([]byte(needle)))
+	}
+
+	return found
+}
+
+// findDnsSdLibrary returns the dns_sd.dll the tools would load: next to the
+// executable first (that is what Windows finds without any PATH change), then in
+// the Bonjour folder iTunes installed, then on PATH.
+func findDnsSdLibrary() string {
+	const library = "dns_sd.dll"
+
+	if exe, err := os.Executable(); err == nil {
+		if path := filepath.Join(filepath.Dir(exe), library); fileExists(path) {
+			return path
+		}
+	}
+
+	if tool := firstDeviceListTool(); tool != "" {
+		if path := filepath.Join(filepath.Dir(tool), library); fileExists(path) {
+			return path
+		}
+	}
+
+	for _, path := range []string{
+		`C:\Program Files\Bonjour\` + library,
+		`C:\Program Files (x86)\Bonjour\` + library,
+		`C:\Windows\System32\` + library,
+	} {
+		if fileExists(path) {
+			return path
+		}
+	}
+
+	if path, err := exec.LookPath(library); err == nil {
+		return path
+	}
+
+	return ""
+}
+
+func fileExists(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && !fi.IsDir()
+}
+
+// chooseNetworkTool picks the idevice_id the network probes use: the preferred
+// tool, or the first candidate when none was found.
+func chooseNetworkTool(listTool string) string {
+	if listTool != "" {
+		return listTool
+	}
+
+	if candidates := networkListCandidates(listTool); len(candidates) > 0 {
+		return candidates[0]
+	}
+
+	return ""
+}
+
+// firstDeviceListTool returns the first idevice_id on the host.
+func firstDeviceListTool() string {
+	candidates := deviceListToolCandidates()
+	if len(candidates) == 0 {
+		return ""
+	}
+
+	return candidates[0]
+}
+
 // networkListDebug is the output of "idevice_id -d -n" and whether it shows an
 // mDNS scan at all.
 type networkListDebug struct {
@@ -444,13 +638,7 @@ type networkListDebug struct {
 // compiled without the mDNS backend answers nothing and logs nothing about
 // dns_sd, which is exactly what a silent "no devices" looks like.
 func probeNetworkListDebug(listTool string) networkListDebug {
-	tool := listTool
-	if tool == "" {
-		if candidates := networkListCandidates(listTool); len(candidates) > 0 {
-			tool = candidates[0]
-		}
-	}
-
+	tool := chooseNetworkTool(listTool)
 	if tool == "" {
 		return networkListDebug{Detail: "idevice_id was not found"}
 	}

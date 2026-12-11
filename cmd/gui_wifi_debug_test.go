@@ -419,3 +419,100 @@ func TestResolveAdvertisementNeedsAnInstance(t *testing.T) {
 		t.Fatalf("an empty instance must not start a lookup: %+v", result)
 	}
 }
+
+func TestInspectNetworkBackendFindsTheScanCode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+
+	dir := t.TempDir()
+
+	// A build with the network scan: the service name and the DNS-SD calls are
+	// compiled in.
+	withScan := filepath.Join(dir, "idevice_id_bin_with")
+	payload := []byte("\x7fELF binary stub DNSServiceBrowse _apple-mobdev2._tcp dns_sd.dll more bytes")
+	if err := os.WriteFile(withScan, payload, 0o755); err != nil {
+		t.Fatalf("failed to write the fake binary: %v", err)
+	}
+
+	backend := inspectNetworkBackend(withScan)
+	if !backend.HasScanCode || !backend.NeedsDNSSD {
+		t.Fatalf("a build with the scan code was not detected: %+v", backend)
+	}
+
+	if !strings.Contains(backend.Detail, "network scan code: yes") {
+		t.Fatalf("detail = %q", backend.Detail)
+	}
+
+	// A build without it: the tool answers "no network scan code", which is the
+	// exact reason "idevice_id -n" prints nothing.
+	withoutScan := filepath.Join(dir, "idevice_id_bin_without")
+	if err := os.WriteFile(withoutScan, []byte("just a stub without discovery"), 0o755); err != nil {
+		t.Fatalf("failed to write the fake binary: %v", err)
+	}
+
+	plain := inspectNetworkBackend(withoutScan)
+	if plain.HasScanCode {
+		t.Fatalf("a build without the scan code was reported as capable: %+v", plain)
+	}
+
+	if !strings.Contains(plain.Detail, "build without mDNS") {
+		t.Fatalf("detail = %q", plain.Detail)
+	}
+}
+
+func TestInspectNetworkBackendReportsAMissingTool(t *testing.T) {
+	t.Setenv("IPATOOL_IDEVICE_ID", "")
+
+	backend := inspectNetworkBackend("/nonexistent/idevice_id")
+	if backend.HasScanCode {
+		t.Fatalf("a missing tool cannot have the scan code: %+v", backend)
+	}
+
+	if !strings.Contains(backend.Detail, "not a file") {
+		t.Fatalf("detail = %q, want the missing binary to be named", backend.Detail)
+	}
+}
+
+func TestWifiDebugReportIncludesTheBackendAndTheLocalList(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+
+	dir := t.TempDir()
+
+	// The local list (USB transport) still finds the phone, which is what Apple's
+	// own service exposes; the network scan finds nothing.
+	listTool := writeFakeTool(t, dir, "idevice_id", `
+case "$*" in
+  *-l*) echo "00008120-000C4D5E6F708192" ;;
+esac
+exit 0
+`)
+	t.Setenv("IPATOOL_IDEVICE_ID", listTool)
+	t.Setenv("IPATOOL_IDEVICEPAIR", writeFakeTool(t, dir, "idevicepair", "echo 'ERROR: no device'\nexit 1\n"))
+	t.Setenv("IPATOOL_IDEVICEDEVICEINFO", writeFakeTool(t, dir, "idevicedeviceinfo", "true\n"))
+	t.Setenv("IPATOOL_IDEVICEINSTALLER", writeFakeTool(t, dir, "ideviceinstaller", "true\n"))
+	t.Setenv("IPATOOL_DNSSD", writeFakeTool(t, dir, "dns-sd", "exec sleep 60\n"))
+
+	report := buildWifiDebugReport()
+
+	checks := map[string]wifiDebugCheck{}
+	for _, check := range report.Checks {
+		checks[check.ID] = check
+	}
+
+	for _, id := range []string{"wifi_check_tool_backend", "wifi_check_local_list"} {
+		if _, ok := checks[id]; !ok {
+			t.Fatalf("check %q is missing", id)
+		}
+	}
+
+	if !checks["wifi_check_local_list"].OK {
+		t.Fatalf("the local list was not read: %+v", checks["wifi_check_local_list"])
+	}
+
+	if !strings.Contains(report.LocalList, "00008120-000C4D5E6F708192") {
+		t.Fatalf("local list output = %q", report.LocalList)
+	}
+}
