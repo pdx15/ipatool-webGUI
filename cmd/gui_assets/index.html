@@ -106,6 +106,16 @@
         <span data-i18n="tab_downloads">Загрузки</span>
         <span id="downloads-badge" class="badge badge-pulse" style="display:none">0</span>
       </button>
+      <button class="tab-btn" data-tab="library" onclick="switchTab('library')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          <line x1="9" y1="7" x2="15" y2="7"></line>
+          <line x1="9" y1="11" x2="15" y2="11"></line>
+        </svg>
+        <span data-i18n="tab_library">Библиотека .IPA</span>
+        <span id="library-badge" class="badge" style="display:none">0</span>
+      </button>
       <button class="tab-btn" data-tab="install" onclick="switchTab('install')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="6" y="2" width="12" height="20" rx="2"></rect>
@@ -726,6 +736,34 @@
 
     <!-- TAB 4: Downloads -->
     <section id="tab-downloads" class="tab-content">
+      <div class="card queue-card">
+        <div class="card-header flex-between">
+          <div>
+            <h2 data-i18n="queue_title">Очередь загрузок</h2>
+            <p class="text-secondary" data-i18n="queue_desc">Файлы скачиваются по очереди — пауза и продолжение работают и для одиночных загрузок, и для массового дампа</p>
+          </div>
+          <div class="queue-toolbar">
+            <button class="btn btn-outline btn-sm" onclick="pauseAllDownloads()">
+              ⏸ <span data-i18n="queue_pause_all">Пауза для всех</span>
+            </button>
+            <button class="btn btn-outline btn-sm" onclick="resumeAllDownloads()">
+              ▶ <span data-i18n="queue_resume_all">Продолжить все</span>
+            </button>
+            <button class="btn btn-outline btn-sm" onclick="refreshQueue()">
+              🔄 <span data-i18n="refresh_btn">Обновить</span>
+            </button>
+          </div>
+        </div>
+
+        <p class="text-secondary queue-hint" data-i18n="queue_pause_hint">Пауза не сбрасывает загрузку: ipatool дописывает файл .tmp и при продолжении докачивает его с того байта, на котором остановился.</p>
+
+        <div id="queue-list" class="queue-list"></div>
+
+        <div id="queue-empty" class="empty-state-mini">
+          <p class="text-secondary" data-i18n="queue_empty">Очередь пуста</p>
+        </div>
+      </div>
+
       <div class="downloads-layout">
         <!-- Active Downloads -->
         <div class="card">
@@ -763,6 +801,49 @@
               <p class="text-secondary" data-i18n="no_history_downloads">История пока пуста</p>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: Local library of downloaded .IPA files -->
+    <section id="tab-library" class="tab-content">
+      <div class="card">
+        <div class="card-header flex-between">
+          <div>
+            <h2 data-i18n="library_title">Локальная библиотека</h2>
+            <p class="text-secondary" data-i18n="library_desc">Все скачанные .IPA и .pkg в папке загрузок — установка в один клик, без повторного скачивания из App Store</p>
+            <p class="text-secondary library-path" id="library-directory"></p>
+          </div>
+          <div class="queue-toolbar">
+            <button class="btn btn-outline btn-sm" onclick="refreshLibrary(true)">
+              🔄 <span data-i18n="refresh_btn">Обновить</span>
+            </button>
+            <button class="btn btn-outline btn-sm" onclick="openOutputFolder()">
+              📂 <span data-i18n="open_downloads_folder">Открыть папку загрузок</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="library-toolbar">
+          <label class="library-label" for="library-sort" data-i18n="library_sort_label">Сортировка</label>
+          <select id="library-sort" class="library-select" onchange="setLibrarySort(this.value)">
+            <option value="date" data-i18n="library_sort_date">По дате</option>
+            <option value="name" data-i18n="library_sort_name">По названию</option>
+            <option value="size" data-i18n="library_sort_size">По размеру</option>
+            <option value="version" data-i18n="library_sort_version">По версии</option>
+          </select>
+          <button class="btn btn-outline btn-sm library-order-btn" id="library-order-btn" onclick="toggleLibraryOrder()" data-i18n-title="library_order_toggle">↓</button>
+
+          <label class="library-label" for="library-device" data-i18n="library_device_label">Устройство</label>
+          <select id="library-device" class="library-select" onchange="setLibraryDevice(this.value)"></select>
+
+          <span class="library-summary" id="library-summary"></span>
+        </div>
+
+        <div id="library-list" class="library-list"></div>
+
+        <div id="library-empty" class="empty-state-mini" style="display:none">
+          <p class="text-secondary" data-i18n="library_empty">В папке загрузок пока нет .IPA</p>
         </div>
       </div>
     </section>

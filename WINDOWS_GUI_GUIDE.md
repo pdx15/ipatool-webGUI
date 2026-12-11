@@ -41,7 +41,19 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
    - "Show in Explorer" button opens the downloaded `.ipa` location immediately.
    - Automatically named files use the app name, version, minimum OS and Apple ID name before `@` from the downloaded IPA/session (for example `Pinterest_14.39_iOS16.0_spdx15.ipa`). A filename entered explicitly is preserved.
 
-6. **Install `.IPA` on a connected iOS device:**
+6. **Download Queue with Pause & Resume:**
+   - Every download — a single app, an older version or an item of a mass dump — is queued and listed in one place with its place in the queue.
+   - Per-file **Pause / Resume / Cancel** and ↑/↓ to reorder the waiting files, plus **Pause all** and **Resume all**.
+   - Pausing keeps what was already downloaded: ipatool writes into `<name>.ipa.tmp` and resumes with a range request from the last byte, so a large game is not downloaded again from zero.
+   - One download runs at a time by default because Apple throttles parallel Store transfers; `IPATOOL_GUI_DOWNLOAD_CONCURRENCY=2` (up to 4) raises the limit.
+
+7. **Local `.IPA` Library:**
+   - A dedicated tab lists every `.ipa`/`.pkg` of the download folder with the app name, version, minimum OS, size and date read from the package itself.
+   - Sort by name, date, size or version; the direction is toggled with ↑/↓ and remembered between launches.
+   - **One-click install** to the selected device: the package is already on disk, so nothing is uploaded to the browser again and the file is kept after the install.
+   - Remove a package from the folder with confirmation. A `.pkg` (a macOS app) is listed but cannot be installed on an iPhone/iPad.
+
+8. **Install `.IPA` on a connected iOS device:**
    - Automatically detects connected iPhone/iPad devices with `libimobiledevice`.
    - Upload (or reuse) a downloaded `.IPA` and install it with `ideviceinstaller`.
    - **Wireless install:** devices on the same Wi-Fi network are listed next to
@@ -55,7 +67,7 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      folder instead; after that the TV can be installed to over Wi-Fi like any
      other device.
 
-7. **Developer Mode (server response log):**
+9. **Developer Mode (server response log):**
    - Disabled by default; nothing is recorded until you switch it on, and the
      preference is remembered between launches.
    - Lists every browser/server exchange: method, path, HTTP status, response

@@ -654,14 +654,13 @@ func executeBatchDownloadJob(job *batchDownloadJob, req batchDownloadRequestPayl
 
 // runBatchDownloadItem downloads a single app while watching it.
 //
-// The download itself cannot be cancelled: the App Store calls block and the
-// HTTP client deliberately has no overall timeout so multi-gigabyte packages
-// can stream. Instead the item runs in its own goroutine and a watchdog
-// decides when to stop waiting on it — because the user asked to skip it,
-// because no new byte arrived for stallTimeout, or because the item exceeded
-// itemTimeout. The batch then carries on with the next app. An abandoned
-// download keeps running in the background and the status endpoint reconciles
-// it if it eventually finishes.
+// The download itself runs through the shared download queue, so a batch item
+// obeys the global concurrency limit and can be paused, resumed or cancelled
+// exactly like a standalone download. This function only decides when the batch
+// stops waiting for the item: when the user skips it, when no new byte arrived
+// for stallTimeout, or when the item used up itemTimeout of active time. The
+// queue entry is cancelled in that case, so the transfer really stops instead of
+// being abandoned in the background.
 func runBatchDownloadItem(
 	job *batchDownloadJob,
 	index int,
@@ -687,39 +686,22 @@ func runBatchDownloadItem(
 
 	started := time.Now()
 
+	enqueueDownload(downloadJob, downloadRequestPayload{
+		AccountID:         profile.ID,
+		AppID:             item.AppID,
+		AppName:           item.Name,
+		OutputPath:        outputPath,
+		ExternalVersionID: item.VersionID,
+		Platform:          req.Platform,
+		Purchase:          batchAutoPurchase(req.Purchase),
+	}, job.ID)
+
 	batchDownloadJobs.update(job.ID, func(j *batchDownloadJob) {
 		it := &j.Items[index]
 		it.JobID = downloadJob.ID
-		it.Status = downloadJob.Status
+		it.Status = "queued"
 		it.StartedAt = started.Unix()
 	})
-
-	done := make(chan appstore.Account, 1)
-	releaseDownload, leaseErr := acquireGUIAccountOperation(profile)
-	if leaseErr != nil {
-		downloadJob.Status = "error"
-		downloadJob.Error = leaseErr.Error()
-		activeJobs.set(downloadJob)
-		batchDownloadJobs.update(job.ID, func(j *batchDownloadJob) {
-			j.Items[index].Status = downloadJob.Status
-			j.Items[index].Error = downloadJob.Error
-			j.Items[index].Progress = 100.0
-		})
-		return acc
-	}
-
-	go func() {
-		defer releaseDownload()
-		done <- executeDownloadJob(downloadJob, downloadRequestPayload{
-			AccountID:         profile.ID,
-			AppID:             item.AppID,
-			AppName:           item.Name,
-			OutputPath:        outputPath,
-			ExternalVersionID: item.VersionID,
-			Platform:          req.Platform,
-			Purchase:          batchAutoPurchase(req.Purchase),
-		}, acc, profile)
-	}()
 
 	ticker := time.NewTicker(watchdogTick)
 	defer ticker.Stop()
@@ -728,61 +710,94 @@ func runBatchDownloadItem(
 		finished   bool
 		lastBytes  = int64(-1)
 		lastChange = started
+		lastTick   = started
+		activeTime time.Duration
 		outcome    *batchWatchdogOutcome
 	)
 
 	for !finished {
-		select {
-		case next := <-done:
-			acc = next
+		<-ticker.C
+
+		live, ok := activeJobs.get(downloadJob.ID)
+		if !ok {
 			finished = true
+			break
+		}
 
-		case <-ticker.C:
-			now := time.Now()
+		now := time.Now()
 
-			live, ok := activeJobs.get(downloadJob.ID)
-			if ok && live.BytesRead != lastBytes {
-				lastBytes = live.BytesRead
-				lastChange = now
-			}
-
-			stalledFor := now.Sub(lastChange)
+		switch live.Status {
+		case "completed", "error", "cancelled":
+			finished = true
+			continue
+		case "queued", "paused":
+			// Waiting in line or paused by the user: neither the stall check nor
+			// the per-item timeout may fire, and the batch row mirrors the queue.
+			lastChange = now
+			lastTick = now
 
 			batchDownloadJobs.update(job.ID, func(j *batchDownloadJob) {
-				j.Items[index].StalledFor = stalledFor.Seconds()
+				j.Items[index].Status = live.Status
+				j.Items[index].StalledFor = 0
 			})
 
-			switch {
-			case batchDownloadJobs.isSkipped(job.ID, index):
+			if batchDownloadJobs.isSkipped(job.ID, index) {
+				cancelDownloadJob(downloadJob.ID)
 				outcome = &batchWatchdogOutcome{status: batchItemSkipped, reason: skippedByUserMessage}
-			case ok && live.Status == "downloading" && stalledFor >= stallTimeout:
-				// No byte moved for the whole stall window: treat it as hung.
-				outcome = &batchWatchdogOutcome{
-					status: batchItemStalled,
-					reason: fmt.Sprintf("no download progress for %s; skipped, the app may still finish in the background", stallTimeout),
-				}
-			case now.Sub(started) >= itemTimeout:
-				// Covers the phases without measurable progress (license,
-				// patching) as well as a permanently slow download.
-				outcome = &batchWatchdogOutcome{
-					status: batchItemStalled,
-					reason: fmt.Sprintf("exceeded the %s limit for a single app; skipped", itemTimeout),
-				}
-			default:
-				continue
+				finished = true
 			}
 
-			finished = true
+			continue
 		}
+
+		if live.BytesRead != lastBytes {
+			lastBytes = live.BytesRead
+			lastChange = now
+		}
+
+		activeTime += now.Sub(lastTick)
+		lastTick = now
+
+		stalledFor := now.Sub(lastChange)
+
+		batchDownloadJobs.update(job.ID, func(j *batchDownloadJob) {
+			j.Items[index].StalledFor = stalledFor.Seconds()
+			j.Items[index].Status = live.Status
+		})
+
+		switch {
+		case batchDownloadJobs.isSkipped(job.ID, index):
+			cancelDownloadJob(downloadJob.ID)
+			outcome = &batchWatchdogOutcome{status: batchItemSkipped, reason: skippedByUserMessage}
+		case live.Status == "downloading" && stalledFor >= stallTimeout:
+			// No byte moved for the whole stall window: treat it as hung.
+			cancelDownloadJob(downloadJob.ID)
+			outcome = &batchWatchdogOutcome{
+				status: batchItemStalled,
+				reason: fmt.Sprintf("no download progress for %s; skipped, the partial file is kept for a retry", stallTimeout),
+			}
+		case activeTime >= itemTimeout:
+			// Covers the phases without measurable progress (license, patching)
+			// as well as a permanently slow download.
+			cancelDownloadJob(downloadJob.ID)
+			outcome = &batchWatchdogOutcome{
+				status: batchItemStalled,
+				reason: fmt.Sprintf("exceeded the %s limit for a single app; skipped", itemTimeout),
+			}
+		default:
+			continue
+		}
+
+		finished = true
 	}
+
+	finalJob, finalOK := activeJobs.get(downloadJob.ID)
 
 	batchDownloadJobs.update(job.ID, func(j *batchDownloadJob) {
 		it := &j.Items[index]
 		it.StalledFor = 0
 
 		if outcome != nil {
-			// The abandoned goroutine still owns downloadJob, so only the
-			// batch item is updated here.
 			it.Status = outcome.status
 			it.Error = outcome.reason
 			it.Progress = 100.0
@@ -791,23 +806,21 @@ func runBatchDownloadItem(
 			return
 		}
 
-		it.Status = downloadJob.Status
-		it.Error = downloadJob.Error
-		it.Warning = downloadJob.Warning
-		it.OutputPath = downloadJob.OutputPath
-		it.BytesRead = downloadJob.BytesRead
-		it.TotalBytes = downloadJob.TotalBytes
-	})
+		if !finalOK {
+			it.Status = "error"
+			it.Error = "download job disappeared"
+			it.Progress = 100.0
 
-	if outcome != nil {
-		// Stop showing the item as active in the Downloads tab. The abandoned
-		// goroutine may still overwrite this if it finishes later, which is
-		// exactly what the batch status endpoint reconciles.
-		activeJobs.update(downloadJob.ID, func(j *DownloadJob) {
-			j.Status = outcome.status
-			j.Error = outcome.reason
-		})
-	}
+			return
+		}
+
+		it.Status = finalJob.Status
+		it.Error = finalJob.Error
+		it.Warning = finalJob.Warning
+		it.OutputPath = finalJob.OutputPath
+		it.BytesRead = finalJob.BytesRead
+		it.TotalBytes = finalJob.TotalBytes
+	})
 
 	return acc
 }
@@ -843,8 +856,8 @@ func handleAPIBatchDownloadStatus(w http.ResponseWriter, r *http.Request) {
 		if item.JobID != "" {
 			if live, ok := activeJobs.get(item.JobID); ok {
 				if item.abandoned {
-					// The skipped download still runs in the background, so
-					// only a late success overrides the watchdog's verdict.
+					// The watchdog cancelled the queue entry, so the transfer
+					// stops; only a late success overrides its verdict.
 					if live.Status == "completed" {
 						item.Status = "completed"
 						item.Progress = 100.0

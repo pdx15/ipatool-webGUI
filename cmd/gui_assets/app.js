@@ -348,6 +348,9 @@ function applyLanguage() {
   updateBatchAccountContextLabels();
   renderBrandVersion();
   if (typeof renderDownloadsTab === 'function') renderDownloadsTab();
+  if (typeof renderQueue === 'function') renderQueue();
+  if (typeof renderLibrary === 'function') renderLibrary();
+  if (typeof renderLibraryDevices === 'function') renderLibraryDevices();
 
   // Re-run iCloud presence check so its text follows the selected language.
   checkICloudStatus();
@@ -387,9 +390,18 @@ function switchTab(tabName) {
 
   if (tabName === 'downloads') {
     renderDownloadsTab();
+    renderQueue();
     startActiveDownloadsPolling();
+    startQueuePolling();
   } else {
     stopActiveDownloadsPolling();
+    stopQueuePolling();
+  }
+
+  if (tabName === 'library') {
+    renderLibrary();
+    if (!libraryState.loaded) refreshLibrary(true);
+    refreshLibraryDevices();
   }
 
   if (tabName === 'install') {
@@ -1443,6 +1455,22 @@ function trackDownloadProgress(jobId, appName, bundleId, iconUrl, platform = 'ip
           stepSinf.classList.add('active');
         }
         if (subEl) subEl.textContent = t('dl_modal_status_patching');
+      } else if (job.status === 'paused') {
+        // A paused job lives in the download queue; it must not block starting
+        // another download and it keeps its own progress in the queue card.
+        state.isDownloading = false;
+        if (subEl) subEl.textContent = batchText('batch_download_status_paused');
+        if (speedEl) speedEl.textContent = '';
+      } else if (job.status === 'cancelled') {
+        clearInterval(interval);
+        state.activeDownloads.delete(jobId);
+        state.isDownloading = false;
+        updateDownloadsBadge();
+        renderActiveDownloadsTab();
+        if (subEl) subEl.textContent = batchText('batch_download_status_cancelled');
+        showToast(batchText('queue_cancelled_toast'), 'info');
+        handling = false;
+        return;
       } else if (job.status === 'completed') {
         clearInterval(interval);
 
@@ -2310,7 +2338,7 @@ function renderActiveDownloadsTab() {
 
   const jobs = Array.from(state.activeDownloads.values())
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  const active = jobs.filter(j => j.status !== 'completed' && j.status !== 'error');
+  const active = jobs.filter(j => j.status !== 'completed' && j.status !== 'error' && j.status !== 'cancelled');
 
   // If nothing is active, restore the built-in empty state placeholder.
   if (active.length === 0) {
@@ -2369,7 +2397,8 @@ async function refreshActiveDownloads() {
     state.activeDownloads.forEach((job, id) => {
       // Once a job is terminal, its poller removes it; if the server no longer
       // lists it and it is not terminal here, drop the stale entry.
-      if (!activeIds.has(id) && job.status !== 'completed' && job.status !== 'error') {
+      const keepable = job.status === 'paused' || (job.status !== 'completed' && job.status !== 'error' && job.status !== 'cancelled');
+      if (!activeIds.has(id) && !keepable) {
         state.activeDownloads.delete(id);
       }
     });
@@ -2501,6 +2530,602 @@ async function openOutputFolder(path = '') {
     }
   } catch (err) {
     showToast(t('open_folder_error'), 'error');
+  }
+}
+
+// ==========================================
+// Download queue (pause / resume / reorder)
+// ==========================================
+// The server owns the queue: it runs one download at a time by default and
+// keeps a paused transfer's bytes in "<file>.tmp", so resuming continues from
+// where it stopped. This section only mirrors /api/queue and sends controls.
+
+const queueState = {
+  items: [],
+  concurrency: 1,
+  timer: null,
+  loading: false
+};
+
+// Statuses that mean the queue is actively working on the job.
+const QUEUE_RUNNING_STATUSES = ['downloading', 'purchasing', 'patching'];
+// Statuses that mean nothing more will happen for the job.
+const QUEUE_TERMINAL_STATUSES = ['completed', 'error', 'cancelled'];
+
+function queueStatusLabel(status) {
+  const label = getDict()[`batch_download_status_${status}`];
+  return label || status || '';
+}
+
+function queueStatusRank(status) {
+  return QUEUE_RUNNING_STATUSES.indexOf(status) >= 0 ? 0 : 1;
+}
+
+async function refreshQueue() {
+  if (queueState.loading) return;
+  queueState.loading = true;
+  try {
+    const res = await fetch('/api/queue');
+    const data = await res.json();
+    if (!data.success) return;
+    queueState.items = Array.isArray(data.items) ? data.items : [];
+    queueState.concurrency = data.concurrency || 1;
+    renderQueue();
+  } catch (err) {
+    console.error('Queue refresh error:', err);
+  } finally {
+    queueState.loading = false;
+  }
+}
+
+function renderQueue() {
+  const listEl = document.getElementById('queue-list');
+  const emptyEl = document.getElementById('queue-empty');
+  if (!listEl) return;
+
+  const items = queueState.items
+    .filter(item => item && item.jobId && QUEUE_TERMINAL_STATUSES.indexOf(item.status) < 0)
+    .sort((a, b) => {
+      const rank = queueStatusRank(a.status) - queueStatusRank(b.status);
+      if (rank !== 0) return rank;
+      const position = (a.position || 0) - (b.position || 0);
+      if (position !== 0 && a.position && b.position) return position;
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+
+  if (emptyEl) emptyEl.style.display = items.length === 0 ? 'block' : 'none';
+
+  listEl.innerHTML = '';
+  items.forEach(item => listEl.appendChild(buildQueueRow(item)));
+}
+
+function buildQueueRow(item) {
+  const paused = item.paused || item.status === 'paused';
+  const pct = Math.min(100, Math.max(0, item.progress || 0));
+  const name = item.appName || item.bundleId || item.jobId;
+  const waiting = !QUEUE_RUNNING_STATUSES.includes(item.status);
+  const badgeClass = item.status === 'error' ? 'badge-error' : (paused ? 'badge-warning' : 'badge-version');
+
+  const row = document.createElement('div');
+  row.className = `queue-row${paused ? ' queue-row-paused' : ''}`;
+  row.setAttribute('data-job-id', item.jobId);
+
+  const bytes = item.totalBytes > 0
+    ? `${formatBytes(item.bytesRead)} / ${formatBytes(item.totalBytes)}`
+    : (item.bytesRead ? formatBytes(item.bytesRead) : '');
+  const position = item.position > 0
+    ? `<span class="queue-position" title="${batchEscapeHtml(batchText('queue_position'))}">${item.position}</span>`
+    : '<span class="queue-position queue-position-active">▶</span>';
+  const groupBadge = item.group
+    ? `<span class="badge badge-outline">${batchEscapeHtml(batchText('queue_group_batch'))}</span>`
+    : '';
+  const warning = item.warning
+    ? `<div class="queue-warning">${batchEscapeHtml(localizeJobWarning(item.warning))}</div>`
+    : '';
+  const error = item.error
+    ? `<div class="queue-error">${batchEscapeHtml(item.error)}</div>`
+    : '';
+
+  const actionButtons = [];
+  if (waiting) {
+    actionButtons.push(`<button type="button" class="btn btn-outline btn-xs" data-queue-action="move" data-delta="-1" data-job-id="${batchEscapeHtml(item.jobId)}" title="${batchEscapeHtml(batchText('queue_btn_up'))}">↑</button>`);
+    actionButtons.push(`<button type="button" class="btn btn-outline btn-xs" data-queue-action="move" data-delta="1" data-job-id="${batchEscapeHtml(item.jobId)}" title="${batchEscapeHtml(batchText('queue_btn_down'))}">↓</button>`);
+  }
+  if (paused) {
+    actionButtons.push(`<button type="button" class="btn btn-outline btn-xs" data-queue-action="resume" data-job-id="${batchEscapeHtml(item.jobId)}">▶ ${batchEscapeHtml(batchText('queue_btn_resume'))}</button>`);
+  } else {
+    actionButtons.push(`<button type="button" class="btn btn-outline btn-xs" data-queue-action="pause" data-job-id="${batchEscapeHtml(item.jobId)}">⏸ ${batchEscapeHtml(batchText('queue_btn_pause'))}</button>`);
+  }
+  actionButtons.push(`<button type="button" class="btn btn-outline btn-xs btn-danger-outline" data-queue-action="cancel" data-job-id="${batchEscapeHtml(item.jobId)}">✕ ${batchEscapeHtml(batchText('queue_btn_cancel'))}</button>`);
+
+  row.innerHTML = `
+    ${position}
+    <div class="queue-main">
+      <div class="queue-title-row">
+        <span class="queue-title" title="${batchEscapeHtml(name)}">${batchEscapeHtml(name)}</span>
+        <span class="badge ${badgeClass}">${batchEscapeHtml(queueStatusLabel(item.status))}</span>
+        ${groupBadge}
+      </div>
+      <div class="dl-progress-bar-bg">
+        <div class="dl-progress-bar-fill" style="width:${pct}%"></div>
+      </div>
+      <div class="dl-progress-stats">
+        <span>${pct.toFixed(1)}%</span>
+        <span>${batchEscapeHtml(bytes)} ${batchEscapeHtml(item.speed || '')}</span>
+      </div>
+      ${warning}
+      ${error}
+    </div>
+    <div class="queue-actions">${actionButtons.join('')}</div>
+  `;
+
+  return row;
+}
+
+// One delegated listener for every queue button: rows are re-rendered on each
+// poll, so per-button handlers would be replaced all the time.
+function handleQueueListClick(event) {
+  const button = event.target.closest('[data-queue-action]');
+  if (!button) return;
+  const jobId = button.getAttribute('data-job-id');
+  const action = button.getAttribute('data-queue-action');
+  if (!jobId || !action) return;
+  if (action === 'move') {
+    moveQueueItem(jobId, Number(button.getAttribute('data-delta')) || 0);
+    return;
+  }
+  queueAction(action, jobId);
+}
+
+async function queueAction(action, jobId) {
+  try {
+    const res = await fetch(`/api/queue/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || batchText('queue_action_failed'), 'error');
+    } else if (action === 'pause') {
+      showToast(batchText('queue_paused_toast'), 'info');
+    } else if (action === 'resume') {
+      showToast(batchText('queue_resumed_toast'), 'info');
+    } else if (action === 'cancel') {
+      showToast(batchText('queue_cancelled_toast'), 'info');
+    }
+  } catch (err) {
+    showToast(batchText('queue_action_failed'), 'error');
+  }
+  refreshQueue();
+}
+
+async function moveQueueItem(jobId, delta) {
+  if (!delta) return;
+  try {
+    const res = await fetch('/api/queue/move', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId, delta })
+    });
+    const data = await res.json();
+    if (!data.success) showToast(data.message || batchText('queue_action_failed'), 'error');
+  } catch (err) {
+    showToast(batchText('queue_action_failed'), 'error');
+  }
+  refreshQueue();
+}
+
+async function setAllQueuePaused(paused) {
+  try {
+    const res = await fetch(paused ? '/api/queue/pause-all' : '/api/queue/resume-all', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || batchText('queue_action_failed'), 'error');
+    } else {
+      const count = data.count || 0;
+      showToast(batchText(paused ? 'queue_all_paused_toast' : 'queue_all_resumed_toast', { count }), 'info');
+    }
+  } catch (err) {
+    showToast(batchText('queue_action_failed'), 'error');
+  }
+  refreshQueue();
+}
+
+function pauseAllDownloads() {
+  return setAllQueuePaused(true);
+}
+
+function resumeAllDownloads() {
+  return setAllQueuePaused(false);
+}
+
+function startQueuePolling() {
+  if (queueState.timer) return;
+  refreshQueue();
+  queueState.timer = setInterval(refreshQueue, 2500);
+}
+
+function stopQueuePolling() {
+  if (queueState.timer) {
+    clearInterval(queueState.timer);
+    queueState.timer = null;
+  }
+}
+
+// ==========================================
+// Local library of downloaded packages
+// ==========================================
+// /api/library lists the .ipa/.pkg files of the download folder, so a package
+// that was just downloaded can be installed again with one click instead of
+// being uploaded through the browser.
+
+const LIBRARY_SORTS = ['date', 'name', 'size', 'version'];
+
+const libraryState = {
+  items: [],
+  directory: '',
+  sort: localStorage.getItem('ipatool_library_sort') || 'date',
+  order: localStorage.getItem('ipatool_library_order') || 'desc',
+  device: localStorage.getItem('ipatool_library_device') || '',
+  loading: false,
+  loaded: false
+};
+
+function formatLibraryDate(unixSeconds) {
+  if (!unixSeconds) return '';
+  try {
+    return new Date(unixSeconds * 1000).toLocaleString(getLangMeta().intlLocale || undefined);
+  } catch (err) {
+    return new Date(unixSeconds * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  }
+}
+
+function libraryItemName(item) {
+  return item.displayName || item.fileName || '';
+}
+
+function sortLibraryItems(items) {
+  const factor = libraryState.order === 'asc' ? 1 : -1;
+  const sorted = items.slice();
+  sorted.sort((a, b) => {
+    let result = 0;
+    switch (libraryState.sort) {
+      case 'name':
+        result = libraryItemName(a).localeCompare(libraryItemName(b), undefined, { sensitivity: 'base' });
+        break;
+      case 'size':
+        result = (a.sizeBytes || 0) - (b.sizeBytes || 0);
+        break;
+      case 'version':
+        result = String(a.version || '').localeCompare(String(b.version || ''), undefined, { numeric: true });
+        break;
+      default:
+        result = (a.modifiedAt || 0) - (b.modifiedAt || 0);
+    }
+    if (result === 0) result = String(a.fileName).localeCompare(String(b.fileName));
+    return result * factor;
+  });
+  return sorted;
+}
+
+async function refreshLibrary(reportErrors = false) {
+  if (libraryState.loading) return;
+  libraryState.loading = true;
+  try {
+    const params = new URLSearchParams({ sort: libraryState.sort, order: libraryState.order });
+    const res = await fetch(`/api/library?${params.toString()}`);
+    const data = await res.json();
+    if (!data.success) {
+      if (reportErrors) showToast(data.message || batchText('library_load_failed'), 'error');
+      return;
+    }
+    libraryState.items = Array.isArray(data.items) ? data.items : [];
+    libraryState.directory = data.directory || '';
+    libraryState.loaded = true;
+    renderLibrary();
+  } catch (err) {
+    if (reportErrors) showToast(batchText('library_load_failed'), 'error');
+    console.error('Library refresh error:', err);
+  } finally {
+    libraryState.loading = false;
+  }
+}
+
+// Install progress is written into the row the user clicked, so the nodes are
+// kept in a map: the rows themselves are rebuilt on every refresh.
+const libraryRowStateNodes = new Map();
+
+function renderLibrary() {
+  const listEl = document.getElementById('library-list');
+  const emptyEl = document.getElementById('library-empty');
+  const directoryEl = document.getElementById('library-directory');
+  const summaryEl = document.getElementById('library-summary');
+  const orderBtn = document.getElementById('library-order-btn');
+  const sortSelect = document.getElementById('library-sort');
+  if (!listEl) return;
+
+  if (sortSelect && sortSelect.value !== libraryState.sort) sortSelect.value = libraryState.sort;
+  if (orderBtn) orderBtn.textContent = libraryState.order === 'asc' ? '↑' : '↓';
+
+  if (directoryEl) directoryEl.textContent = libraryState.directory || '';
+
+  const items = sortLibraryItems(libraryState.items);
+  const totalBytes = items.reduce((sum, item) => sum + (item.sizeBytes || 0), 0);
+
+  if (summaryEl) {
+    summaryEl.textContent = items.length
+      ? `${batchText('library_count', { count: items.length })} · ${formatBytes(totalBytes)}`
+      : '';
+  }
+
+  if (emptyEl) emptyEl.style.display = items.length === 0 ? 'block' : 'none';
+
+  listEl.innerHTML = '';
+  libraryRowStateNodes.clear();
+  items.forEach(item => listEl.appendChild(buildLibraryRow(item)));
+  updateLibraryBadge();
+}
+
+function buildLibraryRow(item) {
+  const fileName = item.fileName || '';
+  const name = libraryItemName(item) || batchText('library_unknown_app');
+  const extension = (item.extension || '').toLowerCase();
+  const canInstall = extension === '.ipa';
+  const meta = [];
+  if (item.version) meta.push(`v${item.version}`);
+  if (item.minimumOSVersion) meta.push(`${item.platform || 'iOS'} ${item.minimumOSVersion}+`);
+  else if (item.platform) meta.push(item.platform);
+  if (item.account) meta.push(item.account);
+  meta.push(formatBytes(item.sizeBytes || 0));
+  meta.push(formatLibraryDate(item.modifiedAt));
+
+  const row = document.createElement('div');
+  row.className = 'library-row';
+  row.setAttribute('data-file-name', fileName);
+
+  const installButton = canInstall
+    ? `<button type="button" class="btn btn-primary btn-sm" data-library-action="install" data-file-name="${batchEscapeHtml(fileName)}">📲 ${batchEscapeHtml(batchText('library_install'))}</button>`
+    : `<button type="button" class="btn btn-outline btn-sm" disabled title="${batchEscapeHtml(batchText('library_pkg_hint'))}">📲 ${batchEscapeHtml(batchText('library_install'))}</button>`;
+
+  row.innerHTML = `
+    <div class="library-icon">${extension === '.pkg' ? '🗜️' : '📦'}</div>
+    <div class="library-main">
+      <div class="library-title-row">
+        <span class="library-title" title="${batchEscapeHtml(fileName)}">${batchEscapeHtml(name)}</span>
+        ${item.metadataSource === 'filename' ? `<span class="badge badge-outline" title="${batchEscapeHtml(batchText('library_metadata_filename_hint'))}">${batchEscapeHtml(batchText('library_metadata_filename'))}</span>` : ''}
+      </div>
+      <div class="library-meta">${meta.map(part => batchEscapeHtml(part)).join(' <span class="library-meta-sep">·</span> ')}</div>
+      <div class="library-file" title="${batchEscapeHtml(fileName)}">${batchEscapeHtml(fileName)}</div>
+    </div>
+    <div class="library-actions">
+      ${installButton}
+      <button type="button" class="btn btn-outline btn-sm btn-danger-outline" data-library-action="delete" data-file-name="${batchEscapeHtml(fileName)}">🗑 ${batchEscapeHtml(batchText('library_delete'))}</button>
+    </div>
+  `;
+
+  // The progress line spans the whole row, so it can be updated in place while
+  // the rest of the row stays untouched.
+  const stateEl = document.createElement('div');
+  stateEl.className = 'library-install-state';
+  row.appendChild(stateEl);
+  libraryRowStateNodes.set(fileName, stateEl);
+
+  return row;
+}
+
+function handleLibraryListClick(event) {
+  const button = event.target.closest('[data-library-action]');
+  if (!button) return;
+  const fileName = button.getAttribute('data-file-name');
+  if (!fileName) return;
+  if (button.getAttribute('data-library-action') === 'install') {
+    installFromLibrary(fileName);
+    return;
+  }
+  deleteLibraryItem(fileName);
+}
+
+function setLibrarySort(value) {
+  if (LIBRARY_SORTS.indexOf(value) < 0) return;
+  libraryState.sort = value;
+  localStorage.setItem('ipatool_library_sort', value);
+  renderLibrary();
+}
+
+function toggleLibraryOrder() {
+  libraryState.order = libraryState.order === 'asc' ? 'desc' : 'asc';
+  localStorage.setItem('ipatool_library_order', libraryState.order);
+  renderLibrary();
+}
+
+function setLibraryDevice(udid) {
+  libraryState.device = udid || '';
+  localStorage.setItem('ipatool_library_device', libraryState.device);
+}
+
+// Fills the device picker with the same device list the install tab uses.
+async function refreshLibraryDevices() {
+  try {
+    const res = await fetch('/api/install/devices');
+    const data = await res.json();
+    if (!data.success) return;
+    installState.devices = data.devices || [];
+    installState.toolsAvailable = !!data.toolsAvailable;
+    installState.tools = data.tools || [];
+    installState.network = data.network || null;
+    renderLibraryDevices();
+  } catch (err) {
+    console.error('Library devices error:', err);
+  }
+}
+
+function renderLibraryDevices() {
+  const select = document.getElementById('library-device');
+  if (!select) return;
+
+  const devices = installState.devices || [];
+  select.innerHTML = '';
+
+  if (!devices.length) {
+    const option = document.createElement('option');
+    option.value = '';
+    option.textContent = batchText('library_no_devices');
+    select.appendChild(option);
+    select.disabled = true;
+    return;
+  }
+
+  select.disabled = false;
+
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = batchText('library_device_none');
+  select.appendChild(placeholder);
+
+  devices.forEach(device => {
+    const option = document.createElement('option');
+    option.value = device.udid;
+    const label = device.modelName || device.name || device.udid;
+    const transport = device.network ? batchText('install_network_badge') : 'USB';
+    option.textContent = `${label} (${transport})`;
+    select.appendChild(option);
+  });
+
+  const known = devices.some(device => device.udid === libraryState.device);
+  if (known) {
+    select.value = libraryState.device;
+  } else {
+    libraryState.device = '';
+    select.value = '';
+  }
+}
+
+function libraryDeviceByUDID(udid) {
+  return (installState.devices || []).find(device => device.udid === udid) || null;
+}
+
+function setLibraryRowState(fileName, text, isError) {
+  const el = libraryRowStateNodes.get(fileName);
+  if (!el) return;
+  el.textContent = text || '';
+  el.classList.toggle('is-error', !!isError);
+}
+
+async function installFromLibrary(fileName) {
+  if (!libraryState.device) {
+    showToast(batchText('library_needs_device'), 'error');
+    return;
+  }
+
+  const device = libraryDeviceByUDID(libraryState.device);
+  const deviceName = device ? (device.modelName || device.name || device.udid) : '';
+
+  setLibraryRowState(fileName, batchText('library_install_starting'));
+
+  try {
+    const res = await fetch('/api/library/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName,
+        udid: libraryState.device,
+        deviceName,
+        network: !!(device && device.network)
+      })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      setLibraryRowState(fileName, data.message || batchText('install_error'), true);
+      showToast(data.message || batchText('install_error'), 'error');
+      return;
+    }
+
+    installState.currentJobId = data.jobId;
+    showToast(batchText('library_install_started_toast'), 'success');
+    pollLibraryInstall(data.jobId, fileName);
+  } catch (err) {
+    setLibraryRowState(fileName, batchText('install_error'), true);
+    showToast(batchText('install_error'), 'error');
+  }
+}
+
+// The install job runs on the server; the library row shows its progress in
+// place so the user does not have to leave the tab.
+function pollLibraryInstall(jobId, fileName) {
+  let attempt = 0;
+  const timer = setInterval(async () => {
+    attempt += 1;
+    if (attempt > 900) {
+      clearInterval(timer);
+      setLibraryRowState(fileName, '');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/install/status?jobId=${encodeURIComponent(jobId)}`);
+      const job = await res.json();
+      if (!job.id) {
+        clearInterval(timer);
+        setLibraryRowState(fileName, '');
+        return;
+      }
+      if (job.status === 'completed') {
+        clearInterval(timer);
+        setLibraryRowState(fileName, batchText('install_completed'), false);
+        showToast(batchText('install_completed'), 'success');
+        return;
+      }
+      if (job.status === 'error') {
+        clearInterval(timer);
+        setLibraryRowState(fileName, job.error || batchText('install_error'), true);
+        showToast(job.error || batchText('install_error'), 'error');
+        return;
+      }
+      setLibraryRowState(fileName, job.message || batchText(`install_status_${job.status}`) || job.status);
+    } catch (err) {
+      clearInterval(timer);
+      setLibraryRowState(fileName, '');
+    }
+  }, 800);
+}
+
+async function deleteLibraryItem(fileName) {
+  const item = libraryState.items.find(entry => entry.fileName === fileName);
+  const name = item ? libraryItemName(item) : fileName;
+  if (!window.confirm(batchText('library_delete_confirm', { name }))) return;
+
+  try {
+    const res = await fetch('/api/library/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileName })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || batchText('library_delete_failed'), 'error');
+      return;
+    }
+    libraryState.items = libraryState.items.filter(entry => entry.fileName !== fileName);
+    renderLibrary();
+    showToast(batchText('library_deleted_toast'), 'success');
+  } catch (err) {
+    showToast(batchText('library_delete_failed'), 'error');
+  }
+}
+
+function updateLibraryBadge() {
+  const badge = document.getElementById('library-badge');
+  if (!badge) return;
+  const count = libraryState.items.length;
+  if (count > 0) {
+    badge.textContent = count;
+    badge.style.display = 'inline-block';
+  } else {
+    badge.style.display = 'none';
   }
 }
 
@@ -4418,4 +5043,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (batchFileInput) batchFileInput.addEventListener('change', handleBatchFileChange);
   const batchPasteArea = document.getElementById('batch-paste-area');
   if (batchPasteArea) batchPasteArea.addEventListener('input', updateBatchParsedSummary);
+
+  // Queue and library rows are re-rendered on every poll, so their buttons are
+  // handled by one delegated listener per list.
+  const queueList = document.getElementById('queue-list');
+  if (queueList) queueList.addEventListener('click', handleQueueListClick);
+  const libraryList = document.getElementById('library-list');
+  if (libraryList) libraryList.addEventListener('click', handleLibraryListClick);
+
+  // The library badge shows how many packages are waiting in the folder.
+  refreshLibrary(false);
+  renderLibraryDevices();
 });

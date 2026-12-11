@@ -32,6 +32,19 @@ upstream `ipatool` maintainers.
 - **Mass check & download** from a `.txt` list (`Name: AppID` format). Apps your
   account never owned are filtered out, and the remaining list can be saved back
   to a text file.
+- **Download queue with pause and resume.** Every download — a single app, an
+  older version or an item of a mass dump — is queued and shown in one list on
+  the Downloads tab: place in the queue, per-file controls, "pause all" and
+  "resume all". Pausing stops the transfer without losing what was already
+  downloaded: ipatool keeps writing into `<file>.ipa.tmp`, and resuming sends a
+  range request from the byte it stopped at, so a 4 GB game is not downloaded
+  twice. One download runs at a time by default (Apple throttles parallel Store
+  transfers); `IPATOOL_GUI_DOWNLOAD_CONCURRENCY` raises that to at most 4.
+- **Local library tab** with every `.ipa`/`.pkg` of the download folder: name,
+  version, minimum OS, size and date read from the package itself, sorting by
+  name, date, size or version, one-click install to the selected device and
+  file removal. Installing from the library does not upload the package to the
+  browser again and does not delete it afterwards.
 - **Version history** for downloading older builds of an app.
 - **Install to device** through `libimobiledevice` (`ideviceinstaller`), by cable
   or **over Wi-Fi** (`ideviceinstaller -n`). Devices found on the local network

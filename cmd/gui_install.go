@@ -42,18 +42,21 @@ type installTool struct {
 
 // installJob tracks an asynchronous .ipa installation on a connected device.
 type installJob struct {
-	ID         string  `json:"id"`
-	UDID       string  `json:"udid"`
-	DeviceName string  `json:"deviceName,omitempty"`
-	Network    bool    `json:"network,omitempty"`
-	FileName   string  `json:"fileName,omitempty"`
-	FilePath   string  `json:"-"`
-	Status     string  `json:"status"` // "queued", "installing", "completed", "error"
-	Progress   float64 `json:"progress"`
-	Message    string  `json:"message,omitempty"`
-	Log        string  `json:"log,omitempty"`
-	Error      string  `json:"error,omitempty"`
-	CreatedAt  int64   `json:"createdAt"`
+	ID         string `json:"id"`
+	UDID       string `json:"udid"`
+	DeviceName string `json:"deviceName,omitempty"`
+	Network    bool   `json:"network,omitempty"`
+	FileName   string `json:"fileName,omitempty"`
+	FilePath   string `json:"-"`
+	// KeepFile marks a package that belongs to the user's library instead of a
+	// temporary upload, so it is not deleted after a successful install.
+	KeepFile  bool    `json:"-"`
+	Status    string  `json:"status"` // "queued", "installing", "completed", "error"
+	Progress  float64 `json:"progress"`
+	Message   string  `json:"message,omitempty"`
+	Log       string  `json:"log,omitempty"`
+	Error     string  `json:"error,omitempty"`
+	CreatedAt int64   `json:"createdAt"`
 }
 
 type installJobTracker struct {
@@ -703,7 +706,9 @@ func executeInstallJob(job *installJob, installer, udid string, network bool) {
 
 	err := cmd.Run()
 
-	_ = os.Remove(job.FilePath)
+	if !job.KeepFile {
+		_ = os.Remove(job.FilePath)
+	}
 
 	// Read the full log before acquiring the tracker lock to avoid holding two
 	// locks at once while the writer may still be emitting data.
