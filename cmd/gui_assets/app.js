@@ -2948,6 +2948,13 @@ function setLibraryDevice(udid) {
   localStorage.setItem('ipatool_library_device', libraryState.device);
 }
 
+// Refreshes both sides of the library tab: the folder contents and the device
+// list, so a device plugged in while the tab is open shows up as well.
+async function refreshLibraryTab() {
+  await refreshLibraryDevices();
+  await refreshLibrary(true);
+}
+
 // Fills the device picker with the same device list the install tab uses.
 async function refreshLibraryDevices() {
   try {
