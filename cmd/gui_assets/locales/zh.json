@@ -86,6 +86,7 @@
     "install_network_none_found": "未通过 Wi-Fi 发现设备",
     "install_network_none_found_desc": "网络上没有任何响应。点击“为什么 Wi-Fi 看不到设备？”查看具体哪一步失败。",
     "install_network_flag_missing": "当前的 idevice_id 不支持网络设备列表（缺少 -n 参数），需要 libimobiledevice 1.3 或更新版本。",
+    "install_network_scan_unsupported": "随附的 idevice_id 在编译时未包含 Wi-Fi 发现功能：帮助中虽有 -n，但命令什么也找不到。需要支持 mDNS 的版本（见下方诊断）。",
     "install_wifi_debug_btn": "为什么 Wi-Fi 看不到设备？",
     "install_wifi_debug_title": "Wi-Fi 诊断",
     "install_wifi_debug_hide": "隐藏",

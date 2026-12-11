@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -531,6 +532,38 @@ func inspectNetworkBackend(listTool string) toolBackend {
 	}
 
 	backend.Detail = strings.Join(parts, "; ")
+
+	return backend
+}
+
+var (
+	networkBackendMu    sync.Mutex
+	networkBackendCache *toolBackend
+	networkBackendKey   string
+)
+
+// cachedNetworkBackend inspects the idevice_id binary once per file: the device
+// list is polled every few seconds and reading a 20 MB executable each time is
+// wasteful. The cache is keyed by the path and its modification time, so
+// replacing the tool takes effect without a restart.
+func cachedNetworkBackend() toolBackend {
+	tool := findDeviceListTool()
+
+	key := tool
+	if info, err := os.Stat(tool); err == nil {
+		key = fmt.Sprintf("%s|%d|%d", tool, info.ModTime().UnixNano(), info.Size())
+	}
+
+	networkBackendMu.Lock()
+	defer networkBackendMu.Unlock()
+
+	if networkBackendCache != nil && networkBackendKey == key {
+		return *networkBackendCache
+	}
+
+	backend := inspectNetworkBackend(tool)
+	networkBackendCache = &backend
+	networkBackendKey = key
 
 	return backend
 }

@@ -86,6 +86,7 @@
     "install_network_none_found": "Wi-Fi पर कोई डिवाइस नहीं मिला",
     "install_network_none_found_desc": "नेटवर्क पर कोई जवाब नहीं आया। «Wi-Fi पर डिवाइस क्यों नहीं दिख रहा?» दबाएँ — दिखाऊँगा कि कहाँ अटक रहा है।",
     "install_network_flag_missing": "मिला हुआ idevice_id नेटवर्क डिवाइस नहीं दिखा सकता (-n विकल्प नहीं)। libimobiledevice 1.3 या नया संस्करण चाहिए।",
+    "install_network_scan_unsupported": "बंडल किया गया idevice_id बिना Wi-Fi खोज के बनाया गया है: सहायता में -n दिखता है, पर कमांड कुछ नहीं ढूँढता। mDNS समर्थन वाला बिल्ड चाहिए (नीचे निदान देखें)।",
     "install_wifi_debug_btn": "Wi-Fi पर डिवाइस क्यों नहीं दिख रहा?",
     "install_wifi_debug_title": "Wi-Fi जाँच",
     "install_wifi_debug_hide": "छिपाएँ",

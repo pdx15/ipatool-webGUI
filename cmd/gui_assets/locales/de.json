@@ -86,6 +86,7 @@
     "install_network_none_found": "Keine Geräte über Wi-Fi gefunden",
     "install_network_none_found_desc": "Im Netzwerk hat nichts geantwortet. Klicken Sie auf „Warum wird mein Gerät nicht über Wi-Fi angezeigt?“, um zu sehen, was genau fehlschlägt.",
     "install_network_flag_missing": "Das gefundene idevice_id kann keine Netzwerkgeräte auflisten (kein -n-Schalter). Nötig ist ein libimobiledevice-Build ab 1.3.",
+    "install_network_scan_unsupported": "Das mitgelieferte idevice_id wurde ohne WLAN-Erkennung gebaut: -n steht in der Hilfe, die Suche findet aber nichts. Nötig ist ein Build mit mDNS-Unterstützung (siehe Diagnose unten).",
     "install_wifi_debug_btn": "Warum wird mein Gerät nicht über Wi-Fi angezeigt?",
     "install_wifi_debug_title": "Wi-Fi-Diagnose",
     "install_wifi_debug_hide": "Ausblenden",

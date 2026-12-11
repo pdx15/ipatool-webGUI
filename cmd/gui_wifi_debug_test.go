@@ -516,3 +516,34 @@ exit 0
 		t.Fatalf("local list output = %q", report.LocalList)
 	}
 }
+
+func TestNetworkSupportReportsAMissingScanCode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+
+	dir := t.TempDir()
+
+	// A build that knows -n from its help but not from its code: this is what the
+	// bundled Windows suite looks like, and the GUI must say so instead of
+	// pretending the network is simply empty.
+	plain := writeFakeTool(t, dir, "idevice_id", "echo 'usage: idevice_id [-n]'\nexit 0\n")
+	t.Setenv("IPATOOL_IDEVICE_ID", plain)
+
+	if support := networkSupportTools(""); support.ScanSupported {
+		t.Fatalf("a build without the scan code was reported as capable: %+v", support)
+	}
+
+	// Replacing the tool with one that carries the scan code must be picked up
+	// without a restart.
+	patched := filepath.Join(dir, "idevice_id_patched")
+	if err := os.WriteFile(patched, []byte("\x7fELF DNSServiceBrowse _apple-mobdev2._tcp"), 0o755); err != nil {
+		t.Fatalf("failed to write the fake binary: %v", err)
+	}
+
+	t.Setenv("IPATOOL_IDEVICE_ID", patched)
+
+	if support := networkSupportTools(""); !support.ScanSupported {
+		t.Fatalf("a build with the scan code was not detected: %+v", support)
+	}
+}

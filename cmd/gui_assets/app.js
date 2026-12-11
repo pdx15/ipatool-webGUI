@@ -4512,6 +4512,7 @@ function renderInstallNetworkIssue(devices) {
   const hasNetworkDevice = (devices || []).some(dev => dev.network);
   const network = installState.network || null;
   const listSupported = !(network && network.listSupported === false);
+  const scanSupported = !(network && network.scanSupported === false);
   const listError = installState.listError || (network && network.listError) || '';
 
   if (hasNetworkDevice) {
@@ -4524,6 +4525,10 @@ function renderInstallNetworkIssue(devices) {
   if (issueText) {
     if (!listSupported) {
       issueText.textContent = batchText('install_network_flag_missing');
+    } else if (!scanSupported) {
+      // The binary itself lacks the mDNS backend: no amount of waiting or
+      // restarting will make the Wi-Fi list fill up in this build.
+      issueText.textContent = batchText('install_network_scan_unsupported');
     } else if (listError) {
       issueText.textContent = listError;
     } else {

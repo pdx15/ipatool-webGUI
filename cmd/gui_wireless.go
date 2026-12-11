@@ -633,6 +633,10 @@ type installNetworkSupport struct {
 	WirelessPairing  bool         `json:"wirelessPairing"`
 	ManualCommand    string       `json:"manualCommand,omitempty"`
 	ListError        string       `json:"listError,omitempty"`
+	// ScanSupported is false when the bundled idevice_id was compiled without the
+	// mDNS backend: the help still lists -n, but the command lists nothing at all.
+	// The GUI says so instead of pretending the network is empty.
+	ScanSupported bool `json:"scanSupported"`
 }
 
 // networkSupportTools probes the network capabilities of the bundled tools.
@@ -646,6 +650,7 @@ func networkSupportTools(listError string) installNetworkSupport {
 		WirelessPairing:  caps.WirelessUsable,
 		ManualCommand:    caps.ManualCommand,
 		ListError:        listError,
+		ScanSupported:    cachedNetworkBackend().HasScanCode,
 	}
 }
 
