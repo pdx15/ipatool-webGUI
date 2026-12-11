@@ -72,11 +72,11 @@ func (q *installQueueState) enqueue(job *installJob, installer, udid string, net
 
 	q.mu.Lock()
 	q.entries = append(q.entries, entry)
-	q.ensureSchedulerLocked()
-	q.cond.Broadcast()
 	position := q.positionLocked(job.ID)
 	q.mu.Unlock()
 
+	// Record the place before the scheduler may start the job, otherwise a fast
+	// pick would be overwritten with "queued" while the install already runs.
 	installJobs.update(job.ID, func(j *installJob) {
 		j.Status = "queued"
 		j.Error = ""
@@ -89,6 +89,11 @@ func (q *installQueueState) enqueue(job *installJob, installer, udid string, net
 			j.Message = "Ожидает устройства…"
 		}
 	})
+
+	q.mu.Lock()
+	q.ensureSchedulerLocked()
+	q.cond.Broadcast()
+	q.mu.Unlock()
 }
 
 // ensureSchedulerLocked starts the single scheduler goroutine on first use.
