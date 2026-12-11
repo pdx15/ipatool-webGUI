@@ -50,13 +50,16 @@ type installJob struct {
 	FilePath   string `json:"-"`
 	// KeepFile marks a package that belongs to the user's library instead of a
 	// temporary upload, so it is not deleted after a successful install.
-	KeepFile  bool    `json:"-"`
-	Status    string  `json:"status"` // "queued", "installing", "completed", "error"
-	Progress  float64 `json:"progress"`
-	Message   string  `json:"message,omitempty"`
-	Log       string  `json:"log,omitempty"`
-	Error     string  `json:"error,omitempty"`
-	CreatedAt int64   `json:"createdAt"`
+	KeepFile bool `json:"-"`
+	// QueuePosition is the 1-based place in the per-device install queue; 0
+	// means the job is running or already finished.
+	QueuePosition int     `json:"queuePosition,omitempty"`
+	Status        string  `json:"status"` // "queued", "installing", "completed", "cancelled", "error"
+	Progress      float64 `json:"progress"`
+	Message       string  `json:"message,omitempty"`
+	Log           string  `json:"log,omitempty"`
+	Error         string  `json:"error,omitempty"`
+	CreatedAt     int64   `json:"createdAt"`
 }
 
 type installJobTracker struct {
@@ -678,15 +681,21 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	installJobs.add(job)
 
-	go executeInstallJob(job, installer, udid, network)
+	// The queue runs one install per device, so a second upload waits instead of
+	// fighting the first one for lockdownd.
+	enqueueInstall(job, installer, udid, network)
 
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"success": true,
-		"jobId":   job.ID,
+		"success":       true,
+		"jobId":         job.ID,
+		"queuePosition": installQueuePosition(job.ID),
 	})
 }
 
-func executeInstallJob(job *installJob, installer, udid string, network bool) {
+// executeInstallJobContext runs ideviceinstaller for one job. Cancelling ctx
+// kills the process, which is what the install queue does when the user drops a
+// job that is already running.
+func executeInstallJobContext(ctx context.Context, job *installJob, installer, udid string, network bool) {
 	message := "Подключение и установка .IPA на устройство..."
 	if network {
 		message = "Подключение по Wi-Fi и установка .IPA..."
@@ -696,7 +705,10 @@ func executeInstallJob(job *installJob, installer, udid string, network bool) {
 		j.Message = message
 	})
 
-	cmd := exec.Command(installer, buildInstallArgs(udid, network, job.FilePath)...)
+	cmd := exec.CommandContext(ctx, installer, buildInstallArgs(udid, network, job.FilePath)...)
+	// A cancelled install kills the process; without a limit Run could block on
+	// the pipes of a child that refuses to die.
+	cmd.WaitDelay = 5 * time.Second
 
 	writer := &installLogWriter{
 		jobID: job.ID,
@@ -783,6 +795,8 @@ func handleAPIInstallStatus(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusNotFound, "install job not found")
 		return
 	}
+
+	job.QueuePosition = installQueuePosition(job.ID)
 
 	jsonResponse(w, http.StatusOK, job)
 }

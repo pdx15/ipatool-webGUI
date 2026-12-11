@@ -1,8 +1,11 @@
 package cmd
 
 import (
+	"archive/zip"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"howett.net/plist"
 )
 
 // Local library
@@ -28,6 +33,11 @@ const (
 	// libraryCacheLimit bounds the metadata cache: a library of a few thousand
 	// packages still leaves the entries to be re-read instead of growing forever.
 	libraryCacheLimit = 500
+	// storeMetadataPlistName is the file ipatool writes into every downloaded
+	// .ipa; it carries the Apple ID the package was bought with.
+	storeMetadataPlistName = "iTunesMetadata.plist"
+	// libraryBatchInstallLimit bounds one "install everything" request.
+	libraryBatchInstallLimit = 500
 )
 
 // libraryItem is one package the user can install in a single click.
@@ -38,12 +48,14 @@ type libraryItem struct {
 	MinimumOSVersion string `json:"minimumOSVersion,omitempty"`
 	Platform         string `json:"platform,omitempty"`
 	Account          string `json:"account,omitempty"`
+	AccountSource    string `json:"accountSource,omitempty"`
 	Extension        string `json:"extension"`
 	SizeBytes        int64  `json:"sizeBytes"`
 	ModifiedAt       int64  `json:"modifiedAt"`
 	// MetadataSource is "archive" when the name and the version came from the
 	// package itself and "filename" when only the file name could be parsed.
 	MetadataSource string `json:"metadataSource"`
+	BundleID       string `json:"bundleId,omitempty"`
 }
 
 type libraryCacheEntry struct {
@@ -131,8 +143,9 @@ func libraryItemFor(directory, name string, info os.FileInfo) libraryItem {
 
 	item.DisplayName, item.Version, item.MinimumOSVersion, item.Platform, item.Account = parseLibraryFileName(name)
 	item.MetadataSource = "filename"
+	item.AccountSource = "filename"
 
-	if metadata, err := readIPAFilenameMetadata(path); err == nil && item.Extension == ".ipa" {
+	if metadata, err := readLibraryPackageMetadata(path, item.Extension); err == nil {
 		if metadata.DisplayName != "" {
 			item.DisplayName = metadata.DisplayName
 		}
@@ -149,21 +162,23 @@ func libraryItemFor(directory, name string, info os.FileInfo) libraryItem {
 			item.Platform = metadata.PlatformName
 		}
 
-		item.MetadataSource = "archive"
-	} else if metadata, pkgErr := readMacOSPackageFilenameMetadata(path); pkgErr == nil && item.Extension == ".pkg" {
-		if metadata.DisplayName != "" {
-			item.DisplayName = metadata.DisplayName
+		if metadata.BundleID != "" {
+			item.BundleID = metadata.BundleID
 		}
 
-		if metadata.Version != "" {
-			item.Version = metadata.Version
-		}
-
-		if metadata.MinimumOSVersion != "" {
-			item.MinimumOSVersion = metadata.MinimumOSVersion
+		// iTunesMetadata.plist names the Apple ID the package was bought with,
+		// so it survives a renamed file. A package without it falls back to the
+		// account suffix of the file name, which is only a guess.
+		if metadata.Account != "" {
+			item.Account = metadata.Account
+			item.AccountSource = "package"
 		}
 
 		item.MetadataSource = "archive"
+	}
+
+	if item.Account == "" {
+		item.AccountSource = ""
 	}
 
 	if item.DisplayName == "" {
@@ -180,6 +195,114 @@ func libraryItemFor(directory, name string, info os.FileInfo) libraryItem {
 	libraryCache.mu.Unlock()
 
 	return item
+}
+
+// libraryPackageMetadata is what the library can learn from a package file.
+type libraryPackageMetadata struct {
+	ipaFilenameMetadata
+	// Account is the Apple ID that bought the package, taken from the
+	// iTunesMetadata.plist ipatool writes into every .ipa.
+	Account  string
+	BundleID string
+}
+
+// readLibraryPackageMetadata reads the descriptive metadata of a package. An
+// .ipa is opened once for both its Info.plist and its iTunesMetadata.plist, so
+// listing a folder of large packages stays cheap.
+func readLibraryPackageMetadata(path, extension string) (libraryPackageMetadata, error) {
+	if extension == ".pkg" {
+		metadata, err := readMacOSPackageFilenameMetadata(path)
+		if err != nil {
+			return libraryPackageMetadata{}, err
+		}
+
+		return libraryPackageMetadata{ipaFilenameMetadata: metadata}, nil
+	}
+
+	reader, err := zip.OpenReader(path)
+	if err != nil {
+		return libraryPackageMetadata{}, fmt.Errorf("failed to open package: %w", err)
+	}
+	defer reader.Close()
+
+	var metadata libraryPackageMetadata
+	infoFound := false
+
+	for _, file := range reader.File {
+		isInfoPlist := isMainAppInfoPlistPath(file.Name)
+		isStoreMetadata := file.Name == storeMetadataPlistName
+		if !isInfoPlist && !isStoreMetadata {
+			continue
+		}
+
+		data, err := readZipEntry(file)
+		if err != nil {
+			if isInfoPlist {
+				return libraryPackageMetadata{}, err
+			}
+
+			continue
+		}
+
+		values := map[string]interface{}{}
+		if _, err := plist.Unmarshal(data, &values); err != nil {
+			if isInfoPlist {
+				return libraryPackageMetadata{}, fmt.Errorf("failed to parse IPA Info.plist: %w", err)
+			}
+
+			continue
+		}
+
+		if isInfoPlist {
+			displayName := plistString(values["CFBundleDisplayName"])
+			if displayName == "" {
+				displayName = plistString(values["CFBundleName"])
+			}
+
+			metadata.DisplayName = displayName
+			metadata.Version = plistString(values["CFBundleShortVersionString"])
+			metadata.MinimumOSVersion = plistString(values["MinimumOSVersion"])
+			metadata.PlatformName = plistPlatformName(values["CFBundleSupportedPlatforms"])
+			metadata.BundleID = plistString(values["CFBundleIdentifier"])
+			infoFound = true
+
+			continue
+		}
+
+		// ipatool stores the buying Apple ID as "apple-id" and "userName".
+		metadata.Account = plistString(values["apple-id"])
+		if metadata.Account == "" {
+			metadata.Account = plistString(values["userName"])
+		}
+
+		if bundleID := plistString(values["softwareVersionBundleId"]); bundleID != "" && metadata.BundleID == "" {
+			metadata.BundleID = bundleID
+		}
+	}
+
+	if !infoFound && metadata.Account == "" {
+		return libraryPackageMetadata{}, errors.New("package does not contain a usable Info.plist")
+	}
+
+	return metadata, nil
+}
+
+// readZipEntry reads one file of the archive, ignoring absurdly large entries.
+func readZipEntry(file *zip.File) ([]byte, error) {
+	const maxEntrySize = 4 << 20
+
+	source, err := file.Open()
+	if err != nil {
+		return nil, fmt.Errorf("failed to open archive entry: %w", err)
+	}
+	defer source.Close()
+
+	data, err := io.ReadAll(io.LimitReader(source, maxEntrySize))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read archive entry: %w", err)
+	}
+
+	return data, nil
 }
 
 // parseLibraryFileName reads what it can from a name produced by
@@ -234,6 +357,22 @@ func sortLibraryItems(items []libraryItem, sortBy, order string) {
 			}
 
 			return a.FileName < b.FileName
+		case "account":
+			// Packages without a known account sort last in ascending order.
+			left, right := strings.ToLower(a.Account), strings.ToLower(b.Account)
+			if left == "" {
+				left = "~"
+			}
+
+			if right == "" {
+				right = "~"
+			}
+
+			if left != right {
+				return left < right
+			}
+
+			return strings.ToLower(a.DisplayName) < strings.ToLower(b.DisplayName)
 		case "version":
 			return a.Version < b.Version
 		case "date":
@@ -345,12 +484,110 @@ func handleAPILibraryInstall(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: time.Now().Unix(),
 	}
 	installJobs.add(job)
+	enqueueInstall(job, installer, udid, req.Network)
 
-	go executeInstallJob(job, installer, udid, req.Network)
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
+		"success":       true,
+		"jobId":         job.ID,
+		"queuePosition": installQueuePosition(job.ID),
+	})
+}
+
+// libraryBatchInstallRequest queues several library packages for one device.
+type libraryBatchInstallRequest struct {
+	FileNames  []string `json:"fileNames"`
+	UDID       string   `json:"udid"`
+	DeviceName string   `json:"deviceName"`
+	Network    bool     `json:"network"`
+}
+
+// handleAPILibraryInstallBatch installs a selection of library packages, one
+// after another, through the per-device install queue.
+func handleAPILibraryInstallBatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		jsonError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	var req libraryBatchInstallRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid payload")
+		return
+	}
+
+	udid := strings.TrimSpace(req.UDID)
+	if udid == "" {
+		jsonError(w, http.StatusBadRequest, "device UDID is required")
+		return
+	}
+
+	if len(req.FileNames) == 0 {
+		jsonError(w, http.StatusBadRequest, "at least one package is required")
+		return
+	}
+
+	if len(req.FileNames) > libraryBatchInstallLimit {
+		jsonError(w, http.StatusBadRequest,
+			fmt.Sprintf("at most %d packages can be installed at once", libraryBatchInstallLimit))
+		return
+	}
+
+	installer := findInstallTool()
+	if installer == "" {
+		jsonError(w, http.StatusServiceUnavailable,
+			"ideviceinstaller is not installed. Install libimobiledevice (e.g. on macOS: brew install libimobiledevice, on Windows: iDevice Suite / libimobiledevice Windows build) and reconnect the device.")
+		return
+	}
+
+	queued := make([]map[string]interface{}, 0, len(req.FileNames))
+	skipped := make([]map[string]interface{}, 0)
+
+	for _, rawName := range req.FileNames {
+		path, err := libraryPackagePath(rawName)
+		if err != nil {
+			skipped = append(skipped, map[string]interface{}{"fileName": rawName, "message": err.Error()})
+
+			continue
+		}
+
+		if strings.ToLower(filepath.Ext(path)) != ".ipa" {
+			skipped = append(skipped, map[string]interface{}{"fileName": rawName, "message": "only .ipa files can be installed"})
+
+			continue
+		}
+
+		if info, err := os.Stat(path); err != nil || info.IsDir() {
+			skipped = append(skipped, map[string]interface{}{"fileName": rawName, "message": "package not found in the download folder"})
+
+			continue
+		}
+
+		job := &installJob{
+			ID:         fmt.Sprintf("install_%d", time.Now().UnixNano()),
+			UDID:       udid,
+			DeviceName: strings.TrimSpace(req.DeviceName),
+			Network:    req.Network,
+			FileName:   filepath.Base(path),
+			FilePath:   path,
+			KeepFile:   true,
+			Status:     "queued",
+			CreatedAt:  time.Now().Unix(),
+		}
+		installJobs.add(job)
+		enqueueInstall(job, installer, udid, req.Network)
+
+		queued = append(queued, map[string]interface{}{
+			"fileName":      filepath.Base(path),
+			"jobId":         job.ID,
+			"queuePosition": installQueuePosition(job.ID),
+		})
+	}
 
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"success": true,
-		"jobId":   job.ID,
+		"jobs":    queued,
+		"skipped": skipped,
+		"count":   len(queued),
 	})
 }
 

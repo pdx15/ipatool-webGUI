@@ -831,6 +831,7 @@
             <option value="name" data-i18n="library_sort_name">По названию</option>
             <option value="size" data-i18n="library_sort_size">По размеру</option>
             <option value="version" data-i18n="library_sort_version">По версии</option>
+            <option value="account" data-i18n="library_sort_account">По аккаунту</option>
           </select>
           <button class="btn btn-outline btn-sm library-order-btn" id="library-order-btn" onclick="toggleLibraryOrder()" data-i18n-title="library_order_toggle">↓</button>
 
@@ -838,6 +839,22 @@
           <select id="library-device" class="library-select" onchange="setLibraryDevice(this.value)"></select>
 
           <span class="library-summary" id="library-summary"></span>
+        </div>
+
+        <div class="library-batch">
+          <label class="library-selectall">
+            <input type="checkbox" id="library-select-all" onchange="setLibrarySelectAll(this.checked)">
+            <span data-i18n="library_select_all">Выбрать все</span>
+          </label>
+
+          <span class="library-selected-count" id="library-selected-count"></span>
+
+          <button class="btn btn-outline btn-sm" id="library-install-selected" onclick="installSelectedFromLibrary()" disabled>
+            📲 <span data-i18n="library_install_selected">Установить выбранные</span>
+          </button>
+          <button class="btn btn-primary btn-sm" id="library-install-all" onclick="installAllFromLibrary()">
+            📲 <span data-i18n="library_install_all">Установить все</span>
+          </button>
         </div>
 
         <div id="library-list" class="library-list"></div>

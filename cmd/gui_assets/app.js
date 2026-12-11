@@ -2764,7 +2764,7 @@ function stopQueuePolling() {
 // that was just downloaded can be installed again with one click instead of
 // being uploaded through the browser.
 
-const LIBRARY_SORTS = ['date', 'name', 'size', 'version'];
+const LIBRARY_SORTS = ['date', 'name', 'size', 'version', 'account'];
 
 const libraryState = {
   items: [],
@@ -2772,6 +2772,7 @@ const libraryState = {
   sort: localStorage.getItem('ipatool_library_sort') || 'date',
   order: localStorage.getItem('ipatool_library_order') || 'desc',
   device: localStorage.getItem('ipatool_library_device') || '',
+  selected: new Set(),
   loading: false,
   loaded: false
 };
@@ -2804,6 +2805,18 @@ function sortLibraryItems(items) {
       case 'version':
         result = String(a.version || '').localeCompare(String(b.version || ''), undefined, { numeric: true });
         break;
+      case 'account': {
+        // Packages without a known account sort last in ascending order.
+        const leftAccount = String(a.account || '');
+        const rightAccount = String(b.account || '');
+        if (!leftAccount !== !rightAccount) {
+          result = leftAccount ? -1 : 1;
+        } else if (leftAccount) {
+          result = leftAccount.localeCompare(rightAccount, undefined, { sensitivity: 'base' });
+        }
+        if (result === 0) result = libraryItemName(a).localeCompare(libraryItemName(b), undefined, { sensitivity: 'base' });
+        break;
+      }
       default:
         result = (a.modifiedAt || 0) - (b.modifiedAt || 0);
     }
@@ -2865,10 +2878,26 @@ function renderLibrary() {
 
   if (emptyEl) emptyEl.style.display = items.length === 0 ? 'block' : 'none';
 
+  // A package that disappeared from the folder cannot stay selected.
+  const available = new Set(items.map(item => item.fileName));
+  libraryState.selected.forEach(fileName => {
+    if (!available.has(fileName)) libraryState.selected.delete(fileName);
+  });
+
   listEl.innerHTML = '';
   libraryRowStateNodes.clear();
   items.forEach(item => listEl.appendChild(buildLibraryRow(item)));
   updateLibraryBadge();
+  updateLibrarySelectionUI();
+}
+
+// Items of the current sort order, i.e. what the list shows right now.
+function libraryVisibleItems() {
+  return sortLibraryItems(libraryState.items);
+}
+
+function libraryInstallableItems(items = libraryVisibleItems()) {
+  return items.filter(item => (item.extension || '').toLowerCase() === '.ipa');
 }
 
 function buildLibraryRow(item) {
@@ -2884,6 +2913,11 @@ function buildLibraryRow(item) {
   meta.push(formatBytes(item.sizeBytes || 0));
   meta.push(formatLibraryDate(item.modifiedAt));
 
+  const selected = libraryState.selected.has(fileName);
+  const accountBadge = item.account
+    ? `<span class="badge badge-outline" title="${batchEscapeHtml(batchText(item.accountSource === 'package' ? 'library_account_from_package' : 'library_account_from_filename'))}">👤 ${batchEscapeHtml(item.account)}</span>`
+    : '';
+
   const row = document.createElement('div');
   row.className = 'library-row';
   row.setAttribute('data-file-name', fileName);
@@ -2893,10 +2927,14 @@ function buildLibraryRow(item) {
     : `<button type="button" class="btn btn-outline btn-sm" disabled title="${batchEscapeHtml(batchText('library_pkg_hint'))}">📲 ${batchEscapeHtml(batchText('library_install'))}</button>`;
 
   row.innerHTML = `
+    <label class="library-check" title="${batchEscapeHtml(batchText('library_select_row'))}">
+      <input type="checkbox" data-library-select="${batchEscapeHtml(fileName)}"${selected ? ' checked' : ''}${canInstall ? '' : ' disabled'}>
+    </label>
     <div class="library-icon">${extension === '.pkg' ? '🗜️' : '📦'}</div>
     <div class="library-main">
       <div class="library-title-row">
         <span class="library-title" title="${batchEscapeHtml(fileName)}">${batchEscapeHtml(name)}</span>
+        ${accountBadge}
         ${item.metadataSource === 'filename' ? `<span class="badge badge-outline" title="${batchEscapeHtml(batchText('library_metadata_filename_hint'))}">${batchEscapeHtml(batchText('library_metadata_filename'))}</span>` : ''}
       </div>
       <div class="library-meta">${meta.map(part => batchEscapeHtml(part)).join(' <span class="library-meta-sep">·</span> ')}</div>
@@ -2923,8 +2961,13 @@ function handleLibraryListClick(event) {
   if (!button) return;
   const fileName = button.getAttribute('data-file-name');
   if (!fileName) return;
-  if (button.getAttribute('data-library-action') === 'install') {
+  const action = button.getAttribute('data-library-action');
+  if (action === 'install') {
     installFromLibrary(fileName);
+    return;
+  }
+  if (action === 'cancel-install') {
+    cancelLibraryInstall(fileName);
     return;
   }
   deleteLibraryItem(fileName);
@@ -3023,6 +3066,214 @@ function setLibraryRowState(fileName, text, isError) {
   el.classList.toggle('is-error', !!isError);
 }
 
+// The row keeps a cancel button while its packge is waiting or installing.
+function setLibraryRowInstallState(fileName, text, options = {}) {
+  const el = libraryRowStateNodes.get(fileName);
+  if (!el) return;
+
+  el.textContent = text || '';
+  el.classList.toggle('is-error', !!options.error);
+
+  if (!options.cancellable) return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-outline btn-xs';
+  button.textContent = batchText('library_cancel_install');
+  button.setAttribute('data-library-action', 'cancel-install');
+  button.setAttribute('data-file-name', fileName);
+  el.appendChild(button);
+}
+
+// ---------- selection ----------
+
+function librarySelectionInstallable() {
+  return libraryInstallableItems();
+}
+
+function updateLibrarySelectionUI() {
+  const listEl = document.getElementById('library-list');
+  const selectedCount = libraryState.selected.size;
+  const installable = librarySelectionInstallable();
+  const countEl = document.getElementById('library-selected-count');
+  const selectAllEl = document.getElementById('library-select-all');
+  const installSelectedBtn = document.getElementById('library-install-selected');
+  const installAllBtn = document.getElementById('library-install-all');
+
+  if (listEl) {
+    const rows = listEl.querySelectorAll('.library-row');
+    rows.forEach(row => {
+      const fileName = row.getAttribute('data-file-name');
+      const box = row.querySelector('[data-library-select]');
+      if (box) box.checked = libraryState.selected.has(fileName);
+    });
+  }
+
+  if (countEl) countEl.textContent = selectedCount ? batchText('library_selected_count', { count: selectedCount }) : '';
+
+  if (selectAllEl) {
+    const selectedInstallable = installable.filter(item => libraryState.selected.has(item.fileName)).length;
+    selectAllEl.checked = installable.length > 0 && selectedInstallable === installable.length;
+    selectAllEl.indeterminate = selectedInstallable > 0 && selectedInstallable < installable.length;
+  }
+
+  if (installSelectedBtn) installSelectedBtn.disabled = selectedCount === 0;
+  if (installAllBtn) installAllBtn.disabled = installable.length === 0;
+}
+
+function toggleLibrarySelection(fileName, checked) {
+  if (checked) {
+    libraryState.selected.add(fileName);
+  } else {
+    libraryState.selected.delete(fileName);
+  }
+
+  updateLibrarySelectionUI();
+}
+
+function setLibrarySelectAll(checked) {
+  libraryState.selected.clear();
+
+  if (checked) {
+    librarySelectionInstallable().forEach(item => libraryState.selected.add(item.fileName));
+  }
+
+  updateLibrarySelectionUI();
+}
+
+function handleLibraryListChange(event) {
+  const box = event.target && event.target.closest ? event.target.closest('[data-library-select]') : null;
+  if (!box) return;
+
+  toggleLibrarySelection(box.getAttribute('data-library-select'), !!box.checked);
+}
+
+// ---------- installation ----------
+
+// Installs of the library are tracked in one poller: a batch of fifty packages
+// costs one status request per tick instead of fifty.
+const libraryInstallJobs = new Map(); // jobId -> fileName
+const libraryInstallJobIds = new Map(); // fileName -> jobId
+let libraryInstallTimer = null;
+
+function trackLibraryInstalls(entries) {
+  (entries || []).forEach(entry => {
+    if (!entry || !entry.jobId || !entry.fileName) return;
+
+    libraryInstallJobs.set(entry.jobId, entry.fileName);
+    libraryInstallJobIds.set(entry.fileName, entry.jobId);
+
+    const position = Number(entry.queuePosition) || 0;
+    setLibraryRowInstallState(
+      entry.fileName,
+      position > 1 ? batchText('library_install_queued_row', { position }) : batchText('install_status_queued'),
+      { cancellable: true }
+    );
+  });
+
+  startLibraryInstallPolling();
+}
+
+function startLibraryInstallPolling() {
+  if (libraryInstallTimer || libraryInstallJobs.size === 0) return;
+
+  libraryInstallTimer = setInterval(pollLibraryInstalls, 900);
+  pollLibraryInstalls();
+}
+
+function stopLibraryInstallPolling() {
+  if (libraryInstallTimer) {
+    clearInterval(libraryInstallTimer);
+    libraryInstallTimer = null;
+  }
+}
+
+function forgetLibraryInstall(jobId) {
+  const fileName = libraryInstallJobs.get(jobId);
+  libraryInstallJobs.delete(jobId);
+  if (fileName) libraryInstallJobIds.delete(fileName);
+  return fileName;
+}
+
+async function pollLibraryInstalls() {
+  if (libraryInstallJobs.size === 0) {
+    stopLibraryInstallPolling();
+    return;
+  }
+
+  const jobIds = Array.from(libraryInstallJobs.keys());
+
+  try {
+    const res = await fetch(`/api/install/statuses?jobIds=${encodeURIComponent(jobIds.join(','))}`);
+    const data = await res.json();
+    if (!data.success) return;
+
+    const seen = new Set();
+
+    (data.jobs || []).forEach(job => {
+      const fileName = libraryInstallJobs.get(job.id);
+      if (!fileName) return;
+
+      seen.add(job.id);
+
+      if (job.status === 'completed') {
+        forgetLibraryInstall(job.id);
+        setLibraryRowInstallState(fileName, batchText('install_completed'));
+        showToast(`${fileName}: ${batchText('install_completed')}`, 'success');
+        return;
+      }
+
+      if (job.status === 'error' || job.status === 'cancelled') {
+        forgetLibraryInstall(job.id);
+        const message = job.error || batchText(job.status === 'cancelled' ? 'install_cancelled' : 'install_error');
+        setLibraryRowInstallState(fileName, message, { error: job.status === 'error' });
+        if (job.status === 'error') showToast(`${fileName}: ${message}`, 'error');
+        return;
+      }
+
+      const position = Number(job.queuePosition) || 0;
+      const label = job.status === 'queued'
+        ? (position > 1 ? batchText('library_install_queued_row', { position }) : batchText('install_status_queued'))
+        : (job.message || batchText(`install_status_${job.status}`) || job.status);
+      setLibraryRowInstallState(fileName, label, { cancellable: true });
+    });
+
+    // Jobs the server no longer knows about (pruned tracker) stop being polled.
+    jobIds.forEach(jobId => {
+      if (seen.has(jobId)) return;
+      const fileName = forgetLibraryInstall(jobId);
+      if (fileName) setLibraryRowInstallState(fileName, '');
+    });
+
+    if (libraryInstallJobs.size === 0) stopLibraryInstallPolling();
+  } catch (err) {
+    console.error('Library install poll error:', err);
+  }
+}
+
+async function cancelLibraryInstall(fileName) {
+  const jobId = libraryInstallJobIds.get(fileName);
+  if (!jobId) return;
+
+  try {
+    const res = await fetch('/api/install/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || batchText('install_error'), 'error');
+      return;
+    }
+
+    forgetLibraryInstall(jobId);
+    setLibraryRowInstallState(fileName, batchText('install_cancelled'));
+  } catch (err) {
+    showToast(batchText('install_error'), 'error');
+  }
+}
+
 async function installFromLibrary(fileName) {
   if (!libraryState.device) {
     showToast(batchText('library_needs_device'), 'error');
@@ -3054,50 +3305,71 @@ async function installFromLibrary(fileName) {
 
     installState.currentJobId = data.jobId;
     showToast(batchText('library_install_started_toast'), 'success');
-    pollLibraryInstall(data.jobId, fileName);
+    trackLibraryInstalls([{ fileName, jobId: data.jobId, queuePosition: data.queuePosition }]);
   } catch (err) {
     setLibraryRowState(fileName, batchText('install_error'), true);
     showToast(batchText('install_error'), 'error');
   }
 }
 
-// The install job runs on the server; the library row shows its progress in
-// place so the user does not have to leave the tab.
-function pollLibraryInstall(jobId, fileName) {
-  let attempt = 0;
-  const timer = setInterval(async () => {
-    attempt += 1;
-    if (attempt > 900) {
-      clearInterval(timer);
-      setLibraryRowState(fileName, '');
+// Queues several library packages for the selected device. The server installs
+// them one after another, so nothing collides on the device.
+async function installLibraryPackages(fileNames) {
+  const files = (fileNames || []).filter(Boolean);
+
+  if (!files.length) {
+    showToast(batchText('library_install_none_selected'), 'error');
+    return;
+  }
+
+  if (!libraryState.device) {
+    showToast(batchText('library_needs_device'), 'error');
+    return;
+  }
+
+  const device = libraryDeviceByUDID(libraryState.device);
+  const deviceName = device ? (device.modelName || device.name || device.udid) : '';
+
+  files.forEach(fileName => setLibraryRowState(fileName, batchText('library_install_starting')));
+
+  try {
+    const res = await fetch('/api/library/install-batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileNames: files,
+        udid: libraryState.device,
+        deviceName,
+        network: !!(device && device.network)
+      })
+    });
+    const data = await res.json();
+
+    if (!data.success) {
+      files.forEach(fileName => setLibraryRowState(fileName, data.message || batchText('install_error'), true));
+      showToast(data.message || batchText('install_error'), 'error');
       return;
     }
-    try {
-      const res = await fetch(`/api/install/status?jobId=${encodeURIComponent(jobId)}`);
-      const job = await res.json();
-      if (!job.id) {
-        clearInterval(timer);
-        setLibraryRowState(fileName, '');
-        return;
-      }
-      if (job.status === 'completed') {
-        clearInterval(timer);
-        setLibraryRowState(fileName, batchText('install_completed'), false);
-        showToast(batchText('install_completed'), 'success');
-        return;
-      }
-      if (job.status === 'error') {
-        clearInterval(timer);
-        setLibraryRowState(fileName, job.error || batchText('install_error'), true);
-        showToast(job.error || batchText('install_error'), 'error');
-        return;
-      }
-      setLibraryRowState(fileName, job.message || batchText(`install_status_${job.status}`) || job.status);
-    } catch (err) {
-      clearInterval(timer);
-      setLibraryRowState(fileName, '');
-    }
-  }, 800);
+
+    (data.skipped || []).forEach(entry => {
+      setLibraryRowState(entry.fileName, entry.message || batchText('install_error'), true);
+    });
+
+    const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+    trackLibraryInstalls(jobs);
+    showToast(batchText('library_install_queued_toast', { count: jobs.length }), 'success');
+  } catch (err) {
+    files.forEach(fileName => setLibraryRowState(fileName, batchText('install_error'), true));
+    showToast(batchText('install_error'), 'error');
+  }
+}
+
+function installSelectedFromLibrary() {
+  return installLibraryPackages(Array.from(libraryState.selected));
+}
+
+function installAllFromLibrary() {
+  return installLibraryPackages(libraryInstallableItems().map(item => item.fileName));
 }
 
 async function deleteLibraryItem(fileName) {
@@ -3117,6 +3389,7 @@ async function deleteLibraryItem(fileName) {
       return;
     }
     libraryState.items = libraryState.items.filter(entry => entry.fileName !== fileName);
+    libraryState.selected.delete(fileName);
     renderLibrary();
     showToast(batchText('library_deleted_toast'), 'success');
   } catch (err) {
@@ -4639,13 +4912,25 @@ function pollInstallJob(jobId) {
         if (percent) percent.textContent = '—';
         if (message) message.textContent = job.error || batchText('install_error');
         showToast(job.error || batchText('install_error'), 'error');
+      } else if (job.status === 'cancelled') {
+        clearInterval(installPollTimer);
+        installPollTimer = null;
+        if (fill) {
+          fill.classList.remove('installing');
+          fill.style.width = '0%';
+        }
+        if (percent) percent.textContent = '—';
+        if (message) message.textContent = batchText('install_cancelled');
       } else {
         if (fill) {
           fill.classList.add('installing');
           fill.style.width = '100%';
         }
         if (percent) percent.textContent = '…';
-        const label = batchText(`install_status_${job.status}`) || job.status;
+        const position = Number(job.queuePosition) || 0;
+        const label = job.status === 'queued' && position > 1
+          ? batchText('install_status_queued_position', { position })
+          : (batchText(`install_status_${job.status}`) || job.status);
         if (message) message.textContent = job.message || label;
       }
     } catch (err) {
@@ -5056,7 +5341,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   const queueList = document.getElementById('queue-list');
   if (queueList) queueList.addEventListener('click', handleQueueListClick);
   const libraryList = document.getElementById('library-list');
-  if (libraryList) libraryList.addEventListener('click', handleLibraryListClick);
+  if (libraryList) {
+    libraryList.addEventListener('click', handleLibraryListClick);
+    libraryList.addEventListener('change', handleLibraryListChange);
+  }
 
   // The library badge shows how many packages are waiting in the folder.
   refreshLibrary(false);

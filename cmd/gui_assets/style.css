@@ -2910,3 +2910,56 @@ body {
     margin-left: 0;
   }
 }
+
+/* Batch selection and the install buttons of the library */
+.library-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.library-selectall {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.library-selectall input,
+.library-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.library-selected-count {
+  font-size: 0.8rem;
+  color: var(--accent-primary);
+}
+
+.library-check {
+  display: inline-flex;
+  align-items: center;
+  padding-top: 4px;
+  flex: 0 0 auto;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.library-install-state .btn {
+  margin-left: 8px;
+}
+
+@media (max-width: 720px) {
+  .library-batch {
+    align-items: flex-start;
+  }
+}

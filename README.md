@@ -41,10 +41,18 @@ upstream `ipatool` maintainers.
   twice. One download runs at a time by default (Apple throttles parallel Store
   transfers); `IPATOOL_GUI_DOWNLOAD_CONCURRENCY` raises that to at most 4.
 - **Local library tab** with every `.ipa`/`.pkg` of the download folder: name,
-  version, minimum OS, size and date read from the package itself, sorting by
-  name, date, size or version, one-click install to the selected device and
-  file removal. Installing from the library does not upload the package to the
+  version, minimum OS, size, date and the **Apple ID that bought the package**
+  read from `iTunesMetadata.plist` inside the `.ipa` (a package without it falls
+  back to the account suffix of the file name and is flagged as such), sorting
+  by name, date, size, version or **account**, checkboxes with "install
+  selected"/"install all", one-click install to the selected device and file
+  removal. Installing from the library does not upload the package to the
   browser again and does not delete it afterwards.
+- **Install queue:** every install — an upload from the install tab, a single
+  library package or a whole batch of them — goes through a per-device queue, so
+  one iPhone installs strictly one package at a time while two devices work in
+  parallel. Waiting jobs show their place in line and can be cancelled, which
+  either drops them from the queue or kills the running `ideviceinstaller`.
 - **Version history** for downloading older builds of an app.
 - **Install to device** through `libimobiledevice` (`ideviceinstaller`), by cable
   or **over Wi-Fi** (`ideviceinstaller -n`). Devices found on the local network
