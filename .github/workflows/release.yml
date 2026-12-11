@@ -431,12 +431,15 @@ jobs:
             fi
           done
 
-          if ./tools/idevicepair.exe --help 2>&1 | grep -q -- "--wireless"; then
+          # This job runs on Linux and cannot execute the Windows binaries, so the
+          # help text is grepped inside them instead: the --wireless / --network
+          # switches are compiled in only when the features were built.
+          if grep -aq -- "--wireless" tools/idevicepair.exe; then
             echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
           else
             echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable in this build"
           fi
-          if ./tools/ideviceinstaller.exe --help 2>&1 | grep -q -- "--network"; then
+          if grep -aq -- "--network" tools/ideviceinstaller.exe; then
             echo "ideviceinstaller supports --network (Wi-Fi installs): yes" >> $GITHUB_STEP_SUMMARY
           else
             echo "::warning::ideviceinstaller was built without --network; Wi-Fi installs will be unavailable"

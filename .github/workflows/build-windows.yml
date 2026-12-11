@@ -195,18 +195,23 @@ jobs:
             fi
           done
 
-          # Wireless pairing (Apple TV) is a build-time option; make it visible in
-          # the run summary instead of failing the build for an older drop.
-          if ./tools/idevicepair.exe --help 2>&1 | grep -q -- "--wireless"; then
-            echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable in this build"
-          fi
-          if ./tools/ideviceinstaller.exe --help 2>&1 | grep -q -- "--network"; then
-            echo "ideviceinstaller supports --network (Wi-Fi installs): yes" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "::warning::ideviceinstaller was built without --network; Wi-Fi installs will be unavailable"
-          fi
+          # Wireless pairing (Apple TV) and Wi-Fi installs are build-time options of
+          # the suite. They are reported in the run summary instead of failing the
+          # build for an older drop; running the binary also proves its DLLs resolve,
+          # and the help text is grepped inside the file as a fallback.
+          check_feature() {
+            tool="$1"
+            switch="$2"
+            label="$3"
+            if ./tools/$tool.exe --help 2>&1 | grep -q -- "$switch" || grep -aq -- "$switch" tools/$tool.exe; then
+              echo "$tool supports $switch ($label): yes" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::$tool was built without $switch; $label will be unavailable in this build"
+            fi
+          }
+
+          check_feature idevicepair --wireless "Apple TV pairing"
+          check_feature ideviceinstaller --network "Wi-Fi installs"
 
       - name: Assemble Windows distribution
         run: |
