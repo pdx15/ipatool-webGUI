@@ -32,22 +32,47 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
    - Optional version ID targeting.
    - Automatic free license acquisition (`--purchase`).
 
-4. **Version History & Archive Downloader:**
+4. **Mass Check & Download:**
+   - Paste a list or pick a `.txt` file where every line is a name and a numeric
+     App ID (`1Password 7: 568903335`); App Store links are understood too.
+   - Choose the platform, the output folder and whether licences should be
+     acquired automatically, then press **Check with Apple ID**: every ID is
+     checked through Direct Download, so the result shows what can really be
+     downloaded.
+   - Apps that this account does not own are listed separately as filtered out;
+     the rest can be ticked (**Select all** / **Select none**) and downloaded
+     with **Download selected**, through the same download queue.
+   - An app that stops answering longer than the configured limit is marked as
+     stuck and can be retried with **Retry failed**. The remaining list can be
+     saved back to a `.txt` file.
+
+5. **Version History & Archive Downloader:**
    - Look up all historic version IDs from Apple servers.
    - Download any previously released build with one click.
 
-5. **Download Manager & Windows Explorer Integration:**
+6. **Purchase History:**
+   - Every app owned by the active Apple ID, with its Bundle ID, App ID and
+     purchase date. The list is fetched once after sign-in and refreshed with
+     **Refresh** (the request to Apple takes a while).
+   - Filter by OS and switch on **hidden only** with its counter - apps hidden
+     from the App Store are often found here and nowhere else.
+   - Each row has **Download**, which goes through the download queue, and
+     **Versions** for the version history of that app.
+   - **Save list (.txt)** exports the history, which makes a ready-made input
+     for mass download.
+
+7. **Download Manager & Windows Explorer Integration:**
    - Live download percentage, speed, and status.
    - "Show in Explorer" button opens the downloaded `.ipa` location immediately.
    - Automatically named files use the app name, version, minimum OS and Apple ID name before `@` from the downloaded IPA/session (for example `Pinterest_14.39_iOS16.0_spdx15.ipa`). A filename entered explicitly is preserved.
 
-6. **Download Queue with Pause & Resume:**
+8. **Download Queue with Pause & Resume:**
    - Every download — a single app, an older version or an item of a mass dump — is queued and listed in one place with its place in the queue.
    - Per-file **Pause / Resume / Cancel** and ↑/↓ to reorder the waiting files, plus **Pause all** and **Resume all**.
    - Pausing keeps what was already downloaded: ipatool writes into `<name>.ipa.tmp` and resumes with a range request from the last byte, so a large game is not downloaded again from zero.
    - One download runs at a time by default because Apple throttles parallel Store transfers; `IPATOOL_GUI_DOWNLOAD_CONCURRENCY=2` (up to 4) raises the limit.
 
-7. **Local `.IPA` Library:**
+9. **Local `.IPA` Library:**
    - A dedicated tab lists every `.ipa`/`.pkg` of the download folder with the app name, version, minimum OS, size and date read from the package itself.
    - The **account** of a package comes from `iTunesMetadata.plist` inside the `.ipa` (the `apple-id` ipatool writes when downloading), so it stays correct after a rename; a package without that file falls back to the account suffix of its name and says so. Each row shows the account as a 👤 badge.
    - Sort by name, date, size or version; the direction is toggled with ↑/↓ and remembered between launches.
@@ -56,7 +81,7 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
    - **One-click install** to the selected device: the package is already on disk, so nothing is uploaded to the browser again and the file is kept after the install.
    - Remove a package from the folder with confirmation. A `.pkg` (a macOS app) is listed but cannot be installed on an iPhone/iPad.
 
-8. **Install `.IPA` on a connected iOS device:**
+10. **Install `.IPA` on a connected iOS device:**
    - Automatically detects connected iPhone/iPad devices with `libimobiledevice`.
    - Upload (or reuse) a downloaded `.IPA` and install it with `ideviceinstaller`.
    - **Install queue:** every install goes through a per-device queue, so one device installs one package at a time (two parallel `ideviceinstaller` runs collide in `lockdownd`) while different devices work in parallel. Waiting installs show their place in line and can be cancelled — a waiting one leaves the queue, a running one has its process killed.
@@ -89,10 +114,14 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      soon as it appears in the list. Tap **Trust** there — the **Pair** button on
      the card is only the fallback for a prompt that never showed up (a locked
      screen, a phone that was plugged in while the list was busy).
-   - **A locked phone disappears from Wi-Fi.** As soon as the iPhone/iPad screen
-     locks, it stops announcing `_apple-mobdev2._tcp` and the device drops out of
-     the list; unlock it and it comes back within seconds. If an unlocked phone
-     stays invisible, restart **Apple Mobile Device Service** (`services.msc`, or
+   - **A phone can drop off Wi-Fi by itself.** Visibility follows power, not the
+     lock screen: on a charger the phone usually keeps answering even with the
+     screen locked, while on battery it often leaves the list once the screen
+     locks — and in Low Power Mode almost immediately, because auto-lock drops to
+     30 seconds. Unlock it or plug it in and it is back within seconds; the
+     install then continues with `ideviceinstaller -n` as usual. If a phone that
+     is unlocked and on a charger stays invisible, restart **Apple Mobile Device
+     Service** (`services.msc`, or
      `net stop "Apple Mobile Device Service" && net start "Apple Mobile Device
      Service"` from an administrator prompt) - this is the usual fix, and the
      install then works with `ideviceinstaller -n` as usual. The diagnostics panel
@@ -132,7 +161,7 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      too, for running it by hand in the `tools` folder. After that the TV can be
      installed to over Wi-Fi like any other device.
 
-9. **Developer Mode (server response log):**
+11. **Developer Mode (server response log):**
    - Disabled by default; nothing is recorded until you switch it on, and the
      preference is remembered between launches.
    - Lists every browser/server exchange: method, path, HTTP status, response
@@ -141,3 +170,10 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      whole log / the selected entry to a text file.
    - The log lives in the browser tab's memory only (last 200 calls) and is
      never uploaded anywhere.
+
+12. **Language and Theme:**
+   - The button in the header switches between English, Russian, German,
+     Spanish, Japanese, Vietnamese, Hindi and Chinese; the choice is remembered,
+     and until one is made the interface follows the browser language.
+   - The sun/moon button next to it switches the dark and light themes, and that
+     choice is remembered between launches.
