@@ -1758,16 +1758,22 @@ body {
   }
 }
 
+/* One card per row. Two cards side by side left each of them about 240px wide,
+   so the name, the state and the buttons had to be stacked in a narrow column
+   and the row read like a block of text. Full width puts the identity on the
+   left and the state and the buttons on the right, and wraps only when the
+   window is genuinely narrow. */
 .install-devices-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 
 .install-device-card {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
   background: var(--bg-input);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
@@ -1793,7 +1799,58 @@ body {
 }
 
 .install-device-meta {
+  flex: 1 1 220px;
   min-width: 0;
+}
+
+/* State on the right of the row, stacked: transport, pairing, then the charge the
+   phone reported. One short line each reads faster than a long row of pills, and
+   the column is pushed to the edge so the identity keeps the room. */
+.install-device-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.install-device-badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.install-device-side .install-device-badge {
+  margin-left: 0;
+}
+
+.install-device-side .install-device-battery {
+  margin-top: 0;
+}
+
+/* The buttons belong to the device, so they sit right under its name on the
+   left, while the state (badges, charge) stays on the right edge of the row. */
+.install-device-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* The Wi-Fi switch panel opens inside the identity column, so it needs its own
+   breathing room there (outside it borrows the row gap). */
+.install-device-meta .install-device-note {
+  margin-top: 8px;
+}
+
+/* The panel closes by this button or by a second click on the card's Wi-Fi
+   button; without one it would stay open for good now that repaints keep it. */
+.install-wifi-close {
+  padding: 4px 9px;
+  line-height: 1;
+  margin-left: 8px;
+  vertical-align: middle;
 }
 
 .install-device-name {
@@ -1837,7 +1894,10 @@ body {
 }
 
 .install-device-warning {
-  margin-top: 6px;
+  /* A warning about the whole device takes the whole row instead of squeezing
+     between the name and the buttons. */
+  flex: 1 1 100%;
+  margin-top: 0;
   padding: 6px 8px;
   border-radius: var(--radius-md);
   background: var(--warning-bg);
@@ -2678,7 +2738,7 @@ body {
 }
 
 .install-pair-btn {
-  margin-top: 10px;
+  margin-top: 0;
 }
 
 .pair-modal-command {
@@ -3005,6 +3065,17 @@ body {
   margin-bottom: 16px;
 }
 
+/* The device picker decides where the batch buttons install, so it shares their
+   row and is pushed to the right instead of sitting among the sort and filter
+   controls, where it read like one more filter of the list. */
+.library-device-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .library-selectall {
   display: inline-flex;
   align-items: center;
@@ -3154,7 +3225,9 @@ body {
 }
 
 .install-device-note {
-  margin-top: 6px;
+  /* Same for the keep-awake note: it belongs to the device, not to a column. */
+  flex: 1 1 100%;
+  margin-top: 0;
   font-size: 0.76rem;
   color: var(--text-secondary);
   line-height: 1.4;

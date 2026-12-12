@@ -90,7 +90,9 @@ upstream `ipatool` maintainers.
   iTunes' "Sync with this iPhone over Wi-Fi" box sets — can be read and flipped
   from the device card (plain lockdown over usbmuxd, so the phone must be
   connected and paired). Apple's mux service hands a phone to the tools over the
-  network only once that value is on.
+  network only once that value is on. The panel stays open while the device list
+  refreshes every five seconds — it has its own close button and also closes on a
+  second click on the card's Wi-Fi button.
 - **Version history** for downloading older builds of an app.
 - **Install to device** through `libimobiledevice` (`ideviceinstaller`), by cable
   or **over Wi-Fi** (`ideviceinstaller -n`). Devices found on the local network

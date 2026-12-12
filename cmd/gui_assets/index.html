@@ -840,8 +840,6 @@
           <label class="library-label" for="library-os-filter" data-i18n="library_filter_os_label">ОС</label>
           <select id="library-os-filter" class="library-select" onchange="setLibraryOSFilter(this.value)"></select>
 
-          <label class="library-label" for="library-device" data-i18n="library_device_label">Устройство</label>
-          <select id="library-device" class="library-select" onchange="setLibraryDevice(this.value)"></select>
 
           <span class="library-summary" id="library-summary"></span>
         </div>
@@ -860,6 +858,13 @@
           <button class="btn btn-primary btn-sm" id="library-install-all" onclick="installAllFromLibrary()">
             📲 <span data-i18n="library_install_all">Установить все</span>
           </button>
+
+          <!-- The target of the two buttons above, on the same row and pushed to
+               the right: it belongs to the install action, not to the filters. -->
+          <div class="library-device-picker">
+            <label class="library-label" for="library-device" data-i18n="library_device_label">Устройство</label>
+            <select id="library-device" class="library-select" onchange="setLibraryDevice(this.value)"></select>
+          </div>
         </div>
 
         <div id="library-list" class="library-list"></div>

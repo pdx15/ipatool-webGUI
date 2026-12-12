@@ -4448,6 +4448,11 @@ const installState = {
   // The chosen device, kept here instead of in the DOM: the cards and the select
   // are two views of the same choice, and the list repaints every few seconds.
   selectedUDID: '',
+  // The Wi-Fi switch panel opened from a card, plus the last answer it got.
+  // The cards are rebuilt from the device list every five seconds, so without
+  // this the panel disappeared right after it was opened — sometimes between
+  // the click and the answer.
+  wifiPanel: null,
   toolsAvailable: false,
   tools: [],
   network: null,
@@ -4586,6 +4591,12 @@ function renderInstallDevices() {
     select.onchange = () => selectInstallDevice(select.value);
   }
 
+  // A panel belongs to one device: when the phone is unplugged or drops off the
+  // network its panel is dropped with it instead of pointing at nothing.
+  if (installState.wifiPanel && !devices.some(dev => dev.udid === installState.wifiPanel.udid)) {
+    installState.wifiPanel = null;
+  }
+
   if (list) {
     list.innerHTML = '';
     devices.forEach(dev => {
@@ -4602,6 +4613,9 @@ function renderInstallDevices() {
         badges += `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')}</span>`;
       }
 
+      // The card is a full-width row now, so the identity stays on the left and
+      // the state (badges, charge) and the buttons sit on the right. Markup follows
+      // that split: wrapping everything in one meta block left half the row empty.
       card.innerHTML = `
         <div class="install-device-icon">${dev.platform === 'tvos' ? '📺' : '📱'}</div>
         <div class="install-device-meta">
@@ -4610,14 +4624,18 @@ function renderInstallDevices() {
           <div class="install-device-detail">
             ${batchEscapeHtml(versionLabel)}
             ${dev.modelName && dev.modelName !== dev.name ? ` · ${batchEscapeHtml(dev.modelName)}` : ''}
-            ${badges}
           </div>
-          ${installBatteryLine(dev)}
-          ${installBatteryWarning(dev)}
-          ${!dev.paired ? `<button type="button" class="btn btn-outline btn-sm install-pair-btn">🔗 <span>${batchEscapeHtml(batchText('install_pair_btn'))}</span></button>` : ''}
-          <button type="button" class="btn btn-outline btn-sm install-wifi-btn">📶 <span>${batchEscapeHtml(batchText('install_wifi_btn'))}</span></button>
-          ${dev.network ? `<div class="install-device-note">💡 ${batchEscapeHtml(batchText('install_network_keep_awake'))}</div>` : ''}
+          <div class="install-device-actions">
+            ${!dev.paired ? `<button type="button" class="btn btn-outline btn-sm install-pair-btn">🔗 <span>${batchEscapeHtml(batchText('install_pair_btn'))}</span></button>` : ''}
+            <button type="button" class="btn btn-outline btn-sm install-wifi-btn">📶 <span>${batchEscapeHtml(batchText('install_wifi_btn'))}</span></button>
+          </div>
         </div>
+        <div class="install-device-side">
+          <div class="install-device-badges">${badges}</div>
+          ${installBatteryLine(dev)}
+        </div>
+        ${installBatteryWarning(dev)}
+        ${dev.network ? `<div class="install-device-note">💡 ${batchEscapeHtml(batchText('install_network_keep_awake'))}</div>` : ''}
       `;
       const pairButton = card.querySelector('.install-pair-btn');
       if (pairButton) {
@@ -4635,6 +4653,12 @@ function renderInstallDevices() {
       }
       card.addEventListener('click', () => selectInstallDevice(dev.udid));
       list.appendChild(card);
+
+      // The list is repainted every five seconds; a panel the user just opened
+      // has to come back with its card instead of vanishing under the cursor.
+      if (installState.wifiPanel && installState.wifiPanel.udid === dev.udid) {
+        openWifiPanel(card, dev.udid, installState.wifiPanel.data);
+      }
     });
   }
 
@@ -4732,8 +4756,33 @@ function renderInstallNetworkIssue(devices) {
 // device, not in the GUI: iTunes writes it when its checkbox is ticked, and the
 // tools reach the phone over the network only once it is on.
 async function openWifiSyncing(card, udid) {
+  // A second click on the same device closes the panel. It has to be possible:
+  // the panel now survives repaints, so it would otherwise stay open forever.
+  if (installState.wifiPanel && installState.wifiPanel.udid === udid) {
+    installState.wifiPanel = null;
+    const opened = card.querySelector('.install-wifi-panel');
+    if (opened) opened.remove();
+    return;
+  }
+
+  installState.wifiPanel = { udid, data: null };
+  const panel = openWifiPanel(card, udid, null);
+  if (!panel) return;
+
+  try {
+    const res = await fetch('/api/install/wifi-connections?udid=' + encodeURIComponent(udid));
+    const data = await res.json().catch(() => ({}));
+    drawWifiPanel(udid, data, panel);
+  } catch (err) {
+    drawWifiPanel(udid, { error: String((err && err.message) || err) }, panel);
+  }
+}
+
+// openWifiPanel draws the panel inside the card's identity column, or only
+// reports the loading line when there is no answer yet.
+function openWifiPanel(card, udid, data) {
   const meta = card.querySelector('.install-device-meta');
-  if (!meta) return;
+  if (!meta) return null;
 
   let panel = card.querySelector('.install-wifi-panel');
   if (!panel) {
@@ -4742,28 +4791,64 @@ async function openWifiSyncing(card, udid) {
     meta.appendChild(panel);
   }
 
-  panel.textContent = '⏳ ' + batchText('install_wifi_loading');
-
-  try {
-    const res = await fetch('/api/install/wifi-connections?udid=' + encodeURIComponent(udid));
-    const data = await res.json().catch(() => ({}));
+  if (data) {
     renderWifiSyncing(panel, udid, data);
-  } catch (err) {
-    panel.textContent = '⚠️ ' + batchText('install_wifi_failed');
+  } else {
+    panel.textContent = '⏳ ' + batchText('install_wifi_loading');
   }
+
+  return panel;
+}
+
+// drawWifiPanel stores the answer and paints it on whichever card is on screen
+// now: the fetch can outlive the card it was started from.
+function drawWifiPanel(udid, data, panel) {
+  installState.wifiPanel = { udid, data };
+
+  const card = findInstallCard(udid);
+  if (card) {
+    openWifiPanel(card, udid, data);
+    return;
+  }
+  if (panel) renderWifiSyncing(panel, udid, data);
+}
+
+// findInstallCard looks the device up in the list that is drawn on screen.
+function findInstallCard(udid) {
+  const list = document.getElementById('install-devices-list');
+  if (!list) return null;
+  const cards = list.children || [];
+  for (const card of cards) {
+    if (card.getAttribute && card.getAttribute('data-udid') === udid) return card;
+  }
+  return null;
 }
 
 // renderWifiSyncing draws the state line and the button that flips it.
 function renderWifiSyncing(panel, udid, data) {
   panel.innerHTML = '';
 
-  const state = document.createElement('div');
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'btn btn-outline btn-sm install-wifi-close';
+  close.textContent = '✕';
+  close.title = batchText('close_btn');
+  close.setAttribute('aria-label', batchText('close_btn'));
+  close.addEventListener('click', (event) => {
+    event.stopPropagation();
+    installState.wifiPanel = null;
+    panel.remove();
+  });
+
   if (data.error) {
+    const state = document.createElement('div');
     state.textContent = '⚠️ ' + batchText('install_wifi_failed') + ': ' + data.error;
     panel.appendChild(state);
+    panel.appendChild(close);
     return;
   }
 
+  const state = document.createElement('div');
   state.textContent = (data.enabled ? '✅ ' : '• ')
     + batchText(data.enabled ? 'install_wifi_state_on' : 'install_wifi_state_off');
   panel.appendChild(state);
@@ -4789,6 +4874,9 @@ function renderWifiSyncing(panel, udid, data) {
         body: JSON.stringify({ udid, enabled: !data.enabled }),
       });
       const answer = await res.json().catch(() => ({}));
+      // Stored as well: the cards may be rebuilt before the next repaint and the
+      // panel has to come back with the new state, not with the old one.
+      installState.wifiPanel = { udid, data: answer };
       renderWifiSyncing(panel, udid, answer);
 
       if (answer.error) {
@@ -4803,6 +4891,7 @@ function renderWifiSyncing(panel, udid, data) {
   });
 
   panel.appendChild(button);
+  panel.appendChild(close);
 }
 
 async function toggleNetmuxd(button, start) {
