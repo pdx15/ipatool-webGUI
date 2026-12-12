@@ -679,6 +679,58 @@ exec sleep 60
 // TestWifiDebugVerdictSpotsRemotePairingOnly: every device advertises, none of it
 // is the classic form Apple's service connects to - Wi-Fi sync is not enabled for
 // those phones and no service restart can help.
+func TestWifiDebugVerdictNamesThePhoneWithoutAPairingRecord(t *testing.T) {
+	// One phone works, the second only advertises itself: netmuxd could not turn
+	// it into a device because this PC holds no pairing record for it.
+	verdict := verdictWithChecks(
+		ok("wifi_check_tools"),
+		ok("wifi_check_advert"),
+		ok("wifi_check_advert_classic"),
+		ok("wifi_check_devices"),
+		ok("wifi_check_local_list"),
+		ok("wifi_check_pairing"),
+		bad("wifi_check_netmuxd_devices", "1/2"),
+	)
+
+	if verdict.ID != "wifi_verdict_netmuxd_partial" {
+		t.Fatalf("verdict = %+v, want the uncovered advertisement named", verdict)
+	}
+
+	if verdict.Detail != "1/2" {
+		t.Fatalf("detail = %q, want the ratio", verdict.Detail)
+	}
+
+	// A missing pairing beats the shim note: the found device needs attention.
+	verdict = verdictWithChecks(
+		ok("wifi_check_tools"),
+		ok("wifi_check_advert"),
+		ok("wifi_check_advert_classic"),
+		ok("wifi_check_devices"),
+		ok("wifi_check_local_list"),
+		bad("wifi_check_pairing", "0/1"),
+		bad("wifi_check_netmuxd_devices", "1/2"),
+	)
+
+	if verdict.ID != "wifi_verdict_pairing" {
+		t.Fatalf("verdict = %+v, want the pairing problem first", verdict)
+	}
+
+	// Everything covered: still the plain success.
+	verdict = verdictWithChecks(
+		ok("wifi_check_tools"),
+		ok("wifi_check_advert"),
+		ok("wifi_check_advert_classic"),
+		ok("wifi_check_devices"),
+		ok("wifi_check_local_list"),
+		ok("wifi_check_pairing"),
+		ok("wifi_check_netmuxd_devices"),
+	)
+
+	if verdict.ID != "wifi_verdict_ok" {
+		t.Fatalf("verdict = %+v, want success", verdict)
+	}
+}
+
 func TestWifiDebugVerdictSpotsRemotePairingOnly(t *testing.T) {
 	verdict := verdictWithChecks(
 		ok("wifi_check_tools"),

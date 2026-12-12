@@ -125,3 +125,26 @@ func TestStopNetmuxdReportsAnOutsideDaemon(t *testing.T) {
 
 	time.Sleep(10 * time.Millisecond)
 }
+
+func TestNetmuxdDevicesReadsTheAddedLines(t *testing.T) {
+	log := strings.Join([]string{
+		"Starting netmuxd",
+		"Listening on 127.0.0.1:27016",
+		"Adding network device dd43b08ea89151cff5d652803aefec0bf8402084",
+		"Adding network device 00008120-00010DEA0ED8C01E",
+		"Adding network device dd43b08ea89151cff5d652803aefec0bf8402084",
+		"Removing network device 00008120-00010DEA0ED8C01E",
+		"",
+	}, "\n")
+
+	got := netmuxdDevices(log)
+	want := []string{"dd43b08ea89151cff5d652803aefec0bf8402084", "00008120-00010DEA0ED8C01E"}
+
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("devices = %v, want %v", got, want)
+	}
+
+	if devices := netmuxdDevices(""); len(devices) != 0 {
+		t.Fatalf("devices = %v, want nothing from an empty log", devices)
+	}
+}

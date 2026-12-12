@@ -37,7 +37,11 @@ type netmuxdStatus struct {
 	Port      int    `json:"port"`
 	Tool      string `json:"tool,omitempty"`
 	Log       string `json:"log,omitempty"`
-	Error     string `json:"error,omitempty"`
+	// Devices lists the UDIDs netmuxd recognised. A phone that advertises itself
+	// but never lands here has no pairing record on this PC, so no tool can reach
+	// it — the diagnostics say so instead of leaving the user with a shorter list.
+	Devices []string `json:"devices,omitempty"`
+	Error   string   `json:"error,omitempty"`
 }
 
 var (
@@ -129,10 +133,37 @@ func netmuxdStatusNow() netmuxdStatus {
 	netmuxdMu.Lock()
 	if netmuxdOutput != nil {
 		status.Log = tailLines(netmuxdOutput.String(), 8)
+		status.Devices = netmuxdDevices(netmuxdOutput.String())
 	}
 	netmuxdMu.Unlock()
 
 	return status
+}
+
+// netmuxdDevices returns the UDIDs from the daemon's "Adding network device
+// <udid>" lines, in the order they were added and without duplicates.
+func netmuxdDevices(log string) []string {
+	var devices []string
+
+	seen := map[string]bool{}
+
+	for _, line := range strings.Split(log, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || fields[0] != "Adding" || fields[1] != "network" || fields[2] != "device" {
+			continue
+		}
+
+		udid := strings.TrimSpace(fields[3])
+		if udid == "" || seen[udid] {
+			continue
+		}
+
+		seen[udid] = true
+
+		devices = append(devices, udid)
+	}
+
+	return devices
 }
 
 // tailLines returns the last n lines of a log.

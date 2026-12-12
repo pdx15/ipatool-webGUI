@@ -23,9 +23,12 @@ import (
 
 // wifiDebugCheck is one link of the chain, with an id the browser translates.
 type wifiDebugCheck struct {
-	ID     string `json:"id"`
-	OK     bool   `json:"ok"`
-	Detail string `json:"detail,omitempty"`
+	ID string `json:"id"`
+	// LabelKey replaces ID as the row title when the same check is worded
+	// differently in some state, e.g. whoever answers the tool call.
+	LabelKey string `json:"labelKey,omitempty"`
+	OK       bool   `json:"ok"`
+	Detail   string `json:"detail,omitempty"`
 }
 
 // wifiDebugDevice is one network device with the raw probe results.
@@ -247,6 +250,8 @@ func buildWifiDebugReport() wifiDebugReport {
 	// local mux, in which case the tools reach it without any network switch.
 	// "-l" alone hides network devices (the tool skips CONNECTION_NETWORK unless
 	// -n is given), so ask for every transport the mux service knows about.
+	report.Netmuxd = netmuxdStatusNow()
+
 	localRaw, _ := runInstallCommand(networkListTimeout, chooseNetworkTool(listTool), "-l", "-n")
 	report.LocalList = strings.TrimSpace(localRaw)
 	localUDIDs := parseDeviceUDIDList(report.LocalList)
@@ -256,11 +261,29 @@ func buildWifiDebugReport() wifiDebugReport {
 		localDetail = "0"
 	}
 
-	report.Checks = append(report.Checks, wifiDebugCheck{
+	localCheck := wifiDebugCheck{
 		ID:     "wifi_check_local_list",
 		OK:     len(localUDIDs) > 0,
 		Detail: localDetail,
-	})
+	}
+	if report.Netmuxd.Running {
+		// With the shim up this list comes from netmuxd, not from Apple's service.
+		localCheck.LabelKey = "wifi_check_local_list_shim"
+	}
+
+	report.Checks = append(report.Checks, localCheck)
+
+	// 4b2. netmuxd recognises devices on its own, so the advertisements it could
+	// not turn into a device are the ones this PC holds no pairing record for.
+	// Apple's service never lists those either, and no switch in the GUI changes
+	// that, so say it plainly instead of showing a shorter list without a word.
+	if report.Netmuxd.Running && browse.Advertised > 0 {
+		report.Checks = append(report.Checks, wifiDebugCheck{
+			ID:     "wifi_check_netmuxd_devices",
+			OK:     len(report.Netmuxd.Devices) >= browse.Advertised,
+			Detail: fmt.Sprintf("%d/%d", len(report.Netmuxd.Devices), browse.Advertised),
+		})
+	}
 
 	// 5. Is this host paired with the devices it can see? An unpaired device is
 	// listed but answers nothing, which looks exactly like "not found".
@@ -297,7 +320,6 @@ func buildWifiDebugReport() wifiDebugReport {
 		Detail: fmt.Sprintf("%d/%d", paired, len(result.UDIDs)),
 	})
 
-	report.Netmuxd = netmuxdStatusNow()
 	report.Verdict = wifiDebugVerdictFor(report)
 
 	return report
@@ -319,6 +341,12 @@ func wifiDebugVerdictFor(report wifiDebugReport) wifiDebugVerdict {
 	if check, ok := checks["wifi_check_devices"]; ok && check.OK {
 		if pairing, ok := checks["wifi_check_pairing"]; ok && !pairing.OK {
 			return wifiDebugVerdict{ID: "wifi_verdict_pairing", Detail: pairing.Detail}
+		}
+
+		// One phone works, another only advertises itself: the second one has no
+		// pairing record here and needs to be paired once over the cable.
+		if shim, ok := checks["wifi_check_netmuxd_devices"]; ok && !shim.OK {
+			return wifiDebugVerdict{ID: "wifi_verdict_netmuxd_partial", Detail: shim.Detail}
 		}
 
 		return wifiDebugVerdict{ID: "wifi_verdict_ok"}

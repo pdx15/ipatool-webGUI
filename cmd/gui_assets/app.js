@@ -4724,7 +4724,7 @@ function renderWifiDebug(report) {
     const text = document.createElement('div');
     const title = document.createElement('div');
     title.className = 'wifi-debug-title';
-    title.textContent = batchText(check.id);
+    title.textContent = batchText(check.labelKey || check.id);
     text.appendChild(title);
 
     if (check.detail) {
