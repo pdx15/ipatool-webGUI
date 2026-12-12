@@ -950,6 +950,16 @@ body {
   to { transform: rotate(360deg); }
 }
 
+/* The refresh icon of the library tab turns while the folder is being re-read,
+   so a slow device probe cannot look like a click that was ignored. */
+.spin-icon {
+  display: inline-block;
+}
+
+.spin-icon.spinning {
+  animation: spin 0.9s linear infinite;
+}
+
 .empty-icon {
   font-size: 3rem;
   margin-bottom: 12px;

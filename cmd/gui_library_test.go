@@ -1,8 +1,12 @@
 package cmd
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -288,5 +292,72 @@ func TestLibraryMetadataCacheFollowsTheFile(t *testing.T) {
 	third := libraryItemFor(directory, filepath.Base(path), replacedInfo)
 	if third.MetadataSource != "filename" {
 		t.Fatalf("metadata source = %q, want the cache to be invalidated", third.MetadataSource)
+	}
+}
+
+// The library tab must not tell "nothing downloaded yet" when the folder cannot
+// be created at all: on macOS a protected or read-only location looks exactly
+// like that, and the reason has to reach the user.
+func TestRespondLibraryReportsAFolderItCannotCreate(t *testing.T) {
+	root := t.TempDir()
+	blocked := filepath.Join(root, "apps")
+
+	if err := os.WriteFile(blocked, []byte("a file, not a folder"), 0o644); err != nil {
+		t.Fatalf("failed to prepare the blocking file: %v", err)
+	}
+
+	recorder := httptest.NewRecorder()
+	respondLibrary(recorder, httptest.NewRequest(http.MethodGet, "/api/library", nil), blocked)
+
+	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+	}
+
+	var body struct {
+		Success bool   `json:"success"`
+		Message string `json:"message"`
+	}
+
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatalf("failed to decode the answer: %v", err)
+	}
+
+	if body.Success {
+		t.Fatal("the answer must not claim success")
+	}
+
+	if !strings.Contains(body.Message, "failed to read the download folder") {
+		t.Fatalf("message = %q, want the folder to be named as the reason", body.Message)
+	}
+}
+
+// A folder that does not exist yet is created and read as empty, so the first
+// launch after a fresh download folder still shows the library tab normally.
+func TestRespondLibraryCreatesTheMissingFolder(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "apps")
+
+	recorder := httptest.NewRecorder()
+	respondLibrary(recorder, httptest.NewRequest(http.MethodGet, "/api/library?sort=date&order=desc", nil), directory)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d: %s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+
+	if _, err := os.Stat(directory); err != nil {
+		t.Fatalf("the folder was not created: %v", err)
+	}
+
+	var body struct {
+		Success   bool          `json:"success"`
+		Directory string        `json:"directory"`
+		Items     []libraryItem `json:"items"`
+	}
+
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatalf("failed to decode the answer: %v", err)
+	}
+
+	if !body.Success || body.Directory != directory || len(body.Items) != 0 {
+		t.Fatalf("answer = %+v, want an empty library in %q", body, directory)
 	}
 }

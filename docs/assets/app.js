@@ -3189,9 +3189,34 @@ function setLibraryDevice(udid) {
 
 // Refreshes both sides of the library tab: the folder contents and the device
 // list, so a device plugged in while the tab is open shows up as well.
+// The folder is read first and the phones are asked in the background: on macOS
+// the network probe can spend ten seconds and more on the devices that are not
+// answering, and the list of packages must not wait for it.
+let libraryTabRefreshing = false;
+
 async function refreshLibraryTab() {
-  await refreshLibraryDevices();
-  await refreshLibrary(true);
+  if (libraryTabRefreshing) return;
+
+  libraryTabRefreshing = true;
+  setLibraryRefreshBusy(true);
+
+  try {
+    await refreshLibrary(true);
+  } finally {
+    libraryTabRefreshing = false;
+    setLibraryRefreshBusy(false);
+  }
+
+  refreshLibraryDevices();
+}
+
+// The button stays disabled and its icon turns while the folder is being read.
+function setLibraryRefreshBusy(busy) {
+  const button = document.getElementById('library-refresh-btn');
+  const icon = document.getElementById('library-refresh-icon');
+
+  if (button) button.disabled = busy;
+  if (icon) icon.classList.toggle('spinning', busy);
 }
 
 // Fills the device picker with the same device list the install tab uses.

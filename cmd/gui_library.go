@@ -382,7 +382,18 @@ func handleAPILibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	directory := libraryDirectory()
+	respondLibrary(w, r, libraryDirectory())
+}
+
+// respondLibrary answers with the packages of the given folder. A folder that
+// cannot be created or read is reported as an error instead of looking like an
+// empty library: on macOS a protected folder (Desktop, Documents, Downloads) or
+// a read-only location must not show up as "there are no .ipa files yet".
+func respondLibrary(w http.ResponseWriter, r *http.Request, directory string) {
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		jsonError(w, http.StatusInternalServerError, fmt.Sprintf("failed to read the download folder: %v", err))
+		return
+	}
 
 	items, err := listLibraryItems(directory)
 	if err != nil {

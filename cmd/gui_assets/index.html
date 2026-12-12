@@ -815,8 +815,8 @@
             <p class="text-secondary library-path" id="library-directory"></p>
           </div>
           <div class="queue-toolbar">
-            <button class="btn btn-outline btn-sm" onclick="refreshLibraryTab()">
-              🔄 <span data-i18n="refresh_btn">Обновить</span>
+            <button class="btn btn-outline btn-sm" id="library-refresh-btn" onclick="refreshLibraryTab()">
+              <span class="spin-icon" id="library-refresh-icon">🔄</span> <span data-i18n="refresh_btn">Обновить</span>
             </button>
             <button class="btn btn-outline btn-sm" onclick="openOutputFolder()">
               📂 <span data-i18n="open_downloads_folder">Открыть папку загрузок</span>
