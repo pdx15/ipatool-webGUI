@@ -1,5 +1,7 @@
 # 🖥️ ipatool GUI Guide for Windows Users
 
+🌍 Other languages: [guides index](README.md)
+
 The graphical user interface (GUI) for **ipatool** enables any user without technical or command-line skills to effortlessly search, license, and download iOS/iPadOS `.ipa` packages directly from the Apple App Store on Windows.
 
 ---

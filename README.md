@@ -44,8 +44,9 @@ upstream `ipatool` maintainers.
 - **Developer mode** tab that records what the browser and the server exchange.
 - **8 interface languages**, dark and light themes.
 
-Step-by-step walkthroughs of every tab: [WINDOWS_GUI_GUIDE.md](WINDOWS_GUI_GUIDE.md)
-(English) and [ИНСТРУКЦИЯ_GUI.md](ИНСТРУКЦИЯ_GUI.md) (Russian).
+Step-by-step walkthroughs of every tab, in all eight interface languages:
+[guides](guides/README.md) — English, Russian, German, Spanish, Japanese,
+Vietnamese, Chinese and Hindi.
 
 ## Install
 
@@ -74,8 +75,7 @@ ipatool --version
 
 A Windows build ships as `ipatool.exe`. Double-click `ipatool-gui.bat` (or run
 `ipatool.exe gui`) and the interface opens in your default browser. See
-[WINDOWS_GUI_GUIDE.md](WINDOWS_GUI_GUIDE.md) (English) or
-[ИНСТРУКЦИЯ_GUI.md](ИНСТРУКЦИЯ_GUI.md) (Russian) for a detailed walkthrough.
+the [guides](guides/README.md) for a detailed walkthrough in your language.
 
 ## Requirements and limitations
 
