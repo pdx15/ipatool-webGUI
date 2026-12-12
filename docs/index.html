@@ -17,6 +17,7 @@
   <meta property="og:image" content="https://pdx15.github.io/ipatool-webGUI/assets/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/demo.css">
 </head>
 <body>
   <div class="demo-banner">
@@ -40,7 +41,7 @@
       </div>
       <div class="brand-text">
         <span class="brand-title">ipatool <span class="badge-gui">webGUI</span><a id="brand-version" class="brand-version" href="https://github.com/pdx15/ipatool-webGUI/releases" target="_blank" rel="noopener noreferrer" style="display:none"></a><a id="brand-update-pill" class="brand-update-pill" href="https://github.com/pdx15/ipatool-webGUI/releases" target="_blank" rel="noopener noreferrer" style="display:none"></a></span>
-        <span class="brand-subtitle" data-i18n="app_subtitle">App Store IPA Downloader для Windows</span>
+        <span class="brand-subtitle" data-i18n="app_subtitle">App Store IPA Downloader & Installer</span>
       </div>
     </div>
 
@@ -70,10 +71,14 @@
         </svg>
       </button>
 
-      <!-- Language Switcher: cycles through the languages listed in assets/locales/index.json -->
-      <button id="lang-toggle" class="btn btn-outline btn-sm" onclick="toggleLanguage()" title="Switch language" data-i18n-title="lang_toggle_title">
-        <span id="lang-label">RU</span>
-      </button>
+      <!-- Language Switcher: the button opens the list from assets/locales/index.json -->
+      <div id="lang-select" class="lang-select">
+        <button id="lang-toggle" class="btn btn-outline btn-sm" onclick="toggleLanguageMenu(event)" aria-haspopup="listbox" aria-expanded="false" title="Switch language" data-i18n-title="lang_toggle_title">
+          <span id="lang-label">RU</span>
+          <svg class="lang-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div id="lang-menu" class="lang-menu" role="listbox" hidden></div>
+      </div>
     </div>
   </header>
 
@@ -125,6 +130,16 @@
         <span data-i18n="tab_downloads">Загрузки</span>
         <span id="downloads-badge" class="badge badge-pulse" style="display:none">0</span>
       </button>
+      <button class="tab-btn" data-tab="library" onclick="switchTab('library')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          <line x1="9" y1="7" x2="15" y2="7"></line>
+          <line x1="9" y1="11" x2="15" y2="11"></line>
+        </svg>
+        <span data-i18n="tab_library">Библиотека .IPA</span>
+        <span id="library-badge" class="badge" style="display:none">0</span>
+      </button>
       <button class="tab-btn" data-tab="install" onclick="switchTab('install')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="6" y="2" width="12" height="20" rx="2"></rect>
@@ -147,6 +162,13 @@
           <line x1="12" y1="17" x2="12.01" y2="17"></line>
         </svg>
         <span data-i18n="tab_guide">Инструкция и FAQ</span>
+      </button>
+      <button class="tab-btn" data-tab="devmode" onclick="switchTab('devmode')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="16 18 22 12 16 6"></polyline>
+          <polyline points="8 6 2 12 8 18"></polyline>
+        </svg>
+        <span data-i18n="tab_devmode">Режим разработчика</span>
       </button>
       <button class="tab-btn" data-tab="donate" onclick="switchTab('donate')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -521,6 +543,7 @@
           <div>
             <h3 data-i18n="batch_results_title">Результаты проверки</h3>
             <p class="text-secondary" id="batch-results-summary"></p>
+            <p class="batch-account-context" id="batch-results-account"></p>
           </div>
           <div class="app-actions">
             <button class="btn btn-outline btn-sm" onclick="batchSelectAll(true)">
@@ -551,6 +574,7 @@
         <div class="card-header">
           <h3 data-i18n="batch_download_progress_title">Массовое скачивание...</h3>
           <p class="text-secondary" id="batch-download-progress-text"></p>
+          <p class="batch-account-context" id="batch-download-account"></p>
         </div>
         <div class="dl-progress-bar-bg">
           <div id="batch-download-progress-fill" class="dl-progress-bar-fill" style="width:0%"></div>
@@ -736,6 +760,34 @@
 
     <!-- TAB 4: Downloads -->
     <section id="tab-downloads" class="tab-content">
+      <div class="card queue-card">
+        <div class="card-header flex-between">
+          <div>
+            <h2 data-i18n="queue_title">Очередь загрузок</h2>
+            <p class="text-secondary" data-i18n="queue_desc">Файлы скачиваются по очереди — пауза и продолжение работают и для одиночных загрузок, и для массового дампа</p>
+          </div>
+          <div class="queue-toolbar">
+            <button class="btn btn-outline btn-sm" onclick="pauseAllDownloads()">
+              ⏸ <span data-i18n="queue_pause_all">Пауза для всех</span>
+            </button>
+            <button class="btn btn-outline btn-sm" onclick="resumeAllDownloads()">
+              ▶ <span data-i18n="queue_resume_all">Продолжить все</span>
+            </button>
+            <button class="btn btn-outline btn-sm" onclick="refreshQueue()">
+              🔄 <span data-i18n="refresh_btn">Обновить</span>
+            </button>
+          </div>
+        </div>
+
+        <p class="text-secondary queue-hint" data-i18n="queue_pause_hint">Пауза не сбрасывает загрузку: ipatool дописывает файл .tmp и при продолжении докачивает его с того байта, на котором остановился.</p>
+
+        <div id="queue-list" class="queue-list"></div>
+
+        <div id="queue-empty" class="empty-state-mini">
+          <p class="text-secondary" data-i18n="queue_empty">Очередь пуста</p>
+        </div>
+      </div>
+
       <div class="downloads-layout">
         <!-- Active Downloads -->
         <div class="card">
@@ -777,6 +829,76 @@
       </div>
     </section>
 
+    <!-- TAB: Local library of downloaded .IPA files -->
+    <section id="tab-library" class="tab-content">
+      <div class="card">
+        <div class="card-header flex-between">
+          <div>
+            <h2 data-i18n="library_title">Локальная библиотека</h2>
+            <p class="text-secondary" data-i18n="library_desc">Все скачанные .IPA и .pkg в папке загрузок — установка в один клик, без повторного скачивания из App Store</p>
+            <p class="text-secondary library-path" id="library-directory"></p>
+          </div>
+          <div class="queue-toolbar">
+            <button class="btn btn-outline btn-sm" onclick="refreshLibraryTab()">
+              🔄 <span data-i18n="refresh_btn">Обновить</span>
+            </button>
+            <button class="btn btn-outline btn-sm" onclick="openOutputFolder()">
+              📂 <span data-i18n="open_downloads_folder">Открыть папку загрузок</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="library-toolbar">
+          <label class="library-label" for="library-sort" data-i18n="library_sort_label">Сортировка</label>
+          <select id="library-sort" class="library-select" onchange="setLibrarySort(this.value)">
+            <option value="date" data-i18n="library_sort_date">По дате</option>
+            <option value="name" data-i18n="library_sort_name">По названию</option>
+            <option value="size" data-i18n="library_sort_size">По размеру</option>
+            <option value="version" data-i18n="library_sort_version">По версии</option>
+          </select>
+          <button class="btn btn-outline btn-sm library-order-btn" id="library-order-btn" onclick="toggleLibraryOrder()" data-i18n-title="library_order_toggle">↓</button>
+
+          <label class="library-label" for="library-account-filter" data-i18n="library_filter_account_label">Аккаунт</label>
+          <select id="library-account-filter" class="library-select" onchange="setLibraryAccountFilter(this.value)"></select>
+
+          <label class="library-label" for="library-os-filter" data-i18n="library_filter_os_label">ОС</label>
+          <select id="library-os-filter" class="library-select" onchange="setLibraryOSFilter(this.value)"></select>
+
+
+          <span class="library-summary" id="library-summary"></span>
+        </div>
+
+        <div class="library-batch">
+          <label class="library-selectall">
+            <input type="checkbox" id="library-select-all" onchange="setLibrarySelectAll(this.checked)">
+            <span data-i18n="library_select_all">Выбрать все</span>
+          </label>
+
+          <span class="library-selected-count" id="library-selected-count"></span>
+
+          <button class="btn btn-outline btn-sm" id="library-install-selected" onclick="installSelectedFromLibrary()" disabled>
+            📲 <span data-i18n="library_install_selected">Установить выбранные</span>
+          </button>
+          <button class="btn btn-primary btn-sm" id="library-install-all" onclick="installAllFromLibrary()">
+            📲 <span data-i18n="library_install_all">Установить все</span>
+          </button>
+
+          <!-- The target of the two buttons above, on the same row and pushed to
+               the right: it belongs to the install action, not to the filters. -->
+          <div class="library-device-picker">
+            <label class="library-label" for="library-device" data-i18n="library_device_label">Устройство</label>
+            <select id="library-device" class="library-select" onchange="setLibraryDevice(this.value)"></select>
+          </div>
+        </div>
+
+        <div id="library-list" class="library-list"></div>
+
+        <div id="library-empty" class="empty-state-mini" style="display:none">
+          <p id="library-empty-text" class="text-secondary" data-i18n="library_empty">В папке загрузок пока нет .IPA</p>
+        </div>
+      </div>
+    </section>
+
     <!-- TAB: Install .IPA on connected iOS device -->
     <section id="tab-install" class="tab-content">
       <div class="install-layout">
@@ -802,6 +924,50 @@
           </div>
 
           <div id="install-devices-list" class="install-devices-grid"></div>
+
+          <p id="install-network-hint" class="install-network-hint" data-i18n="install_network_hint">Устройства по Wi-Fi находятся автоматически: включите синхронизацию по Wi-Fi для iPhone/iPad или переведите Apple TV в режим сопряжения.</p>
+
+          <div id="install-wifi-steps" class="install-wifi-steps">
+            <div class="install-wifi-steps-title" data-i18n="install_wifi_steps_title">Установка по Wi-Fi: короткая настройка</div>
+            <ol>
+              <li data-i18n="install_wifi_steps_1">Подключите телефон кабелем и разблокируйте экран.</li>
+              <li data-i18n="install_wifi_steps_2">На экране телефона появится «Доверять этому компьютеру?» — нажмите «Доверять». Сопряжение запускается само, как только телефон появился в списке.</li>
+              <li data-i18n="install_wifi_steps_3">Нажмите «Wi-Fi-синхронизация» → «Включить».</li>
+              <li data-i18n="install_wifi_steps_4">Отключите кабель: телефон останется в списке по сети, пока экран разблокирован.</li>
+            </ol>
+            <p class="install-wifi-steps-note install-wifi-steps-fallback" data-i18n="install_wifi_steps_fallback">Если запрос «Доверять» не появился, а в карточке написано «Требуется сопряжение», нажмите «Сопряжение» на ней — это запасной вариант.</p>
+            <p class="install-wifi-steps-note" data-i18n="install_wifi_steps_tv">Apple TV: «Настройки → Пульты и устройства → Remote App and Devices», затем «Сопряжение» на карточке приставки.</p>
+          </div>
+
+          <button type="button" class="btn btn-outline btn-sm install-wifi-debug-btn" onclick="toggleWifiDebug()">
+            🔍 <span data-i18n="install_wifi_debug_btn">Почему не видно по Wi-Fi?</span>
+          </button>
+
+          <div id="install-network-issue" class="info-alert" style="display:none; margin-top:12px">
+            <span class="alert-icon">📶</span>
+            <div>
+              <strong data-i18n="install_network_none_found">Устройства по Wi-Fi не найдены</strong>
+              <p id="install-network-issue-text"></p>
+            </div>
+          </div>
+
+          <div id="install-wifi-debug" class="install-wifi-debug" style="display:none">
+            <div class="install-wifi-debug-head">
+              <strong data-i18n="install_wifi_debug_title">Диагностика Wi-Fi</strong>
+              <button type="button" class="btn btn-outline btn-sm" onclick="toggleWifiDebug()">
+                ✕ <span data-i18n="install_wifi_debug_hide">Скрыть</span>
+              </button>
+            </div>
+            <div id="install-wifi-debug-body"></div>
+          </div>
+
+          <div id="install-network-missing" class="info-alert" style="display:none; margin-top:12px">
+            <span class="alert-icon">⚠️</span>
+            <div>
+              <strong data-i18n="install_pair_btn">Сопряжение</strong>
+              <p data-i18n="install_pair_tools_missing">idevicepair не найден — сопряжение по Wi-Fi недоступно.</p>
+            </div>
+          </div>
 
           <div id="install-tools-warning" class="info-alert" style="display:none; margin-top:16px">
             <span class="alert-icon">⚠️</span>
@@ -886,13 +1052,73 @@
       <div class="account-grid">
 
         <!-- Account Status Card -->
-        <div class="card account-card">
+        <div class="card full-grid-width">
           <div class="card-header">
             <h2 data-i18n="account_card_title">Текущий Apple ID</h2>
             <p class="text-secondary" data-i18n="account_card_desc">Состояние авторизации и сведения об активной сессии</p>
           </div>
 
-          <!-- Logged In State -->
+          <div class="account-management-grid">
+            <div class="account-profiles-block">
+              <div class="account-profiles-heading">
+                <h3 data-i18n="accounts_saved_title">Сохранённые аккаунты</h3>
+                <span id="accounts-count" class="text-secondary"></span>
+              </div>
+              <div id="accounts-list" class="accounts-list"></div>
+              <p id="accounts-empty" class="text-secondary" data-i18n="accounts_empty">Добавьте Apple ID справа, чтобы переключаться между аккаунтами.</p>
+            </div>
+
+            <!-- Add another Apple ID; this form stays available when accounts are saved. -->
+            <div id="account-add-box">
+              <div class="login-intro">
+                <div class="login-shield-icon">🔐</div>
+                <h3 data-i18n="login_prompt_title">Вход в Apple ID</h3>
+                <p class="text-secondary" data-i18n="login_prompt_desc">Авторизация необходима для получения лицензий и зашифрованных установочных файлов из App Store.</p>
+              </div>
+
+              <form id="login-form" onsubmit="handleLogin(event)" class="vertical-form">
+                <div class="form-group">
+                  <label for="login-email">
+                    <span data-i18n="login_email_label">Apple ID (Email):</span>
+                    <span class="required">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    id="login-email"
+                    class="input-control"
+                    placeholder="name@example.com"
+                    required
+                  >
+                </div>
+
+                <div class="form-group">
+                  <label for="login-password">
+                    <span data-i18n="login_password_label">Пароль Apple ID:</span>
+                    <span class="required">*</span>
+                  </label>
+                  <div class="password-input-wrapper">
+                    <input
+                      type="password"
+                      id="login-password"
+                      class="input-control"
+                      placeholder="••••••••••••"
+                      required
+                    >
+                    <button type="button" class="icon-btn-inline" onclick="togglePasswordVisibility('login-password')">👁️</button>
+                  </div>
+                  <small class="form-hint" data-i18n="login_security_hint">Пароль передается напрямую на защищенные серверы Apple (SRP-6a/GSA) и не сохраняется третьими лицами.</small>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" id="login-submit-btn" class="btn btn-primary btn-lg full-width">
+                    <span data-i18n="login_btn">Добавить Apple ID</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <!-- Active account details -->
           <div id="account-logged-in-box" class="account-details" style="display:none">
             <div class="account-user-header">
               <div class="account-avatar">
@@ -922,59 +1148,11 @@
 
             <div class="account-actions">
               <button class="btn btn-danger" onclick="confirmLogout()">
-                🚪 <span data-i18n="logout_btn">Выйти из аккаунта</span>
+                🗑️ <span data-i18n="logout_btn">Удалить аккаунт из программы</span>
               </button>
             </div>
           </div>
 
-          <!-- Logged Out / Login Form State -->
-          <div id="account-logged-out-box">
-            <div class="login-intro">
-              <div class="login-shield-icon">🔐</div>
-              <h3 data-i18n="login_prompt_title">Вход в Apple ID</h3>
-              <p class="text-secondary" data-i18n="login_prompt_desc">Авторизация необходима для получения лицензий и зашифрованных установочных файлов из App Store.</p>
-            </div>
-
-            <form id="login-form" onsubmit="handleLogin(event)" class="vertical-form">
-              <div class="form-group">
-                <label for="login-email">
-                  <span data-i18n="login_email_label">Apple ID (Email):</span>
-                  <span class="required">*</span>
-                </label>
-                <input 
-                  type="email" 
-                  id="login-email" 
-                  class="input-control" 
-                  placeholder="name@example.com"
-                  required
-                >
-              </div>
-
-              <div class="form-group">
-                <label for="login-password">
-                  <span data-i18n="login_password_label">Пароль Apple ID:</span>
-                  <span class="required">*</span>
-                </label>
-                <div class="password-input-wrapper">
-                  <input 
-                    type="password" 
-                    id="login-password" 
-                    class="input-control" 
-                    placeholder="••••••••••••"
-                    required
-                  >
-                  <button type="button" class="icon-btn-inline" onclick="togglePasswordVisibility('login-password')">👁️</button>
-                </div>
-                <small class="form-hint" data-i18n="login_security_hint">Пароль передается напрямую на защищенные серверы Apple (SRP-6a/GSA) и не сохраняется третьими лицами.</small>
-              </div>
-
-              <div class="form-actions">
-                <button type="submit" id="login-submit-btn" class="btn btn-primary btn-lg full-width">
-                  <span data-i18n="login_btn">Войти в Apple ID</span>
-                </button>
-              </div>
-            </form>
-          </div>
         </div>
 
         <!-- iCloud Presence Check Card (Windows-only; hidden on macOS) -->
@@ -1077,6 +1255,67 @@
       </div>
     </section>
 
+    <!-- TAB: Developer mode -->
+    <section id="tab-devmode" class="tab-content">
+      <div class="card">
+        <div class="devmode-header">
+          <div>
+            <h2 data-i18n="devmode_title">Режим разработчика</h2>
+            <p class="text-secondary" data-i18n="devmode_desc">Показывает ответы сервера так же, как вкладка Network в инструментах разработчика. Запись включается вручную, живёт в памяти этой страницы и очищается при выключении режима.</p>
+          </div>
+          <label class="purchases-hidden-toggle devmode-switch">
+            <input type="checkbox" id="devmode-enabled" onchange="setDevmodeEnabled(this.checked)">
+            <span class="purchases-hidden-toggle-track"><span class="purchases-hidden-toggle-thumb"></span></span>
+            <span class="purchases-hidden-toggle-label" data-i18n="devmode_enable">Включить режим</span>
+          </label>
+        </div>
+
+        <p id="devmode-offhint" class="devmode-offhint" data-i18n="devmode_off_hint">Режим выключен. Включите его, чтобы начать запись ответов сервера.</p>
+
+        <div id="devmode-panel" class="devmode-panel" hidden>
+          <div class="devmode-toolbar">
+            <input type="search" id="devmode-filter" class="devmode-filter" data-i18n-placeholder="devmode_filter" placeholder="Фильтр по пути или телу ответа" oninput="renderDevmode(true)">
+            <label class="devmode-check">
+              <input type="checkbox" id="devmode-errors-only" onchange="renderDevmode(true)">
+              <span data-i18n="devmode_errors_only">Только ошибки</span>
+            </label>
+            <label class="devmode-check">
+              <input type="checkbox" id="devmode-pause" onchange="setDevmodePaused(this.checked)">
+              <span data-i18n="devmode_pause">Пауза</span>
+            </label>
+            <button class="btn btn-outline btn-sm" onclick="clearDevmodeLog()" data-i18n="devmode_clear">Очистить</button>
+            <button class="btn btn-outline btn-sm" onclick="saveDevmodeLog('selected')" data-i18n="devmode_save_selected">Сохранить выбранный</button>
+            <button class="btn btn-primary btn-sm" onclick="saveDevmodeLog('all')" data-i18n="devmode_save_all">Сохранить журнал</button>
+          </div>
+
+          <div class="devmode-body">
+            <div class="devmode-list-wrap">
+              <div class="devmode-list-head">
+                <span data-i18n="devmode_col_time">Время</span>
+                <span data-i18n="devmode_col_request">Запрос</span>
+                <span data-i18n="devmode_col_status">Статус</span>
+                <span data-i18n="devmode_col_ms">мс</span>
+                <span data-i18n="devmode_col_size">Байт</span>
+              </div>
+              <div id="devmode-list" class="devmode-list"></div>
+              <p class="devmode-empty" id="devmode-empty" data-i18n="devmode_empty">Записей пока нет. Сделайте любой запрос в интерфейсе.</p>
+            </div>
+            <div class="devmode-detail">
+              <div class="devmode-detail-head">
+                <span id="devmode-detail-title" data-i18n="devmode_no_selection">Запись не выбрана</span>
+              </div>
+              <pre id="devmode-detail-body" class="devmode-detail-body"></pre>
+            </div>
+          </div>
+
+          <p class="devmode-counter">
+            <span id="devmode-count">0</span>
+            <span data-i18n="devmode_counter">записей в журнале</span>
+          </p>
+        </div>
+      </div>
+    </section>
+
     <!-- TAB 7: Donate -->
     <section id="tab-donate" class="tab-content">
       <div class="card">
@@ -1173,6 +1412,74 @@
           </button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Wi-Fi / Apple TV pairing modal -->
+  <div id="pair-modal" class="modal-overlay" style="display:none">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-icon">📺</div>
+        <h3 data-i18n="install_pair_title">Сопряжение по Wi-Fi</h3>
+        <p class="text-secondary" id="pair-modal-device">—</p>
+      </div>
+
+      <div class="info-alert" id="pair-modal-steps">
+        <span class="alert-icon">ⓘ</span>
+        <div>
+          <p id="pair-modal-desc" data-i18n="install_pair_desc">На Apple TV откройте «Настройки → Пульты и устройства → Remote App and Devices» и оставьте экран открытым: на телевизоре появится PIN.</p>
+          <p class="text-secondary" id="pair-modal-status">—</p>
+        </div>
+      </div>
+
+      <div class="info-alert" id="pair-modal-tools-missing" style="display:none">
+        <span class="alert-icon">⚠️</span>
+        <div>
+          <p data-i18n="install_pair_tools_missing">idevicepair не найден — сопряжение по Wi-Fi недоступно.</p>
+        </div>
+      </div>
+
+      <div class="info-alert" id="pair-modal-manual" style="display:none">
+        <span class="alert-icon">💻</span>
+        <div>
+          <strong data-i18n="install_pair_manual_title">Сопряжение Apple TV на Windows</strong>
+          <p data-i18n="install_pair_manual_desc">На Windows idevicepair читает PIN с клавиатуры консоли, поэтому в браузер его ввести нельзя. Кнопка «Начать сопряжение» откроет окно консоли с уже запущенной командой — введите PIN в этом окне. Команду можно выполнить и вручную:</p>
+          <code class="pair-modal-command" id="pair-modal-command">—</code>
+          <button type="button" class="btn btn-outline btn-sm" onclick="copyPairCommand()">
+            📋 <span data-i18n="install_pair_copy">Скопировать команду</span>
+          </button>
+        </div>
+      </div>
+
+      <details class="install-log-details" id="pair-modal-log-details" style="display:none">
+        <summary>idevicepair log</summary>
+        <pre id="pair-modal-log" class="install-log-output"></pre>
+      </details>
+
+      <form id="pair-pin-form" onsubmit="submitPairPin(event)" style="display:none">
+        <div class="form-group">
+          <label for="pair-pin-input" data-i18n="install_pair_pin_label">PIN с экрана устройства</label>
+          <input type="text" id="pair-pin-input" class="input-control code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="0000">
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" onclick="cancelPairing()">
+            <span data-i18n="cancel_btn">Отмена</span>
+          </button>
+          <button type="submit" class="btn btn-primary">
+            <span data-i18n="install_pair_pin_submit">Подтвердить PIN</span>
+          </button>
+        </div>
+      </form>
+
+      <div class="modal-actions">
+        <button type="button" id="pair-modal-close" class="btn btn-outline" onclick="closePairModal()">
+          <span data-i18n="close_btn">Закрыть</span>
+        </button>
+        <button type="button" id="pair-start-btn" class="btn btn-primary" onclick="startPairing()">
+          🔗 <span data-i18n="install_pair_start">Начать сопряжение</span>
+        </button>
+      </div>
     </div>
   </div>
 
