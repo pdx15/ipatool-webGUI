@@ -4445,6 +4445,9 @@ function pollBatchDownload(batchId, items, accountId = batchState.downloadAccoun
 
 const installState = {
   devices: [],
+  // The chosen device, kept here instead of in the DOM: the cards and the select
+  // are two views of the same choice, and the list repaints every few seconds.
+  selectedUDID: '',
   toolsAvailable: false,
   tools: [],
   network: null,
@@ -4549,8 +4552,10 @@ function renderInstallDevices() {
   if (networkHint) networkHint.style.display = 'block';
   if (networkMissing) networkMissing.style.display = pairToolMissing ? 'flex' : 'none';
 
-  // Refresh the device selector while preserving the prior selection.
-  const previous = select ? select.getAttribute('data-udid') || select.value : '';
+  // Refresh the device selector while preserving the prior selection. The choice
+  // lives in installState, not in the select: reading it back from the DOM is
+  // what used to throw away a device picked on the right-hand side.
+  const previous = installState.selectedUDID;
   if (select) {
     select.innerHTML = '';
     const placeholder = document.createElement('option');
@@ -4568,17 +4573,25 @@ function renderInstallDevices() {
       opt.textContent = parts.join(' · ');
       select.appendChild(opt);
     });
-    if (devices.some(d => d.udid === previous)) {
+    if (previous && devices.some(d => d.udid === previous)) {
       select.value = previous;
-      select.setAttribute('data-udid', previous);
+    } else {
+      // A device that was unplugged or dropped off the network cannot stay
+      // selected, otherwise the form would install to a phone that is gone.
+      select.value = '';
+      installState.selectedUDID = '';
     }
+    select.setAttribute('data-udid', select.value);
+    // Assigned as a property so a repaint cannot stack duplicate listeners.
+    select.onchange = () => selectInstallDevice(select.value);
   }
 
   if (list) {
     list.innerHTML = '';
     devices.forEach(dev => {
       const card = document.createElement('div');
-      card.className = 'install-device-card' + (select && select.value === dev.udid ? ' selected' : '');
+      card.className = 'install-device-card' + (installState.selectedUDID === dev.udid ? ' selected' : '');
+      card.setAttribute('data-udid', dev.udid);
       const label = dev.modelName || dev.name || batchText('install_device_select_placeholder');
       const nameSuffix = dev.name && dev.name !== dev.modelName ? dev.name : '';
       const version = dev.productVersion || '';
@@ -4618,14 +4631,7 @@ function renderInstallDevices() {
           openWifiSyncing(card, dev.udid);
         });
       }
-      card.addEventListener('click', () => {
-        if (select) {
-          select.value = dev.udid;
-          select.setAttribute('data-udid', dev.udid);
-        }
-        document.querySelectorAll('.install-device-card').forEach(c => c.classList.remove('selected'));
-        card.classList.add('selected');
-      });
+      card.addEventListener('click', () => selectInstallDevice(dev.udid));
       list.appendChild(card);
     });
   }
@@ -4642,6 +4648,28 @@ function renderInstallDevices() {
       warningText.textContent = batchText('install_tools_missing_desc');
     }
   }
+}
+
+// selectInstallDevice keeps every view of the choice in step: the cards on the
+// left, the selector on the right and the state the form reads. Both columns
+// write through here, so picking a phone on one side no longer undoes the other.
+function selectInstallDevice(udid) {
+  const known = (installState.devices || []).some(dev => dev.udid === udid);
+  installState.selectedUDID = known ? udid : '';
+
+  const select = document.getElementById('install-device-select');
+  if (select) {
+    select.value = installState.selectedUDID;
+    select.setAttribute('data-udid', installState.selectedUDID);
+  }
+
+  const list = document.getElementById('install-devices-list');
+  const cards = list && list.children ? Array.prototype.slice.call(list.children) : [];
+  cards.forEach(card => {
+    const matches = !!installState.selectedUDID &&
+      card.getAttribute('data-udid') === installState.selectedUDID;
+    card.classList.toggle('selected', matches);
+  });
 }
 
 // renderInstallNetworkIssue explains the most common reason the Wi-Fi list is
