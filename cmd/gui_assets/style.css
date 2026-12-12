@@ -3053,3 +3053,24 @@ body {
 .install-wifi-debug-btn {
   margin-top: 10px;
 }
+
+.wifi-debug-service {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.wifi-debug-service-hint {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  flex: 1 1 220px;
+}
+
+.install-device-note {
+  margin-top: 6px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}

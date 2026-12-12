@@ -414,6 +414,7 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	mux.HandleFunc("/api/install/cancel", handleAPIInstallCancel)
 	mux.HandleFunc("/api/install/statuses", handleAPIInstallStatuses)
 	mux.HandleFunc("/api/install/wifi-debug", handleAPIWifiDebug)
+	mux.HandleFunc("/api/install/wifi-service/restart", handleAPIWifiServiceRestart)
 	mux.HandleFunc("/api/versions", handleAPIVersions)
 	mux.HandleFunc("/api/version-metadata", handleAPIVersionMetadata)
 	mux.HandleFunc("/api/version-metadata/batch", handleAPIVersionMetadataBatch)

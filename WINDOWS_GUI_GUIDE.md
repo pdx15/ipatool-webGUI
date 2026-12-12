@@ -87,7 +87,13 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      stays invisible, restart **Apple Mobile Device Service** (`services.msc`, or
      `net stop "Apple Mobile Device Service" && net start "Apple Mobile Device
      Service"` from an administrator prompt) - this is the usual fix, and the
-     install then works with `ideviceinstaller -n` as usual.
+     install then works with `ideviceinstaller -n` as usual. The diagnostics panel
+     has a **Restart Apple's service** button for exactly this: it asks Windows for
+     administrator rights once, stops and starts the service, and refreshes the
+     device list; the manual command is shown as a hint underneath.
+   - **Keep the phone awake while installing over Wi-Fi.** A locked screen drops
+     the device off the network (it can vanish within ~15 seconds), so the network
+     install aborts - the device card says so as well.
    - **Apple TV / tvOS:** the TV has no USB port, so it is paired over the
      network. On the Apple TV open Settings → Remotes and Devices → Remote App
      and Devices, press **Pair** next to the device in the GUI and type the PIN

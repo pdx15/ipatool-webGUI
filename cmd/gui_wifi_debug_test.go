@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -515,5 +516,68 @@ func TestWifiDebugVerdictNamesTheBrokenLink(t *testing.T) {
 
 	if verdict.ID != "wifi_verdict_no_devices" {
 		t.Fatalf("verdict = %+v, want the empty list to be named", verdict)
+	}
+}
+
+func TestWifiServiceRestartHandlerRefusesOtherMethods(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	handleAPIWifiServiceRestart(recorder, httptest.NewRequest(http.MethodGet, "/api/install/wifi-service/restart", nil))
+
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", recorder.Code)
+	}
+}
+
+func TestWifiServiceRestartReportsTheServiceState(t *testing.T) {
+	original := restartWifiServiceFn
+	restartWifiServiceFn = func() (string, error) {
+		if runtime.GOOS == "windows" {
+			return `The Apple Mobile Device Service service is stopping.`, nil
+		}
+
+		return "", nil
+	}
+	t.Cleanup(func() { restartWifiServiceFn = original })
+
+	recorder := httptest.NewRecorder()
+	handleAPIWifiServiceRestart(recorder, httptest.NewRequest(http.MethodPost, "/api/install/wifi-service/restart", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", recorder.Code)
+	}
+
+	var answer wifiServiceRestart
+	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+
+	if answer.Service != wifiServiceName {
+		t.Fatalf("service = %q, want %q", answer.Service, wifiServiceName)
+	}
+
+	if runtime.GOOS == "windows" {
+		// The test runner has no Apple service, so the state check must not claim
+		// success just because the command ran.
+		if answer.Success && !answer.Running {
+			t.Fatalf("success without a running service: %+v", answer)
+		}
+	}
+}
+
+func TestWifiServiceRestartSurfacesAFailure(t *testing.T) {
+	original := restartWifiServiceFn
+	restartWifiServiceFn = func() (string, error) {
+		return "Access is denied.", errors.New("exit status 1")
+	}
+	t.Cleanup(func() { restartWifiServiceFn = original })
+
+	result := restartWifiService()
+
+	if result.Success {
+		t.Fatalf("a failed restart was reported as success: %+v", result)
+	}
+
+	if result.Output != "Access is denied." {
+		t.Fatalf("output = %q", result.Output)
 	}
 }

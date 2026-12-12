@@ -4466,6 +4466,7 @@ function renderInstallDevices() {
             ${badges}
           </div>
           ${dev.network && !dev.paired ? `<button type="button" class="btn btn-outline btn-sm install-pair-btn">🔗 <span>${batchEscapeHtml(batchText('install_pair_btn'))}</span></button>` : ''}
+          ${dev.network ? `<div class="install-device-note">💡 ${batchEscapeHtml(batchText('install_network_keep_awake'))}</div>` : ''}
         </div>
       `;
       const pairButton = card.querySelector('.install-pair-btn');
@@ -4532,6 +4533,38 @@ function renderInstallNetworkIssue(devices) {
   }
 }
 
+// restartWifiService asks the backend to stop and start Apple's mux service. The
+// elevation prompt comes from Windows itself, so the button is only a trigger.
+async function restartWifiService(button) {
+  const original = button ? button.textContent : '';
+
+  if (button) {
+    button.disabled = true;
+    button.textContent = '⏳ ' + batchText('install_wifi_service_restart_running');
+  }
+
+  try {
+    const res = await fetch('/api/install/wifi-service/restart', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+
+    if (data.success) {
+      showToast(batchText('install_wifi_service_restart_ok'), 'success');
+    } else {
+      showToast(batchText('install_wifi_service_restart_fail'), 'error');
+    }
+  } catch (err) {
+    showToast(batchText('install_wifi_service_restart_fail'), 'error');
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+
+  await runWifiDebug();
+  await refreshInstallDevices(true);
+}
+
 // ---------- Wi-Fi diagnostics ----------
 
 async function toggleWifiDebug() {
@@ -4567,6 +4600,28 @@ function renderWifiDebug(report) {
   if (!body) return;
 
   body.innerHTML = '';
+
+  // The service that does the discovery sometimes forgets an unlocked phone; a
+  // restart brings it back without a trip to services.msc.
+  if ((report.hostOS || '') === 'windows') {
+    const tools = document.createElement('div');
+    tools.className = 'wifi-debug-service';
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-outline btn-sm';
+    button.setAttribute('data-action', 'wifi-service-restart');
+    button.textContent = '🔄 ' + batchText('install_wifi_service_restart');
+    button.addEventListener('click', () => restartWifiService(button));
+    tools.appendChild(button);
+
+    const hint = document.createElement('span');
+    hint.className = 'wifi-debug-service-hint';
+    hint.textContent = batchText('install_wifi_service_restart_hint');
+    tools.appendChild(hint);
+
+    body.appendChild(tools);
+  }
 
   // The verdict comes first: the checklist below explains the state, this line
   // says what to do about it.

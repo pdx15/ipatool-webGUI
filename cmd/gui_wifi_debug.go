@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -682,4 +683,129 @@ func mdnsResponderCheck() wifiDebugCheck {
 
 		return check
 	}
+}
+
+// wifiServiceName is the Windows service that does the Bonjour discovery for the
+// tools. It sometimes loses an unlocked phone (the device shows up for a few
+// seconds after a restart and then drops out); starting it again brings the
+// device back, which is why the diagnostics offer a button for it.
+const wifiServiceName = "Apple Mobile Device Service"
+
+// wifiServiceRestart is the answer of POST /api/install/wifi-service/restart.
+type wifiServiceRestart struct {
+	Success bool   `json:"success"`
+	Service string `json:"service"`
+	Command string `json:"command,omitempty"`
+	Output  string `json:"output,omitempty"`
+	Running bool   `json:"running"`
+	Error   string `json:"error,omitempty"`
+}
+
+// restartWifiServiceFn is the platform action behind the button. Tests replace it
+// so that they never raise a UAC prompt.
+var restartWifiServiceFn = restartWifiServicePlatform
+
+// handleAPIWifiServiceRestart restarts the mux service that owns Wi-Fi discovery.
+func handleAPIWifiServiceRestart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		jsonError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	jsonResponse(w, http.StatusOK, restartWifiService())
+}
+
+func restartWifiService() wifiServiceRestart {
+	result := wifiServiceRestart{Service: wifiServiceName}
+
+	output, err := restartWifiServiceFn()
+	result.Output = strings.TrimSpace(output)
+	if err != nil {
+		result.Error = err.Error()
+	}
+
+	if runtime.GOOS == "windows" {
+		// The service state is the only proof: an elevated window may close before
+		// net start reports anything useful.
+		result.Running = wifiServiceRunning()
+		result.Success = result.Running
+	} else {
+		result.Running = err == nil
+		result.Success = err == nil
+	}
+
+	if result.Success {
+		result.Error = ""
+	}
+
+	return result
+}
+
+// restartWifiServicePlatform stops and starts the service. Windows needs
+// elevation, which is why the commands run through UAC in a single hidden
+// console: one prompt for both steps instead of two.
+func restartWifiServicePlatform() (string, error) {
+	switch runtime.GOOS {
+	case "windows":
+		script := fmt.Sprintf("@echo off\r\nnet stop %q\r\nnet start %q\r\n", wifiServiceName, wifiServiceName)
+
+		file, err := os.CreateTemp("", "ipatool-restart-service-*.bat")
+		if err != nil {
+			return "", err
+		}
+
+		path := file.Name()
+		defer func() { _ = os.Remove(path) }()
+
+		if _, err := file.WriteString(script); err != nil {
+			_ = file.Close()
+			return "", err
+		}
+
+		if err := file.Close(); err != nil {
+			return "", err
+		}
+
+		// Start-Process -Verb RunAs shows the UAC prompt; -Wait keeps the request
+		// open until the service is back so the UI can report the result.
+		elevated := fmt.Sprintf(
+			`Start-Process -FilePath %s -Verb RunAs -Wait -WindowStyle Hidden`,
+			psQuote(path),
+		)
+
+		return runInstallCommand(60*time.Second, "powershell", "-NoProfile", "-NonInteractive", "-Command", elevated)
+	case "darwin":
+		// macOS keeps Wi-Fi devices in usbmuxd, which cannot be restarted without
+		// root; the phone reappears on its own once it is unlocked.
+		return "", errors.New("not needed on macOS: usbmuxd picks the device up by itself")
+	default:
+		return runInstallCommand(30*time.Second, "systemctl", "restart", "usbmuxd")
+	}
+}
+
+// psQuote wraps a path in single quotes for PowerShell.
+func psQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+}
+
+// wifiServiceRunning reports whether the mux service is up right now.
+func wifiServiceRunning() bool {
+	if runtime.GOOS != "windows" {
+		// On macOS and Linux Wi-Fi devices do not depend on a service we can query
+		// this way, so a restart that returned no error counts as done.
+		return true
+	}
+
+	out, err := runInstallCommand(10*time.Second, "sc", "query", wifiServiceName)
+	if err != nil {
+		out, err = runInstallCommand(10*time.Second, "powershell", "-NoProfile", "-Command",
+			fmt.Sprintf("(Get-Service -Name %s).Status", psQuote(wifiServiceName)))
+		if err != nil {
+			return false
+		}
+	}
+
+	upper := strings.ToUpper(out)
+
+	return strings.Contains(upper, "RUNNING") && !strings.Contains(upper, "STOP_PENDING")
 }
