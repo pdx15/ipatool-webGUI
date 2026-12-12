@@ -2686,6 +2686,27 @@ body {
    Wi-Fi devices and pairing
    ========================================== */
 
+/* The shim that finds phones Apple's mux ignores needs one administrator
+   prompt on macOS, so the install tab says it is off instead of leaving an
+   empty list with no explanation. */
+.install-netmuxd-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning);
+  border-radius: 10px;
+  background: var(--warning-bg);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.install-netmuxd-notice-text {
+  flex: 1 1 220px;
+}
+
 .install-network-hint {
   margin-top: 14px;
   font-size: 0.8rem;

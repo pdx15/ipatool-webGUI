@@ -492,7 +492,9 @@
         infoTool: tools[1].path,
         installTool: tools[2].path,
         toolsAvailable: true,
-        network: networkSupport
+        network: networkSupport,
+        // The install tab draws its "Wi-Fi discovery is off" banner from here.
+        netmuxd: { available: true, running: netmuxdRunning, port: 61000, log: '' }
       });
     }
     if (path === '/api/install/statuses') {

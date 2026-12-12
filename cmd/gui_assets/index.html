@@ -895,6 +895,13 @@
             <p data-i18n="install_devices_scanning">Поиск подключенных устройств...</p>
           </div>
 
+          <div id="install-netmuxd-notice" class="install-netmuxd-notice" style="display:none">
+            <span class="install-netmuxd-notice-text" data-i18n="install_netmuxd_off_notice">Поиск по Wi-Fi выключен, поэтому iPhone на новых iOS не видны по Wi-Fi</span>
+            <button type="button" class="btn btn-outline btn-sm" data-action="netmuxd-start" onclick="enableNetmuxdFromInstall(this)">
+              ▶ <span data-i18n="install_netmuxd_start">Включить поиск по Wi-Fi</span>
+            </button>
+          </div>
+
           <div id="install-devices-empty" class="empty-state-mini" style="display:block">
             <p class="text-secondary" data-i18n="install_no_devices">Подключите iPhone/iPad по кабелю и нажмите «Обновить»</p>
           </div>

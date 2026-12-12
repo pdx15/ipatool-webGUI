@@ -93,6 +93,7 @@
     "install_netmuxd_starting": "Đang bật tìm kiếm qua Wi-Fi…",
     "install_netmuxd_stopping": "Đang tắt tìm kiếm qua Wi-Fi…",
     "install_netmuxd_running": "Tìm kiếm qua Wi-Fi đang chạy",
+    "install_netmuxd_off_notice": "Tìm kiếm qua Wi-Fi đang tắt nên iPhone chạy iOS mới không hiển thị qua Wi-Fi",
     "install_netmuxd_hint": "Cần cho iPhone dùng iOS mới: dịch vụ của Apple không liệt kê chúng, netmuxd tự tìm và chuyển phần còn lại cho Apple, nên iTunes vẫn hoạt động.",
     "install_netmuxd_started": "Đã bật tìm kiếm qua Wi-Fi - danh sách thiết bị đã được làm mới.",
     "install_netmuxd_stopped": "Đã tắt tìm kiếm qua Wi-Fi.",

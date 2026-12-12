@@ -94,6 +94,7 @@
     "install_netmuxd_stopping": "Wi-Fi 検出をオフにしています…",
     "install_netmuxd_running": "Wi-Fi 検出は動作中です",
     "install_netmuxd_state_stopped": "Wi-Fi 検出は停止しています",
+    "install_netmuxd_off_notice": "Wi-Fi 検出がオフのため、新しい iOS の iPhone は Wi-Fi で表示されません",
     "install_netmuxd_hint": "新しい iOS の iPhone に必要です。Apple のサービスはそれらを表示しないため、netmuxd が自前で検出し、それ以外は Apple に転送します（iTunes はそのまま動きます）。",
     "install_netmuxd_started": "Wi-Fi 検出をオンにしました。デバイス一覧を更新しました。",
     "install_netmuxd_stopped": "Wi-Fi 検出をオフにしました。",

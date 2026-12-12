@@ -93,6 +93,7 @@
     "install_netmuxd_starting": "Включаю поиск по Wi-Fi…",
     "install_netmuxd_stopping": "Выключаю поиск по Wi-Fi…",
     "install_netmuxd_running": "Поиск по Wi-Fi работает",
+    "install_netmuxd_off_notice": "Поиск по Wi-Fi выключен, поэтому iPhone на новых iOS не видны по Wi-Fi",
     "install_netmuxd_hint": "Нужен для iPhone на новых iOS: служба Apple их не показывает, netmuxd находит их сам и проксирует остальное в Apple — iTunes продолжает работать.",
     "install_netmuxd_started": "Поиск по Wi-Fi включён — список устройств обновлён.",
     "install_netmuxd_stopped": "Поиск по Wi-Fi выключен.",

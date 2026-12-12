@@ -93,6 +93,7 @@
     "install_netmuxd_starting": "Wi-Fi खोज चालू हो रही है…",
     "install_netmuxd_stopping": "Wi-Fi खोज बंद हो रही है…",
     "install_netmuxd_running": "Wi-Fi खोज चल रही है",
+    "install_netmuxd_off_notice": "Wi-Fi खोज बंद है, इसलिए नए iOS वाले iPhone Wi-Fi पर नहीं दिखते",
     "install_netmuxd_hint": "नए iOS वाले iPhone के लिए ज़रूरी: Apple की सेवा उन्हें नहीं दिखाती, netmuxd खुद ढूँढता है और बाकी सब Apple को भेजता है, इसलिए iTunes चलता रहता है।",
     "install_netmuxd_started": "Wi-Fi खोज चालू हो गई - डिवाइस सूची अपडेट हुई।",
     "install_netmuxd_stopped": "Wi-Fi खोज बंद कर दी गई।",

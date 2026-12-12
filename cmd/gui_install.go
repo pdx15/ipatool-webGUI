@@ -726,9 +726,12 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 			{Name: "ideviceinstaller", Path: installerTool, Found: installerTool != "", Kind: "install"},
 			{Name: "idevicepair", Path: pairTool, Found: pairTool != "", Kind: "pair"},
 		},
-		"driver":         checkAppleMobileDeviceSupport(),
-		"listError":      listErr,
-		"hostOS":         runtime.GOOS,
+		"driver":    checkAppleMobileDeviceSupport(),
+		"listError": listErr,
+		"hostOS":    runtime.GOOS,
+		// The install tab offers to turn the discovery shim on when it is off:
+		// without it a phone on iOS 17+ is missing from the list with no reason.
+		"netmuxd":        netmuxdStatusNow(),
 		"infoTool":       infoTool,
 		"installTool":    installerTool,
 		"toolsAvailable": installerTool != "",

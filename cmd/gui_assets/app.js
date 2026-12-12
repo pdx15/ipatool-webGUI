@@ -4534,6 +4534,10 @@ const installState = {
   toolsAvailable: false,
   tools: [],
   network: null,
+  // hostOS and the shim status decide whether the install tab offers to turn
+  // Wi-Fi discovery on: on macOS that needs one administrator prompt.
+  hostOS: '',
+  netmuxd: null,
   listError: '',
   currentJobId: null,
   pairJobId: null,
@@ -4594,6 +4598,8 @@ async function refreshInstallDevices(quiet) {
     installState.toolsAvailable = !!data.toolsAvailable;
     installState.tools = data.tools || [];
     installState.network = data.network || null;
+    installState.hostOS = data.hostOS || '';
+    installState.netmuxd = data.netmuxd || null;
     installState.listError = data.listError || '';
     renderInstallDriverStatus(data.driver);
     renderInstallDevices();
@@ -4604,6 +4610,49 @@ async function refreshInstallDevices(quiet) {
   } finally {
     installDevicesInFlight = false;
   }
+}
+
+// The banner above the list: without the discovery shim a phone on iOS 17+ is
+// simply missing from the list, and nothing on the tab said why.
+function renderNetmuxdNotice() {
+  const notice = document.getElementById('install-netmuxd-notice');
+  if (!notice) return;
+
+  const netmuxd = installState.netmuxd || null;
+  const mac = (installState.hostOS || '') === 'darwin';
+  const show = mac && !!netmuxd && !!netmuxd.available && !netmuxd.running;
+  notice.style.display = show ? 'flex' : 'none';
+}
+
+// Turning it on asks for the administrator password once; the list is refreshed
+// afterwards so the phone appears without a manual reload.
+async function enableNetmuxdFromInstall(button) {
+  const original = button ? button.textContent : '';
+
+  if (button) {
+    button.disabled = true;
+    button.textContent = '⏳ ' + batchText('install_netmuxd_starting');
+  }
+
+  try {
+    const res = await fetch('/api/install/netmuxd/start', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+
+    if (data.error) {
+      showToast(batchText('install_netmuxd_failed') + ': ' + data.error, 'error');
+    } else {
+      showToast(batchText('install_netmuxd_started'), 'success');
+    }
+  } catch (err) {
+    showToast(batchText('install_netmuxd_failed'), 'error');
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+
+  await refreshInstallDevices(true);
 }
 
 // The spinner is for the first load and for an explicit refresh only.
@@ -4622,6 +4671,8 @@ function renderInstallDevices() {
   const warningText = document.getElementById('install-tools-warning-text');
   const networkHint = document.getElementById('install-network-hint');
   const networkMissing = document.getElementById('install-network-missing');
+
+  renderNetmuxdNotice();
 
   // The four steps are the whole Wi-Fi setup, so they stay next to the device
   // list all the time: a short reminder is cheaper than opening the diagnostic

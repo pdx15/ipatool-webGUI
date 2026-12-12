@@ -94,6 +94,7 @@
     "install_netmuxd_stopping": "Desactivando la detección por Wi-Fi…",
     "install_netmuxd_running": "La detección por Wi-Fi está activa",
     "install_netmuxd_state_stopped": "La detección por Wi-Fi está detenida",
+    "install_netmuxd_off_notice": "La detección por Wi-Fi está desactivada, por eso los iPhone con iOS más reciente no se ven por Wi-Fi",
     "install_netmuxd_hint": "Necesario para iPhone con iOS nuevos: el servicio de Apple no los lista, netmuxd los descubre y redirige el resto a Apple, así iTunes sigue funcionando.",
     "install_netmuxd_started": "Detección por Wi-Fi activada: la lista de dispositivos se ha actualizado.",
     "install_netmuxd_stopped": "Detección por Wi-Fi desactivada.",

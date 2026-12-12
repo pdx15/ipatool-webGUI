@@ -94,6 +94,7 @@
     "install_netmuxd_stopping": "正在关闭 Wi-Fi 发现…",
     "install_netmuxd_running": "Wi-Fi 发现已运行",
     "install_netmuxd_state_stopped": "Wi-Fi 发现已停止",
+    "install_netmuxd_off_notice": "Wi-Fi 发现已关闭，因此搭载新版 iOS 的 iPhone 无法通过 Wi-Fi 显示",
     "install_netmuxd_hint": "新版本 iOS 的 iPhone 需要它：Apple 的服务不会列出这些设备，netmuxd 自行发现并把其余请求转发给 Apple，iTunes 照常工作。",
     "install_netmuxd_started": "已开启 Wi-Fi 发现，设备列表已刷新。",
     "install_netmuxd_stopped": "已关闭 Wi-Fi 发现。",

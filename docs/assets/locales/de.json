@@ -93,6 +93,7 @@
     "install_netmuxd_starting": "WLAN-Erkennung wird eingeschaltet…",
     "install_netmuxd_stopping": "WLAN-Erkennung wird ausgeschaltet…",
     "install_netmuxd_running": "WLAN-Erkennung läuft",
+    "install_netmuxd_off_notice": "Die WLAN-Erkennung ist aus, daher sind iPhones mit neuerem iOS nicht per WLAN sichtbar",
     "install_netmuxd_hint": "Nötig für iPhones mit neuerem iOS: Apples Dienst listet sie nicht, netmuxd findet sie selbst und leitet alles andere an Apple weiter - iTunes läuft weiter.",
     "install_netmuxd_started": "WLAN-Erkennung ist an – die Geräteliste wurde aktualisiert.",
     "install_netmuxd_stopped": "WLAN-Erkennung ist aus.",
