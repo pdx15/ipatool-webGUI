@@ -222,6 +222,18 @@ jobs:
           check_feature idevicepair --wireless "Apple TV pairing"
           check_feature ideviceinstaller --network "Wi-Fi installs"
 
+          # The shim is what makes iPhones invisible to Apple's service reachable,
+          # so a silently skipped download would ship a half-working Wi-Fi path.
+          if [ ! -f tools/netmuxd.exe ]; then
+            echo "::error::tools/netmuxd.exe was not extracted from the netmuxd release"
+            exit 1
+          fi
+
+          if [ ! -f tools/netmuxd.LICENSE.txt ]; then
+            echo "::error::netmuxd is bundled without its LGPL licence"
+            exit 1
+          fi
+
       - name: Assemble Windows distribution
         run: |
           DIST="ipatool-${{ needs.get_version.outputs.release_version }}-windows"
