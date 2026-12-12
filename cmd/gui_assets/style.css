@@ -1825,6 +1825,15 @@ body {
   margin-left: 0;
 }
 
+/* USB and Wi-Fi are two answers to the same question, so they share one line
+   even though the time-to-own badges stack. */
+.install-device-transports {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
 .install-device-side .install-device-battery {
   margin-top: 0;
 }
@@ -1908,6 +1917,25 @@ body {
 
 .install-log-details {
   font-size: 0.85rem;
+}
+
+/* The per-package log of the library sits under its row, on its own line. */
+.library-log {
+  flex: 1 1 100%;
+  order: 4;
+  margin-top: 4px;
+}
+
+.library-log[hidden] {
+  display: none;
+}
+
+.library-log summary {
+  font-size: 0.78rem;
+}
+
+.library-log .install-log-output {
+  max-height: 180px;
 }
 
 .install-log-details summary {
@@ -2657,6 +2685,27 @@ body {
 /* ==========================================
    Wi-Fi devices and pairing
    ========================================== */
+
+/* The shim that finds phones Apple's mux ignores needs one administrator
+   prompt on macOS, so the install tab says it is off instead of leaving an
+   empty list with no explanation. */
+.install-netmuxd-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning);
+  border-radius: 10px;
+  background: var(--warning-bg);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.install-netmuxd-notice-text {
+  flex: 1 1 220px;
+}
 
 .install-network-hint {
   margin-top: 14px;

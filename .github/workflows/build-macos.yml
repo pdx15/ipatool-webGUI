@@ -276,6 +276,30 @@ jobs:
           echo "Bundled $(ls "$TOOLS" | wc -l | tr -d ' ') files for ${runner_arch}:" >> $GITHUB_STEP_SUMMARY
           ls "$TOOLS" >> $GITHUB_STEP_SUMMARY
 
+      - name: Bundle netmuxd (Wi-Fi discovery shim)
+        run: |
+          set -euo pipefail
+
+          # Apple's mux never reads the "-supportsRP-<n>" advertisements newer
+          # iPhones publish, so over Wi-Fi the phone stays invisible to the tools
+          # until something else discovers it. netmuxd does that itself and
+          # proxies everything else to /var/run/usbmuxd, so macOS behaves like
+          # Windows. Pinned, with its licence next to it (LGPL-2.1).
+          mkdir -p .netmuxd
+          curl -fsSL -o netmuxd.tar.gz \
+            https://github.com/jkcoxson/netmuxd/releases/download/v0.4.4/netmuxd-aarch64-apple-darwin.tar.gz
+          tar -xzf netmuxd.tar.gz -C .netmuxd
+          install -m 755 "$(find .netmuxd -type f -name netmuxd | head -n 1)" tools/netmuxd
+          curl -fsSL -o "tools/netmuxd.LICENSE.txt" \
+            https://raw.githubusercontent.com/jkcoxson/netmuxd/v0.4.4/LICENSE
+
+          if ! file tools/netmuxd | grep -q "arm64"; then
+            echo "::error::tools/netmuxd is not a arm64 binary: $(file tools/netmuxd)"
+            exit 1
+          fi
+
+          echo "netmuxd $(file -b tools/netmuxd)" >> $GITHUB_STEP_SUMMARY
+
       - name: Add the device tools to the package
         run: |
           set -euo pipefail
@@ -290,12 +314,17 @@ jobs:
           rm -rf "$PACKAGE/tools"
           cp -R tools "$PACKAGE/tools"
 
-          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair netmuxd; do
             if [ ! -x "$PACKAGE/tools/$tool" ]; then
               echo "::error::$PACKAGE/tools/$tool is missing after copying the tools"
               exit 1
             fi
           done
+
+          if [ ! -f "$PACKAGE/tools/netmuxd.LICENSE.txt" ]; then
+            echo "::error::netmuxd is bundled without its LGPL licence"
+            exit 1
+          fi
 
           find "$PACKAGE" -maxdepth 2 -print >> $GITHUB_STEP_SUMMARY
           echo "Artifact upload drops the executable bit: after unpacking run chmod +x ipatool tools/*" >> $GITHUB_STEP_SUMMARY
@@ -509,6 +538,30 @@ jobs:
           echo "Bundled $(ls "$TOOLS" | wc -l | tr -d ' ') files for ${runner_arch}:" >> $GITHUB_STEP_SUMMARY
           ls "$TOOLS" >> $GITHUB_STEP_SUMMARY
 
+      - name: Bundle netmuxd (Wi-Fi discovery shim)
+        run: |
+          set -euo pipefail
+
+          # Apple's mux never reads the "-supportsRP-<n>" advertisements newer
+          # iPhones publish, so over Wi-Fi the phone stays invisible to the tools
+          # until something else discovers it. netmuxd does that itself and
+          # proxies everything else to /var/run/usbmuxd, so macOS behaves like
+          # Windows. Pinned, with its licence next to it (LGPL-2.1).
+          mkdir -p .netmuxd
+          curl -fsSL -o netmuxd.tar.gz \
+            https://github.com/jkcoxson/netmuxd/releases/download/v0.4.4/netmuxd-x86_64-apple-darwin.tar.gz
+          tar -xzf netmuxd.tar.gz -C .netmuxd
+          install -m 755 "$(find .netmuxd -type f -name netmuxd | head -n 1)" tools/netmuxd
+          curl -fsSL -o "tools/netmuxd.LICENSE.txt" \
+            https://raw.githubusercontent.com/jkcoxson/netmuxd/v0.4.4/LICENSE
+
+          if ! file tools/netmuxd | grep -q "x86_64"; then
+            echo "::error::tools/netmuxd is not a x86_64 binary: $(file tools/netmuxd)"
+            exit 1
+          fi
+
+          echo "netmuxd $(file -b tools/netmuxd)" >> $GITHUB_STEP_SUMMARY
+
       - name: Add the device tools to the package
         run: |
           set -euo pipefail
@@ -523,12 +576,17 @@ jobs:
           rm -rf "$PACKAGE/tools"
           cp -R tools "$PACKAGE/tools"
 
-          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair netmuxd; do
             if [ ! -x "$PACKAGE/tools/$tool" ]; then
               echo "::error::$PACKAGE/tools/$tool is missing after copying the tools"
               exit 1
             fi
           done
+
+          if [ ! -f "$PACKAGE/tools/netmuxd.LICENSE.txt" ]; then
+            echo "::error::netmuxd is bundled without its LGPL licence"
+            exit 1
+          fi
 
           find "$PACKAGE" -maxdepth 2 -print >> $GITHUB_STEP_SUMMARY
           echo "Artifact upload drops the executable bit: after unpacking run chmod +x ipatool tools/*" >> $GITHUB_STEP_SUMMARY

@@ -3,11 +3,13 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Install queue
@@ -21,6 +23,28 @@ import (
 //
 // Jobs are visible through installJobs; the queue only decides when a job runs
 // and reports its place in line.
+
+// An install that never returns would hold its device for the rest of the
+// session: nothing after it in the queue would start, and the rows would sit at
+// "queued" with no explanation. ideviceinstaller has no timeout of its own, so
+// the queue puts a generous one around the process; it can be changed for a
+// slow cable with IPATOOL_INSTALL_TIMEOUT (a Go duration, e.g. "40m").
+const (
+	installTimeoutEnv     = "IPATOOL_INSTALL_TIMEOUT"
+	installTimeoutDefault = 15 * time.Minute
+)
+
+// installJobTimeout is how long one ideviceinstaller run may take.
+func installJobTimeout() time.Duration {
+	raw := strings.TrimSpace(os.Getenv(installTimeoutEnv))
+	if raw != "" {
+		if value, err := time.ParseDuration(raw); err == nil && value > 0 {
+			return value
+		}
+	}
+
+	return installTimeoutDefault
+}
 
 // installQueueEntry is one install waiting for the device to become free.
 type installQueueEntry struct {
@@ -96,6 +120,12 @@ func (q *installQueueState) enqueue(job *installJob, installer, udid string, net
 	q.mu.Unlock()
 }
 
+// queueWatchdogInterval is how often a waiting queue is poked awake. The
+// condition variable already covers every state change; the tick is insurance
+// against a wakeup that never arrives, because a lost one leaves the job on
+// screen at "queued" with no way out of it.
+const queueWatchdogInterval = 5 * time.Second
+
 // ensureSchedulerLocked starts the single scheduler goroutine on first use.
 func (q *installQueueState) ensureSchedulerLocked() {
 	if q.started {
@@ -105,6 +135,20 @@ func (q *installQueueState) ensureSchedulerLocked() {
 	q.started = true
 
 	go q.scheduler()
+	go q.watchdog()
+}
+
+// watchdog re-examines the queue now and then, so a device that was freed
+// without a signal cannot keep the rest of the queue waiting forever.
+func (q *installQueueState) watchdog() {
+	ticker := time.NewTicker(queueWatchdogInterval)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		q.mu.Lock()
+		q.cond.Broadcast()
+		q.mu.Unlock()
+	}
 }
 
 // scheduler hands every ready entry to its own goroutine and never blocks on a
@@ -158,13 +202,15 @@ func (q *installQueueState) pickLocked() *installQueueEntry {
 
 // execute runs one install and frees its device afterwards.
 func (q *installQueueState) execute(entry *installQueueEntry) {
-	ctx, cancel := context.WithCancel(context.Background())
+	base, cancel := context.WithCancel(context.Background())
+	ctx, stopTimeout := context.WithTimeout(base, installJobTimeout())
 
 	q.mu.Lock()
 	q.cancels[entry.JobID] = cancel
 	stoppedAlready := q.cancelled[entry.JobID]
 	q.mu.Unlock()
 
+	defer stopTimeout()
 	defer cancel()
 
 	if !stoppedAlready {
@@ -175,6 +221,8 @@ func (q *installQueueState) execute(entry *installQueueEntry) {
 			q.run(ctx, job, entry.Installer, entry.UDID, entry.Network)
 		}
 	}
+
+	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
 
 	q.mu.Lock()
 	delete(q.running, entry.UDID)
@@ -192,6 +240,38 @@ func (q *installQueueState) execute(entry *installQueueEntry) {
 			j.Progress = 0
 			j.Message = "Установка отменена"
 		})
+
+		return
+	}
+
+	// The killed process reported itself as an error; say why it was killed.
+	if timedOut {
+		limit := installJobTimeout()
+		installJobs.update(entry.JobID, func(j *installJob) {
+			j.Status = "error"
+			j.Progress = 0
+			j.Message = fmt.Sprintf("Установка не уложилась в %s — процесс остановлен", formatInstallTimeout(limit))
+			j.Error = fmt.Sprintf("ideviceinstaller did not finish within %s", limit)
+		})
+	}
+}
+
+// formatInstallTimeout prints a limit the way a person would say it: minutes and
+// seconds, not the Go duration "1m30s".
+func formatInstallTimeout(limit time.Duration) string {
+	switch {
+	case limit >= time.Minute:
+		minutes := int(limit / time.Minute)
+		seconds := int((limit % time.Minute) / time.Second)
+		if seconds == 0 {
+			return fmt.Sprintf("%d мин", minutes)
+		}
+
+		return fmt.Sprintf("%d мин %d с", minutes, seconds)
+	case limit >= time.Second:
+		return fmt.Sprintf("%d с", int(limit/time.Second))
+	default:
+		return limit.String()
 	}
 }
 

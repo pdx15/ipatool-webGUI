@@ -2888,6 +2888,13 @@ async function refreshLibrary(reportErrors = false) {
 // kept in a map: the rows themselves are rebuilt on every refresh.
 const libraryRowStateNodes = new Map();
 
+// The same goes for the install log of each package: the row that shows it is
+// rebuilt whenever the tab is opened again, so the last text and the log are
+// remembered per file and re-applied after a re-render. A finished install
+// therefore still says "installed" (with its log) when the user comes back.
+const libraryRowLogNodes = new Map();
+const libraryInstallResults = new Map(); // fileName -> { text, error, log }
+
 function renderLibrary() {
   const listEl = document.getElementById('library-list');
   const emptyEl = document.getElementById('library-empty');
@@ -2941,9 +2948,14 @@ function renderLibrary() {
   libraryState.selected.forEach(fileName => {
     if (!available.has(fileName)) libraryState.selected.delete(fileName);
   });
+  // A package that left the folder takes its install log with it.
+  Array.from(libraryInstallResults.keys()).forEach(fileName => {
+    if (!available.has(fileName)) libraryInstallResults.delete(fileName);
+  });
 
   listEl.innerHTML = '';
   libraryRowStateNodes.clear();
+  libraryRowLogNodes.clear();
   items.forEach(item => listEl.appendChild(buildLibraryRow(item)));
   updateLibraryBadge();
   updateLibrarySelectionUI();
@@ -3064,7 +3076,60 @@ function buildLibraryRow(item) {
   row.appendChild(stateEl);
   libraryRowStateNodes.set(fileName, stateEl);
 
+  // The log of ideviceinstaller, folded away until this package actually
+  // installs - the same panel the install tab shows.
+  const logDetails = document.createElement('details');
+  logDetails.className = 'install-log-details library-log';
+  logDetails.hidden = true;
+  logDetails.innerHTML = `<summary>${batchEscapeHtml(batchText('install_log_title'))}</summary><pre class="install-log-output"></pre>`;
+  row.appendChild(logDetails);
+  libraryRowLogNodes.set(fileName, logDetails.querySelector('.install-log-output'));
+
+  applyLibraryInstallResult(fileName);
+
   return row;
+}
+
+// saveLibraryInstallResult remembers the last known state of one package, so a
+// rebuilt row looks the same as the one that was on screen before.
+function saveLibraryInstallResult(fileName, patch) {
+  const current = libraryInstallResults.get(fileName) || { text: '', error: false, log: '' };
+  libraryInstallResults.set(fileName, { ...current, ...patch });
+}
+
+// applyLibraryInstallResult writes the remembered state back into the row of a
+// package, if that row exists right now.
+function applyLibraryInstallResult(fileName) {
+  const saved = libraryInstallResults.get(fileName);
+  if (!saved) return;
+
+  const stateEl = libraryRowStateNodes.get(fileName);
+  if (stateEl) {
+    stateEl.textContent = saved.text || '';
+    stateEl.classList.toggle('is-error', !!saved.error);
+  }
+
+  const pre = libraryRowLogNodes.get(fileName);
+  if (!pre) return;
+
+  const log = saved.log || '';
+  pre.textContent = log;
+  const details = pre.closest('details');
+  if (details) details.hidden = log.trim() === '';
+}
+
+// deviceTransports says how a phone can be reached: a phone on a cable and in
+// the same Wi-Fi is listed by both sides, and the server merges the two entries
+// into one card. Older answers have no usb/wireless fields, hence the fallback.
+function deviceTransports(device) {
+  const usb = device.usb !== undefined ? !!device.usb : !device.network;
+  const wireless = device.wireless !== undefined ? !!device.wireless : !!device.network;
+
+  const list = [];
+  if (usb) list.push('USB');
+  if (wireless) list.push(batchText('install_network_badge'));
+
+  return list;
 }
 
 function handleLibraryListClick(event) {
@@ -3172,7 +3237,7 @@ function renderLibraryDevices() {
     const option = document.createElement('option');
     option.value = device.udid;
     const label = device.modelName || device.name || device.udid;
-    const transport = device.network ? batchText('install_network_badge') : 'USB';
+    const transport = deviceTransports(device).join(' · ');
     option.textContent = `${label} (${transport})`;
     select.appendChild(option);
   });
@@ -3199,6 +3264,8 @@ function setLibraryRowState(fileName, text, isError) {
 
 // The row keeps a cancel button while its packge is waiting or installing.
 function setLibraryRowInstallState(fileName, text, options = {}) {
+  saveLibraryInstallResult(fileName, { text: text || '', error: !!options.error });
+
   const el = libraryRowStateNodes.get(fileName);
   if (!el) return;
 
@@ -3214,6 +3281,14 @@ function setLibraryRowInstallState(fileName, text, options = {}) {
   button.setAttribute('data-library-action', 'cancel-install');
   button.setAttribute('data-file-name', fileName);
   el.appendChild(button);
+}
+
+// setLibraryRowInstallLog replaces the log of one package: the text is kept
+// even while the row is not on screen, so a log that arrived on another tab is
+// there when the user returns.
+function setLibraryRowInstallLog(fileName, log) {
+  saveLibraryInstallResult(fileName, { log: log || '' });
+  applyLibraryInstallResult(fileName);
 }
 
 // ---------- selection ----------
@@ -3293,6 +3368,7 @@ function trackLibraryInstalls(entries) {
 
     libraryInstallJobs.set(entry.jobId, entry.fileName);
     libraryInstallJobIds.set(entry.fileName, entry.jobId);
+    setLibraryRowInstallLog(entry.fileName, '');
 
     const position = Number(entry.queuePosition) || 0;
     setLibraryRowInstallState(
@@ -3346,6 +3422,8 @@ async function pollLibraryInstalls() {
       if (!fileName) return;
 
       seen.add(job.id);
+
+      if (job.log) setLibraryRowInstallLog(fileName, job.log);
 
       if (job.status === 'completed') {
         forgetLibraryInstall(job.id);
@@ -4456,6 +4534,10 @@ const installState = {
   toolsAvailable: false,
   tools: [],
   network: null,
+  // hostOS and the shim status decide whether the install tab offers to turn
+  // Wi-Fi discovery on: on macOS that needs one administrator prompt.
+  hostOS: '',
+  netmuxd: null,
   listError: '',
   currentJobId: null,
   pairJobId: null,
@@ -4516,6 +4598,8 @@ async function refreshInstallDevices(quiet) {
     installState.toolsAvailable = !!data.toolsAvailable;
     installState.tools = data.tools || [];
     installState.network = data.network || null;
+    installState.hostOS = data.hostOS || '';
+    installState.netmuxd = data.netmuxd || null;
     installState.listError = data.listError || '';
     renderInstallDriverStatus(data.driver);
     renderInstallDevices();
@@ -4526,6 +4610,49 @@ async function refreshInstallDevices(quiet) {
   } finally {
     installDevicesInFlight = false;
   }
+}
+
+// The banner above the list: without the discovery shim a phone on iOS 17+ is
+// simply missing from the list, and nothing on the tab said why.
+function renderNetmuxdNotice() {
+  const notice = document.getElementById('install-netmuxd-notice');
+  if (!notice) return;
+
+  const netmuxd = installState.netmuxd || null;
+  const mac = (installState.hostOS || '') === 'darwin';
+  const show = mac && !!netmuxd && !!netmuxd.available && !netmuxd.running;
+  notice.style.display = show ? 'flex' : 'none';
+}
+
+// Turning it on asks for the administrator password once; the list is refreshed
+// afterwards so the phone appears without a manual reload.
+async function enableNetmuxdFromInstall(button) {
+  const original = button ? button.textContent : '';
+
+  if (button) {
+    button.disabled = true;
+    button.textContent = '⏳ ' + batchText('install_netmuxd_starting');
+  }
+
+  try {
+    const res = await fetch('/api/install/netmuxd/start', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+
+    if (data.error) {
+      showToast(batchText('install_netmuxd_failed') + ': ' + data.error, 'error');
+    } else {
+      showToast(batchText('install_netmuxd_started'), 'success');
+    }
+  } catch (err) {
+    showToast(batchText('install_netmuxd_failed'), 'error');
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+
+  await refreshInstallDevices(true);
 }
 
 // The spinner is for the first load and for an explicit refresh only.
@@ -4544,6 +4671,8 @@ function renderInstallDevices() {
   const warningText = document.getElementById('install-tools-warning-text');
   const networkHint = document.getElementById('install-network-hint');
   const networkMissing = document.getElementById('install-network-missing');
+
+  renderNetmuxdNotice();
 
   // The four steps are the whole Wi-Fi setup, so they stay next to the device
   // list all the time: a short reminder is cheaper than opening the diagnostic
@@ -4574,7 +4703,7 @@ function renderInstallDevices() {
       const parts = [label];
       if (dev.productVersion) parts.push(dev.platform === 'tvos' ? `tvOS ${dev.productVersion}` : `iOS ${dev.productVersion}`);
       if (dev.name && dev.name !== dev.modelName) parts.push(dev.name);
-      if (dev.network) parts.push(batchText('install_network_badge'));
+      parts.push(...deviceTransports(dev));
       opt.textContent = parts.join(' · ');
       select.appendChild(opt);
     });
@@ -4608,9 +4737,15 @@ function renderInstallDevices() {
       const version = dev.productVersion || '';
       const versionLabel = version ? (dev.platform === 'tvos' ? `tvOS ${version}` : `iOS ${version}`) : '';
 
-      let badges = `<span class="install-device-badge">${dev.network ? batchText('install_network_badge') : 'USB'}</span>`;
-      if (dev.network || !dev.paired) {
-        badges += `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')}</span>`;
+      // The transports sit side by side - a phone on a cable and in the same
+      // Wi-Fi carries both badges - while the pairing state keeps its own line.
+      const transportBadges = deviceTransports(dev)
+        .map(transport => `<span class="install-device-badge">${batchEscapeHtml(transport)}</span>`)
+        .join('');
+      const wireless = dev.wireless !== undefined ? !!dev.wireless : !!dev.network;
+      let statusBadges = '';
+      if (wireless || !dev.paired) {
+        statusBadges = `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')}</span>`;
       }
 
       // The card is a full-width row now, so the identity stays on the left and
@@ -4631,11 +4766,14 @@ function renderInstallDevices() {
           </div>
         </div>
         <div class="install-device-side">
-          <div class="install-device-badges">${badges}</div>
+          <div class="install-device-badges">
+            <div class="install-device-transports">${transportBadges}</div>
+            ${statusBadges}
+          </div>
           ${installBatteryLine(dev)}
         </div>
         ${installBatteryWarning(dev)}
-        ${dev.network ? `<div class="install-device-note">💡 ${batchEscapeHtml(batchText('install_network_keep_awake'))}</div>` : ''}
+        ${wireless ? `<div class="install-device-note">💡 ${batchEscapeHtml(batchText('install_network_keep_awake'))}</div>` : ''}
       `;
       const pairButton = card.querySelector('.install-pair-btn');
       if (pairButton) {
@@ -4996,8 +5134,9 @@ function renderWifiDebug(report) {
   // advertise, the bundled shim discovers those devices itself and proxies
   // everything else to Apple, so iTunes keeps working.
   const netmuxd = report.netmuxd || null;
-  if (netmuxd && !netmuxd.available && !netmuxd.running && (report.hostOS || '') === 'windows') {
-    // Shipped in the Windows archive; a missing binary is worth mentioning once.
+  // The shim ships in the Windows and macOS archives; a missing binary there is
+  // worth mentioning once.
+  if (netmuxd && !netmuxd.available && !netmuxd.running && ['windows', 'darwin'].includes(report.hostOS || '')) {
     const missing = document.createElement('div');
     missing.className = 'install-device-note';
     missing.textContent = batchText('install_netmuxd_missing');
@@ -5018,9 +5157,12 @@ function renderWifiDebug(report) {
 
     const hint = document.createElement('span');
     hint.className = 'wifi-debug-service-hint';
-    hint.textContent = netmuxd.running
-      ? `${batchText('install_netmuxd_running')} ${netmuxd.port}. ${batchText('install_netmuxd_hint')}`
-      : batchText('install_netmuxd_hint');
+    // Two readable states instead of a bare hint: "running on port 61000" told
+    // nothing to someone whose phone was simply not listed.
+    const state = netmuxd.running
+      ? `${batchText('install_netmuxd_running')} (127.0.0.1:${netmuxd.port}).`
+      : `${batchText('install_netmuxd_state_stopped')}.`;
+    hint.textContent = `${state} ${batchText('install_netmuxd_hint')}`;
     row.appendChild(hint);
 
     body.appendChild(row);

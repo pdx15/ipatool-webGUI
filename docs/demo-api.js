@@ -69,6 +69,7 @@
       productVersion: '18.2',
       serialNumber: 'F17DEMO12345',
       network: true,
+      wireless: true,
       paired: true,
       platform: 'ios',
       batteryPercent: 82,
@@ -82,6 +83,8 @@
       productName: 'iPhone 7',
       productVersion: '15.8.3',
       serialNumber: 'C39DEMO6789',
+      usb: true,
+      wireless: true,
       paired: false,
       platform: 'ios',
       batteryPercent: 15,
@@ -95,6 +98,7 @@
       productName: 'Apple TV',
       productVersion: '18.2',
       network: true,
+      wireless: true,
       paired: true,
       platform: 'tvos',
       batteryPercent: 0,
@@ -108,6 +112,7 @@
       productName: 'iPhone 12',
       productVersion: '18.2',
       network: true,
+      wireless: true,
       paired: true,
       platform: 'ios',
       batteryPercent: 12,
@@ -204,6 +209,31 @@
     return id;
   }
 
+  // What ideviceinstaller prints, stage by stage: the log panel of the library
+  // shows exactly this text.
+  const installStages = [
+    ['CreatingStagingDirectory', 5],
+    ['ExtractingPackage', 15],
+    ['InspectingPackage', 20],
+    ['TakingInstallLock', 20],
+    ['PreflightingApplication', 30],
+    ['VerifyingApplication', 40],
+    ['CreatingContainer', 50],
+    ['InstallingApplication', 60],
+    ['PostflightingApplication', 70],
+    ['SandboxingApplication', 80],
+    ['GeneratingApplicationMap', 90],
+    ['Complete', 100]
+  ];
+
+  function installLog(name, progress) {
+    const lines = [`Copying '${name}' to device... DONE.`, `Installing '${name}'`];
+    installStages.forEach(([stage, at]) => {
+      if (progress >= at) lines.push(`Install: ${stage} (${at}%)`);
+    });
+    return lines.join('\n') + '\n';
+  }
+
   function installJobView(job) {
     const elapsed = Date.now() - job.started;
     const done = elapsed > 2600;
@@ -215,7 +245,7 @@
       status: done ? 'completed' : 'installing',
       progress,
       message: done ? 'Install complete' : `Installing ${job.fileName}`,
-      log: `Installing ${job.fileName}\n${progress}%`,
+      log: installLog(job.fileName, progress),
       createdAt: Math.floor(job.started / 1000)
     };
   }
@@ -462,7 +492,9 @@
         infoTool: tools[1].path,
         installTool: tools[2].path,
         toolsAvailable: true,
-        network: networkSupport
+        network: networkSupport,
+        // The install tab draws its "Wi-Fi discovery is off" banner from here.
+        netmuxd: { available: true, running: netmuxdRunning, port: 61000, log: '' }
       });
     }
     if (path === '/api/install/statuses') {
@@ -472,7 +504,7 @@
         .filter(Boolean)
         .map(job => {
           const view = installJobView(job);
-          return { id: view.id, status: view.status, progress: view.progress, message: view.message, error: '' };
+          return { id: view.id, status: view.status, progress: view.progress, message: view.message, error: '', log: view.log };
         });
       return json({ success: true, jobs });
     }
