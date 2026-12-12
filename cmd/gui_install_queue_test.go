@@ -225,6 +225,54 @@ echo "Install: Complete"
 	}
 }
 
+// The library passes network=false when the phone is listed both in the mux and
+// over Wi-Fi; the install still runs over the air, so it has to be retried too.
+func TestInstallRetriesWhenThePhoneOnlyAnswersOverTheNetwork(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake installer is a shell script")
+	}
+
+	shortenInstallWaits(t)
+	t.Setenv(installDeviceWaitEnv, "200ms")
+
+	const udid = "00008101-000545601eb8001e"
+
+	dir := t.TempDir()
+	counter := filepath.Join(dir, "runs")
+
+	installer := writeInstallTestTool(t, dir, "ideviceinstaller", fmt.Sprintf(`#!/bin/sh
+echo run >> %q
+runs=$(wc -l < %q)
+if [ "$runs" -lt 2 ]; then
+  echo "ERROR: Could not connect to lockdownd, error code -3" >&2
+  exit 1
+fi
+echo "Install: Complete"
+`, counter, counter))
+
+	listTool := writeInstallTestTool(t, dir, "idevice_id", "#!/bin/sh\necho '"+udid+" (Network)'\n")
+	t.Setenv("IPATOOL_IDEVICE_ID", listTool)
+
+	job := registerInstallTestJob(t, true, "")
+
+	// network=false, as the library sends it for a phone that is listed twice.
+	executeInstallJobContext(context.Background(), job, installer, udid, false)
+
+	current, _ := installJobs.get(job.ID)
+	if current.Status != "completed" {
+		t.Fatalf("status = %q (error %q), want completed", current.Status, current.Error)
+	}
+
+	raw, err := os.ReadFile(counter)
+	if err != nil {
+		t.Fatalf("failed to read the counter: %v", err)
+	}
+
+	if runs := strings.Count(string(raw), "run"); runs != 2 {
+		t.Fatalf("the installer ran %d times, want 2", runs)
+	}
+}
+
 // When the phone never answers over the network, saying so beats "exit status 1"
 // after a pointless install attempt.
 func TestInstallWiFiReportsAPhoneThatNeverCameBack(t *testing.T) {

@@ -857,8 +857,10 @@ func installDeviceWait() time.Duration {
 // kills the process, which is what the install queue does when the user drops a
 // job that is already running.
 func executeInstallJobContext(ctx context.Context, job *installJob, installer, udid string, network bool) {
+	wireless := network || deviceAnswersOverNetwork(udid)
+
 	message := "Подключение и установка .IPA на устройство..."
-	if network {
+	if wireless {
 		message = "Подключение по Wi-Fi и установка .IPA..."
 	}
 	installJobs.update(job.ID, func(j *installJob) {
@@ -866,15 +868,20 @@ func executeInstallJobContext(ctx context.Context, job *installJob, installer, u
 		j.Message = message
 	})
 
+	// The request's network flag only says which card the user pressed: a phone
+	// that is also reachable over Wi-Fi appears in the mux list as well, and then
+	// the library's own entry is the wired-looking one. The network list above
+	// already told whether that is the case, so the wait and the retry cover
+	// those installs too - they run over the air just the same.
 	deviceSeen := true
-	if network {
+	if wireless {
 		deviceSeen = waitForInstallDevice(ctx, job, udid)
 	}
 
 	log, err := runInstallAttempt(ctx, job, installer, udid, network)
 	attempts := 1
 
-	if err != nil && network && ctx.Err() == nil {
+	if err != nil && wireless && ctx.Err() == nil {
 		installJobs.update(job.ID, func(j *installJob) {
 			j.Message = "Установка по Wi-Fi прервалась — ждём телефон и пробуем ещё раз…"
 		})
@@ -900,7 +907,7 @@ func executeInstallJobContext(ctx context.Context, job *installJob, installer, u
 		if err != nil {
 			j.Status = "error"
 			j.Message = "Ошибка установки"
-			j.Error = installFailureText(err, log, attempts, network, deviceSeen)
+			j.Error = installFailureText(err, log, attempts, wireless, deviceSeen)
 
 			return
 		}
@@ -977,6 +984,23 @@ func waitForInstallDevice(ctx context.Context, job *installJob, udid string) boo
 			return false
 		}
 	}
+}
+
+// deviceAnswersOverNetwork reports whether the phone is reachable over Wi-Fi
+// right now, whatever the UI called its transport.
+func deviceAnswersOverNetwork(udid string) bool {
+	if strings.TrimSpace(udid) == "" {
+		return false
+	}
+
+	tool := findDeviceListTool()
+	if tool == "" {
+		return false
+	}
+
+	udids, _ := networkDeviceUDIDs(tool)
+
+	return containsUDID(udids, udid)
 }
 
 // containsUDID reports whether the list holds this device.
