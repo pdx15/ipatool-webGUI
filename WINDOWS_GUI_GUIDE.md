@@ -109,6 +109,10 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      changes only if the Windows installation is cloned or reinstalled - that is
      the one case where all pairings break at once and every device must be paired
      again.
+   - **The card shows the charge.** Each device lists «🔋 82 % · on a charger» /
+     «on battery», read from the phone's `com.apple.mobile.battery` domain in the
+     same probe that reads its name; a phone that never answered simply has no
+     battery line.
    - **Wi-Fi visibility depends on power.** On a charger the phone usually keeps
      answering with the screen locked; on battery it usually drops off the network
      once the screen locks (it can vanish within ~15 seconds), and the network

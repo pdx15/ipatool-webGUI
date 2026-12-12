@@ -81,6 +81,10 @@ upstream `ipatool` maintainers.
   pairing a running netmuxd is
   restarted, because it reads the pairing records when it starts and a phone
   paired a second ago is otherwise still unknown to it.
+- **Charge and charger on the device card:** the phone's own
+  `com.apple.mobile.battery` values show as «🔋 82 % · на зарядке», and a network
+  device that is on battery below 20 % gets a warning, because Low Power Mode is
+  what usually takes it off Wi-Fi mid-install.
 - **Wi-Fi syncing switch without iTunes:** the phone's own
   `com.apple.mobile.wireless_lockdown/EnableWifiConnections` value — the one
   iTunes' "Sync with this iPhone over Wi-Fi" box sets — can be read and flipped

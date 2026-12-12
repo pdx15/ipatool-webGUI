@@ -796,6 +796,7 @@ func detectNetworkDevices(listTool, infoTool, pairTool string) ([]installDevice,
 				device.SerialNumber = info["SerialNumber"]
 				device.ModelName = deviceModelName(info["ProductType"], info["ProductName"], device.Name)
 				device.Platform = installDevicePlatform(device.ProductType, device.ProductName)
+				applyBatteryInfo(&device, info)
 			}
 		}
 
@@ -812,13 +813,13 @@ func readNetworkDeviceInfo(tool, udid string) map[string]string {
 	info := make(map[string]string)
 
 	raw, _ := runInstallCommand(networkInfoTimeout, tool, "-n", "-u", udid)
-	for _, line := range strings.Split(raw, "\n") {
-		if idx := strings.Index(line, ":"); idx > 0 {
-			key := strings.TrimSpace(line[:idx])
-			value := strings.TrimSpace(line[idx+1:])
-			if key != "" && value != "" {
-				info[key] = value
-			}
+	mergeKeyValueLines(info, raw)
+
+	// The same run over Wi-Fi: the charge and the charger explain why a phone
+	// keeps dropping off the network, so the card can show them.
+	if info["BatteryCurrentCapacity"] == "" {
+		if battery, err := runInstallCommand(networkInfoTimeout, tool, "-n", "-u", udid, "-q", batteryDomain); err == nil {
+			mergeKeyValueLines(info, battery)
 		}
 	}
 

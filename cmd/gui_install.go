@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +31,12 @@ type installDevice struct {
 	Network  bool   `json:"network,omitempty"`
 	Paired   bool   `json:"paired,omitempty"`
 	Platform string `json:"platform,omitempty"` // "ios" or "tvos"
+	// BatteryPercent and OnPower come from the phone itself. Visibility over
+	// Wi-Fi depends on power, so the card can explain a phone that keeps dropping
+	// off instead of leaving the user guessing. A device that does not answer
+	// (locked, unpaired) reports nothing and the card simply omits the line.
+	BatteryPercent int  `json:"batteryPercent,omitempty"`
+	OnPower        bool `json:"onPower,omitempty"`
 }
 
 // installTool describes one command required for device listing/installation.
@@ -401,6 +408,7 @@ func listInstallDevices() ([]installDevice, string, string, string) {
 			device.ProductVersion = info["ProductVersion"]
 			device.SerialNumber = info["SerialNumber"]
 			device.ModelName = deviceModelName(info["ProductType"], info["ProductName"], device.Name)
+			applyBatteryInfo(&device, info)
 		}
 		device.Platform = installDevicePlatform(device.ProductType, device.ProductName)
 		devices = append(devices, device)
@@ -427,15 +435,7 @@ func readInstallDeviceInfo(tool, udid string) map[string]string {
 	// Most builds use "-u UDID"; some only accept "-u UDID" as the only
 	// argument or "-o" for pairing. Try the full output first.
 	raw, _ := runInstallCommand(5*time.Second, tool, "-u", udid)
-	for _, line := range strings.Split(raw, "\n") {
-		if idx := strings.Index(line, ":"); idx > 0 {
-			key := strings.TrimSpace(line[:idx])
-			value := strings.TrimSpace(line[idx+1:])
-			if key != "" && value != "" {
-				info[key] = value
-			}
-		}
-	}
+	mergeKeyValueLines(info, raw)
 
 	// Some builds return empty unless "-k" is supplied per key.
 	for _, key := range []string{"DeviceName", "ProductName", "ProductType", "ProductVersion", "SerialNumber"} {
@@ -447,7 +447,68 @@ func readInstallDeviceInfo(tool, udid string) map[string]string {
 		}
 	}
 
+	// The battery lives in its own domain, and one call answers the whole domain.
+	// A build that does not know -q just returns nothing.
+	if info["BatteryCurrentCapacity"] == "" {
+		if raw, err := runInstallCommand(3*time.Second, tool, "-u", udid, "-q", batteryDomain); err == nil {
+			mergeKeyValueLines(info, raw)
+		}
+	}
+
 	return info
+}
+
+// mergeKeyValueLines adds the "Key: Value" lines of an ideviceinfo dump to the
+// map, so every probe can share the same parser.
+func mergeKeyValueLines(info map[string]string, raw string) {
+	for _, line := range strings.Split(raw, "\n") {
+		if idx := strings.Index(line, ":"); idx > 0 {
+			key := strings.TrimSpace(line[:idx])
+			value := strings.TrimSpace(line[idx+1:])
+			if key != "" && value != "" {
+				info[key] = value
+			}
+		}
+	}
+}
+
+// batteryDomain is where iOS keeps the power state of the device.
+const batteryDomain = "com.apple.mobile.battery"
+
+// parseBatteryInfo reads the charge in percent and whether the phone is on
+// external power. BatteryIsCharging is true only while the charge is rising, so
+// ExternalConnected is what decides "on a charger" - a full phone on a cable
+// stops charging but stays connected.
+func parseBatteryInfo(info map[string]string) (percent int, onPower bool) {
+	if value := strings.TrimSpace(info["BatteryCurrentCapacity"]); value != "" {
+		if parsed, err := strconv.Atoi(value); err == nil && parsed >= 0 && parsed <= 100 {
+			percent = parsed
+		}
+	}
+
+	for _, key := range []string{"ExternalConnected", "BatteryIsCharging"} {
+		if strings.EqualFold(strings.TrimSpace(info[key]), "true") {
+			onPower = true
+		}
+	}
+
+	return percent, onPower
+}
+
+// applyBatteryInfo copies the power state onto the device. Nothing is written
+// when the phone stayed silent, so an unknown charge is not shown as 0 %.
+func applyBatteryInfo(device *installDevice, info map[string]string) {
+	if device == nil || info == nil {
+		return
+	}
+
+	percent, onPower := parseBatteryInfo(info)
+	if percent <= 0 {
+		return
+	}
+
+	device.BatteryPercent = percent
+	device.OnPower = onPower
 }
 
 func firstNonEmpty(values ...string) string {

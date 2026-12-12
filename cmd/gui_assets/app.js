@@ -4612,6 +4612,8 @@ function renderInstallDevices() {
             ${dev.modelName && dev.modelName !== dev.name ? ` · ${batchEscapeHtml(dev.modelName)}` : ''}
             ${badges}
           </div>
+          ${installBatteryLine(dev)}
+          ${installBatteryWarning(dev)}
           ${!dev.paired ? `<button type="button" class="btn btn-outline btn-sm install-pair-btn">🔗 <span>${batchEscapeHtml(batchText('install_pair_btn'))}</span></button>` : ''}
           <button type="button" class="btn btn-outline btn-sm install-wifi-btn">📶 <span>${batchEscapeHtml(batchText('install_wifi_btn'))}</span></button>
           ${dev.network ? `<div class="install-device-note">💡 ${batchEscapeHtml(batchText('install_network_keep_awake'))}</div>` : ''}
@@ -4648,6 +4650,28 @@ function renderInstallDevices() {
       warningText.textContent = batchText('install_tools_missing_desc');
     }
   }
+}
+
+// The battery line explains why a phone keeps dropping off Wi-Fi: a phone on a
+// charger survives a locked screen, one that is running out of charge does not.
+function installBatteryLine(device) {
+  const percent = Number(device.batteryPercent) || 0;
+  if (percent <= 0) return '';
+
+  const state = batchText(device.onPower ? 'install_battery_on_power' : 'install_battery_on_battery');
+  const low = !device.onPower && percent <= 20;
+
+  return `<div class="install-device-battery${low ? ' is_low' : ''}">🔋 ${percent} % · ${batchEscapeHtml(state)}</div>`;
+}
+
+// A phone on a low battery is minutes away from Low Power Mode, which locks the
+// screen sooner and takes it off the network, so the warning is only for a
+// network device that is not being charged.
+function installBatteryWarning(device) {
+  const percent = Number(device.batteryPercent) || 0;
+  if (!device.network || device.onPower || percent <= 0 || percent > 20) return '';
+
+  return `<div class="install-device-warning">⚠️ ${batchEscapeHtml(batchText('install_battery_low', { percent }))}</div>`;
 }
 
 // selectInstallDevice keeps every view of the choice in step: the cards on the

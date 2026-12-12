@@ -1824,6 +1824,28 @@ body {
   margin-top: 4px;
 }
 
+/* Charge and charger of the phone, so a device that keeps dropping off Wi-Fi can
+   be recognised on the card instead of blamed on the tooling. */
+.install-device-battery {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.install-device-battery.is_low {
+  color: var(--warning);
+}
+
+.install-device-warning {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
 .install-log-details {
   font-size: 0.85rem;
 }
