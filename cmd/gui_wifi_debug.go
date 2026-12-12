@@ -71,10 +71,12 @@ type wifiDebugReport struct {
 	LocalList string `json:"localList,omitempty"`
 	// Advertisements lists every _apple-mobdev2._tcp instance the browser saw: one
 	// line per phone, so a phone that never advertises is easy to spot.
-	Advertisements []string          `json:"advertisements,omitempty"`
-	Attempts       []string          `json:"attempts"`
-	Devices        []wifiDebugDevice `json:"devices"`
-	Checks         []wifiDebugCheck  `json:"checks"`
+	Advertisements []wifiDebugAdvertisement `json:"advertisements,omitempty"`
+	// ClassicAdvertisements counts the instances the tools can actually use.
+	ClassicAdvertisements int               `json:"classicAdvertisements"`
+	Attempts              []string          `json:"attempts"`
+	Devices               []wifiDebugDevice `json:"devices"`
+	Checks                []wifiDebugCheck  `json:"checks"`
 	// Verdict is the single actionable line shown above the checklist: eleven
 	// green ticks are useless if none of them says what to do next.
 	Verdict wifiDebugVerdict `json:"verdict"`
@@ -164,6 +166,22 @@ func buildWifiDebugReport() wifiDebugReport {
 		ID:     "wifi_check_advert",
 		OK:     browse.Advertised > 0,
 		Detail: browse.Detail,
+	})
+
+	// 3b2. Only the plain instance is what the tools can reach: iOS 17+ devices
+	// additionally publish a "-supportsRP-<n>" form for Remote Pairing.
+	classic := 0
+	for _, advertisement := range browse.Instances {
+		if !advertisement.RemotePairing {
+			classic++
+		}
+	}
+
+	report.ClassicAdvertisements = classic
+	report.Checks = append(report.Checks, wifiDebugCheck{
+		ID:     "wifi_check_advert_classic",
+		OK:     classic > 0,
+		Detail: fmt.Sprintf("%d/%d", classic, browse.Advertised),
 	})
 
 	// 3c. Resolve the advertisement: the service target carries the UDID and the
@@ -312,6 +330,12 @@ func wifiDebugVerdictFor(report wifiDebugReport) wifiDebugVerdict {
 		return wifiDebugVerdict{ID: "wifi_verdict_no_advert"}
 	}
 
+	// Devices advertise, but only in the Remote Pairing form: Apple's service has
+	// nothing to connect to, so Wi-Fi sync has to be enabled for those phones.
+	if check, ok := checks["wifi_check_advert_classic"]; ok && !check.OK {
+		return wifiDebugVerdict{ID: "wifi_verdict_rp_only"}
+	}
+
 	return wifiDebugVerdict{ID: "wifi_verdict_no_devices"}
 }
 
@@ -323,10 +347,47 @@ type mdnsBrowseResult struct {
 	// Instances holds every advertised service instance, in the order the
 	// browser reported them: one per phone that has Wi-Fi sync enabled and is
 	// awake, so a second phone without an entry here never got that far.
-	Instances []string
-	// Instance is the service instance name the resolve step needs.
+	Instances []wifiDebugAdvertisement
+	// Instance is the instance the resolve step uses: the first classic one.
 	Instance string
-	Detail   string
+	// classic marks Instance as a plain (non Remote Pairing) advertisement.
+	classic bool
+	Detail  string
+}
+
+// wifiDebugAdvertisement is one _apple-mobdev2._tcp instance. iOS 17+ devices
+// publish a "-supportsRP-<n>" variant for Remote Pairing; the classic Wi-Fi mux
+// that Apple's service hands to idevice_id uses the plain "<mac>@<ipv6>" form, so
+// a device that only advertises the RP variant never shows up in the tool list.
+type wifiDebugAdvertisement struct {
+	Instance string `json:"instance"`
+	// RemotePairing is true for the "-supportsRP-<n>" form.
+	RemotePairing bool `json:"remotePairing"`
+	// ProtocolVersion is the number in "-supportsRP-<n>" (empty for classic).
+	ProtocolVersion string `json:"protocolVersion,omitempty"`
+}
+
+// classifyAdvertisement reads the Remote Pairing suffix, if there is one.
+func classifyAdvertisement(instance string) wifiDebugAdvertisement {
+	advertisement := wifiDebugAdvertisement{Instance: instance}
+
+	lower := strings.ToLower(instance)
+	idx := strings.Index(lower, "-supportsrp")
+	if idx < 0 {
+		return advertisement
+	}
+
+	advertisement.RemotePairing = true
+
+	version := instance[idx+len("-supportsrp"):]
+	version = strings.TrimPrefix(version, "-")
+	for len(version) > 0 && (version[len(version)-1] < '0' || version[len(version)-1] > '9') {
+		version = version[:len(version)-1]
+	}
+
+	advertisement.ProtocolVersion = version
+
+	return advertisement
 }
 
 // browseDeviceAdvertisements looks for the _apple-mobdev2._tcp service the phone
@@ -356,9 +417,14 @@ func browseDeviceAdvertisements() mdnsBrowseResult {
 
 		result.Advertised++
 		if instance := parseAdvertisementInstance(line); instance != "" {
-			result.Instances = append(result.Instances, instance)
-			if result.Instance == "" {
+			advertisement := classifyAdvertisement(instance)
+			result.Instances = append(result.Instances, advertisement)
+
+			// Resolve a classic instance first: the RP variant belongs to another
+			// protocol and says nothing about the mux the tools use.
+			if result.Instance == "" || (!advertisement.RemotePairing && !result.classic) {
 				result.Instance = instance
+				result.classic = !advertisement.RemotePairing
 			}
 		}
 	}

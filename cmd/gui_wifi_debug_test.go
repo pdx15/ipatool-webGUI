@@ -604,11 +604,106 @@ exec sleep 60
 		t.Fatalf("advertised = %d, instances = %v", result.Advertised, result.Instances)
 	}
 
-	if result.Instance != result.Instances[0] {
-		t.Fatalf("the resolve step uses %q, want the first instance %q", result.Instance, result.Instances[0])
+	if result.Instance != result.Instances[0].Instance {
+		t.Fatalf("the resolve step uses %q, want the first instance %q", result.Instance, result.Instances[0].Instance)
 	}
 
-	if !strings.Contains(result.Instances[1], "7c:2e:0d:11:22:33") {
+	if !strings.Contains(result.Instances[1].Instance, "7c:2e:0d:11:22:33") {
 		t.Fatalf("the second phone was lost: %v", result.Instances)
+	}
+}
+
+func TestParseDeviceUDIDListKeepsTheTransportSuffixOut(t *testing.T) {
+	// "idevice_id -l -n" appends the transport; the UDID is still the first field.
+	raw := "dd43b08ea89151cff5d652803aefec0bf8402084 (Network)\n" +
+		"00008120-000C4D5E6F708192 (USB)\n" +
+		"ERROR: Unable to retrieve device list!\n"
+
+	got := parseDeviceUDIDList(raw)
+	want := []string{"dd43b08ea89151cff5d652803aefec0bf8402084", "00008120-000C4D5E6F708192"}
+
+	if len(got) != len(want) {
+		t.Fatalf("parsed %v, want %v", got, want)
+	}
+
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("parsed %v, want %v", got, want)
+		}
+	}
+}
+
+func TestClassifyAdvertisementReadsTheRemotePairingSuffix(t *testing.T) {
+	rp := classifyAdvertisement("0e:09:6a:e8:1d:62@fe80::c09:6aff:fee8:1d62-supportsRP-26")
+	if !rp.RemotePairing || rp.ProtocolVersion != "26" {
+		t.Fatalf("classified as %+v, want RemotePairing 26", rp)
+	}
+
+	classic := classifyAdvertisement("ac:1f:74:3d:a6:c6@fe80::ae1f:74ff:fe3d:a6c6")
+	if classic.RemotePairing || classic.ProtocolVersion != "" {
+		t.Fatalf("classified as %+v, want a classic advertisement", classic)
+	}
+}
+
+// TestResolvePrefersTheClassicAdvertisement covers the Windows report: the first
+// instance was a RemotePairing one, so the resolve step pointed at a device the
+// tools can never reach while a classic instance was right there.
+func TestResolvePrefersTheClassicAdvertisement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+
+	dir := t.TempDir()
+	t.Setenv("IPATOOL_DNSSD", writeFakeTool(t, dir, "dns-sd", `
+echo "Browsing for _apple-mobdev2._tcp.local."
+echo " 1:02:03.123  Add        3  5 local.                    _apple-mobdev2._tcp.      0e:09:6a:e8:1d:62@fe80::c09:6aff:fee8:1d62-supportsRP-26"
+echo " 1:02:03.123  Add        2  5 local.                    _apple-mobdev2._tcp.      ac:1f:74:3d:a6:c6@fe80::ae1f:74ff:fe3d:a6c6"
+exec sleep 60
+`))
+
+	result := browseDeviceAdvertisements()
+
+	if result.Advertised != 2 || len(result.Instances) != 2 {
+		t.Fatalf("advertised = %d, instances = %v", result.Advertised, result.Instances)
+	}
+
+	if !result.Instances[0].RemotePairing {
+		t.Fatalf("the RP instance was not classified: %+v", result.Instances[0])
+	}
+
+	if result.Instance != "ac:1f:74:3d:a6:c6@fe80::ae1f:74ff:fe3d:a6c6" {
+		t.Fatalf("the resolve step uses %q, want the classic instance", result.Instance)
+	}
+}
+
+// TestWifiDebugVerdictSpotsRemotePairingOnly: every device advertises, none of it
+// is the classic form Apple's service connects to - Wi-Fi sync is not enabled for
+// those phones and no service restart can help.
+func TestWifiDebugVerdictSpotsRemotePairingOnly(t *testing.T) {
+	verdict := verdictWithChecks(
+		ok("wifi_check_tools"),
+		ok("wifi_check_network_flag"),
+		ok("wifi_check_mdns"),
+		ok("wifi_check_advert"),
+		bad("wifi_check_advert_classic", "0/2"),
+		bad("wifi_check_devices", ""),
+		bad("wifi_check_local_list", "0"),
+	)
+
+	if verdict.ID != "wifi_verdict_rp_only" {
+		t.Fatalf("verdict = %+v, want the RemotePairing-only case", verdict)
+	}
+
+	// One classic advertisement is enough for the rest of the checks to speak.
+	verdict = verdictWithChecks(
+		ok("wifi_check_tools"),
+		ok("wifi_check_advert"),
+		ok("wifi_check_advert_classic"),
+		bad("wifi_check_devices", ""),
+		bad("wifi_check_local_list", "0"),
+	)
+
+	if verdict.ID != "wifi_verdict_no_devices" {
+		t.Fatalf("verdict = %+v, want the empty list to be named", verdict)
 	}
 }

@@ -95,8 +95,11 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      pairing record for one phone never blocks another (records are per-UDID files
      in `C:\ProgramData\Apple\Lockdown`). A second phone shows up once it has the
      same checkbox applied on this computer and its screen is unlocked; the
-     diagnostics list every `_apple-mobdev2._tcp` instance it hears, so it is easy
-     to see whether the second phone advertises at all. `idevicepair hostid`
+     diagnostics list every `_apple-mobdev2._tcp` instance it hears and mark each
+     one as **classic (Wi-Fi sync)** or **RemotePairing**: iOS 17+ devices publish a
+     `-supportsRP-<n>` variant for Remote Pairing, and Apple's service only connects
+     to the classic form, so a phone that shows up only as RemotePairing needs the
+     checkbox applied before it can be installed to. `idevicepair hostid`
      changes only if the Windows installation is cloned or reinstalled - that is
      the one case where all pairings break at once and every device must be paired
      again.

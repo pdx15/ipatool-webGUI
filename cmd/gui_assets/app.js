@@ -4671,7 +4671,15 @@ function renderWifiDebug(report) {
   if (report.browseCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.browseCommand}`);
   if (report.browseOutput) raw.push(`${batchText('wifi_debug_browse')}:\n${report.browseOutput}`);
   if (Array.isArray(report.advertisements) && report.advertisements.length) {
-    raw.push(`${batchText('wifi_debug_advertisements')}:\n${report.advertisements.join('\n')}`);
+    const lines = report.advertisements.map(advert => {
+      const instance = advert.instance || String(advert);
+      if (advert.remotePairing) {
+        const version = advert.protocolVersion ? ' ' + advert.protocolVersion : '';
+        return `${instance} — ${batchText('wifi_debug_advert_rp')}${version}`;
+      }
+      return `${instance} — ${batchText('wifi_debug_advert_classic')}`;
+    });
+    raw.push(`${batchText('wifi_debug_advertisements')}:\n${lines.join('\n')}`);
   }
   if (report.lookupCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.lookupCommand}`);
   if (report.lookupOutput) raw.push(`${batchText('wifi_debug_resolve')}:\n${report.lookupOutput}`);

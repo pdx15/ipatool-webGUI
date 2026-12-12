@@ -207,18 +207,42 @@ func manualPairCommand(pairTool, udid string) string {
 func parseDeviceUDIDList(raw string) []string {
 	var udids []string
 	for _, line := range strings.Split(raw, "\n") {
-		udid := strings.TrimSpace(strings.TrimSuffix(line, "\r"))
-		if udid == "" {
+		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if line == "" {
 			continue
 		}
-		lower := strings.ToLower(udid)
+
+		// "-l -n" appends the transport: "00008120-... (Network)". The UDID is the
+		// first field, so split instead of dropping every line with a space.
+		udid := strings.Fields(line)[0]
+
+		lower := strings.ToLower(line)
 		if strings.HasPrefix(lower, "error") || strings.HasPrefix(lower, "trace") ||
-			strings.HasPrefix(lower, "usage") || strings.Contains(udid, " ") {
+			strings.HasPrefix(lower, "usage") || !looksLikeUDID(udid) {
 			continue
 		}
+
 		udids = append(udids, udid)
 	}
 	return udids
+}
+
+// looksLikeUDID accepts the forms idevice_id prints: 40 hex characters, 24 hex
+// characters, or the 25-character dashed variant. Anything else is an error line.
+func looksLikeUDID(value string) bool {
+	if len(value) < 8 {
+		return false
+	}
+
+	for _, r := range value {
+		switch {
+		case r >= '0' && r <= '9', r >= 'a' && r <= 'f', r >= 'A' && r <= 'F', r == '-':
+		default:
+			return false
+		}
+	}
+
+	return true
 }
 
 // networkListResult is the outcome of the "idevice_id -n" call that fills the
