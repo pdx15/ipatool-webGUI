@@ -71,15 +71,17 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      Bonjour service is running (it comes with iTunes on Windows), what
      `idevice_id -n` answered and whether this PC is paired with the device over
      Wi-Fi, plus the steps to try on this system.
-   - **Wi-Fi discovery on Windows is done by Apple's service, not by the tools.**
-     `idevice_id -n` asks the usbmux service for the device list, and Apple's
-     `Apple Mobile Device Service` (AMDS) does the Bonjour work: the bundled
-     `libimobiledevice` has no mDNS code of its own, so a binary without
-     `_apple-mobdev2` strings is normal, not broken. If the diagnostics show the
-     phone advertising itself (`dns-sd -L` resolves `iPhone-Name.local.:32498`)
-     while `idevice_id -n` stays empty, the missing link is AMDS: restart
-     **Apple Mobile Device Service** in `services.msc`, keep iTunes open, and
-     press **Apply** on the "Sync with this iPhone over Wi-Fi" checkbox again.
+   - **Wi-Fi discovery on Windows: netmuxd in front, Apple's service behind it.**
+     The GUI starts the bundled `netmuxd` together with the window. It does its own
+     mDNS discovery of `_apple-mobdev2._tcp` (it needs no Bonjour) and forwards
+     everything else to `Apple Mobile Device Service` on `127.0.0.1:27015`; only the
+     tool processes the GUI spawns get `USBMUXD_SOCKET_ADDRESS` pointing at it, so
+     iTunes keeps working as before. `idevice_id -n` therefore sees whatever
+     netmuxd found, and `libimobiledevice` having no mDNS code of its own is normal,
+     not broken. If a phone resolves (`dns-sd -L` gives `iPhone-Name.local.:32498`)
+     but `idevice_id -n` stays empty, check that netmuxd is running in the
+     diagnostics panel. Without it the list depends on AMDS and Bonjour - that is
+     the case where restarting **Apple Mobile Device Service** helps.
      Plain `idevice_id -l` hides network devices by design, so the diagnostics
      ask for `-l -n`.
    - **Pairing starts by itself.** Connect the cable and unlock the screen: the

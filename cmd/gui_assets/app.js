@@ -5056,11 +5056,12 @@ ${report.listError}`);
     body.appendChild(pre);
   }
 
+  // The checklist follows the chain that has to work: the tooling and the
+  // network, the phone's screen and power, then its own Wi-Fi switch.
   const hints = [
     'wifi_hint_unlock',
     'wifi_hint_ios',
     'wifi_hint_network',
-    'wifi_hint_multi',
     'wifi_hint_service',
     `wifi_hint_${report.hostOS || 'linux'}`,
   ];
