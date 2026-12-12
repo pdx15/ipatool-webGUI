@@ -1910,6 +1910,25 @@ body {
   font-size: 0.85rem;
 }
 
+/* The per-package log of the library sits under its row, on its own line. */
+.library-log {
+  flex: 1 1 100%;
+  order: 4;
+  margin-top: 4px;
+}
+
+.library-log[hidden] {
+  display: none;
+}
+
+.library-log summary {
+  font-size: 0.78rem;
+}
+
+.library-log .install-log-output {
+  max-height: 180px;
+}
+
 .install-log-details summary {
   cursor: pointer;
   color: var(--text-secondary);

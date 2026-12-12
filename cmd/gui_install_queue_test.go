@@ -143,6 +143,51 @@ func TestInstallQueueRunsOneInstallPerDeviceInParallel(t *testing.T) {
 	}
 }
 
+// An ideviceinstaller that never returns used to hold its device for the rest
+// of the session: everything queued behind it stayed at "queued" with nothing on
+// screen to explain it.
+func TestInstallQueueStopsAHungInstallAndFreesTheDevice(t *testing.T) {
+	t.Setenv(installTimeoutEnv, "150ms")
+
+	queue := newInstallQueueState()
+
+	queue.run = func(ctx context.Context, job *installJob, installer, udid string, network bool) {
+		installJobs.update(job.ID, func(j *installJob) {
+			j.Status = "installing"
+		})
+
+		// The real tool waits for a device that is not coming back.
+		<-ctx.Done()
+
+		installJobs.update(job.ID, func(j *installJob) {
+			j.Status = "error"
+			j.Error = "signal: killed"
+			j.Message = "Ошибка установки"
+		})
+	}
+
+	first := registerInstallTestJob(t, true, "")
+	second := registerInstallTestJob(t, true, "")
+
+	queue.enqueue(first, "installer", "device-a", false)
+	queue.enqueue(second, "installer", "device-a", false)
+
+	waitForTestCondition(t, "the hung install to be stopped", func() bool {
+		job, found := installJobs.get(first.ID)
+		if !found || job.Status != "error" {
+			return false
+		}
+
+		return strings.Contains(job.Message, "процесс остановлен")
+	})
+
+	waitForTestCondition(t, "the next install of the same device to start", func() bool {
+		job, found := installJobs.get(second.ID)
+
+		return found && job.Status == "installing"
+	})
+}
+
 func TestInstallQueueCancelDropsWaitingJobAndItsUploadFile(t *testing.T) {
 	queue := newInstallQueueState()
 

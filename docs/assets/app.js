@@ -2888,6 +2888,13 @@ async function refreshLibrary(reportErrors = false) {
 // kept in a map: the rows themselves are rebuilt on every refresh.
 const libraryRowStateNodes = new Map();
 
+// The same goes for the install log of each package: the row that shows it is
+// rebuilt whenever the tab is opened again, so the last text and the log are
+// remembered per file and re-applied after a re-render. A finished install
+// therefore still says "installed" (with its log) when the user comes back.
+const libraryRowLogNodes = new Map();
+const libraryInstallResults = new Map(); // fileName -> { text, error, log }
+
 function renderLibrary() {
   const listEl = document.getElementById('library-list');
   const emptyEl = document.getElementById('library-empty');
@@ -2941,9 +2948,14 @@ function renderLibrary() {
   libraryState.selected.forEach(fileName => {
     if (!available.has(fileName)) libraryState.selected.delete(fileName);
   });
+  // A package that left the folder takes its install log with it.
+  Array.from(libraryInstallResults.keys()).forEach(fileName => {
+    if (!available.has(fileName)) libraryInstallResults.delete(fileName);
+  });
 
   listEl.innerHTML = '';
   libraryRowStateNodes.clear();
+  libraryRowLogNodes.clear();
   items.forEach(item => listEl.appendChild(buildLibraryRow(item)));
   updateLibraryBadge();
   updateLibrarySelectionUI();
@@ -3064,7 +3076,46 @@ function buildLibraryRow(item) {
   row.appendChild(stateEl);
   libraryRowStateNodes.set(fileName, stateEl);
 
+  // The log of ideviceinstaller, folded away until this package actually
+  // installs - the same panel the install tab shows.
+  const logDetails = document.createElement('details');
+  logDetails.className = 'install-log-details library-log';
+  logDetails.hidden = true;
+  logDetails.innerHTML = `<summary>${batchEscapeHtml(batchText('install_log_title'))}</summary><pre class="install-log-output"></pre>`;
+  row.appendChild(logDetails);
+  libraryRowLogNodes.set(fileName, logDetails.querySelector('.install-log-output'));
+
+  applyLibraryInstallResult(fileName);
+
   return row;
+}
+
+// saveLibraryInstallResult remembers the last known state of one package, so a
+// rebuilt row looks the same as the one that was on screen before.
+function saveLibraryInstallResult(fileName, patch) {
+  const current = libraryInstallResults.get(fileName) || { text: '', error: false, log: '' };
+  libraryInstallResults.set(fileName, { ...current, ...patch });
+}
+
+// applyLibraryInstallResult writes the remembered state back into the row of a
+// package, if that row exists right now.
+function applyLibraryInstallResult(fileName) {
+  const saved = libraryInstallResults.get(fileName);
+  if (!saved) return;
+
+  const stateEl = libraryRowStateNodes.get(fileName);
+  if (stateEl) {
+    stateEl.textContent = saved.text || '';
+    stateEl.classList.toggle('is-error', !!saved.error);
+  }
+
+  const pre = libraryRowLogNodes.get(fileName);
+  if (!pre) return;
+
+  const log = saved.log || '';
+  pre.textContent = log;
+  const details = pre.closest('details');
+  if (details) details.hidden = log.trim() === '';
 }
 
 function handleLibraryListClick(event) {
@@ -3199,6 +3250,8 @@ function setLibraryRowState(fileName, text, isError) {
 
 // The row keeps a cancel button while its packge is waiting or installing.
 function setLibraryRowInstallState(fileName, text, options = {}) {
+  saveLibraryInstallResult(fileName, { text: text || '', error: !!options.error });
+
   const el = libraryRowStateNodes.get(fileName);
   if (!el) return;
 
@@ -3214,6 +3267,14 @@ function setLibraryRowInstallState(fileName, text, options = {}) {
   button.setAttribute('data-library-action', 'cancel-install');
   button.setAttribute('data-file-name', fileName);
   el.appendChild(button);
+}
+
+// setLibraryRowInstallLog replaces the log of one package: the text is kept
+// even while the row is not on screen, so a log that arrived on another tab is
+// there when the user returns.
+function setLibraryRowInstallLog(fileName, log) {
+  saveLibraryInstallResult(fileName, { log: log || '' });
+  applyLibraryInstallResult(fileName);
 }
 
 // ---------- selection ----------
@@ -3293,6 +3354,7 @@ function trackLibraryInstalls(entries) {
 
     libraryInstallJobs.set(entry.jobId, entry.fileName);
     libraryInstallJobIds.set(entry.fileName, entry.jobId);
+    setLibraryRowInstallLog(entry.fileName, '');
 
     const position = Number(entry.queuePosition) || 0;
     setLibraryRowInstallState(
@@ -3346,6 +3408,8 @@ async function pollLibraryInstalls() {
       if (!fileName) return;
 
       seen.add(job.id);
+
+      if (job.log) setLibraryRowInstallLog(fileName, job.log);
 
       if (job.status === 'completed') {
         forgetLibraryInstall(job.id);

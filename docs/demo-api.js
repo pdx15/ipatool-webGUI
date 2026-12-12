@@ -204,6 +204,31 @@
     return id;
   }
 
+  // What ideviceinstaller prints, stage by stage: the log panel of the library
+  // shows exactly this text.
+  const installStages = [
+    ['CreatingStagingDirectory', 5],
+    ['ExtractingPackage', 15],
+    ['InspectingPackage', 20],
+    ['TakingInstallLock', 20],
+    ['PreflightingApplication', 30],
+    ['VerifyingApplication', 40],
+    ['CreatingContainer', 50],
+    ['InstallingApplication', 60],
+    ['PostflightingApplication', 70],
+    ['SandboxingApplication', 80],
+    ['GeneratingApplicationMap', 90],
+    ['Complete', 100]
+  ];
+
+  function installLog(name, progress) {
+    const lines = [`Copying '${name}' to device... DONE.`, `Installing '${name}'`];
+    installStages.forEach(([stage, at]) => {
+      if (progress >= at) lines.push(`Install: ${stage} (${at}%)`);
+    });
+    return lines.join('\n') + '\n';
+  }
+
   function installJobView(job) {
     const elapsed = Date.now() - job.started;
     const done = elapsed > 2600;
@@ -215,7 +240,7 @@
       status: done ? 'completed' : 'installing',
       progress,
       message: done ? 'Install complete' : `Installing ${job.fileName}`,
-      log: `Installing ${job.fileName}\n${progress}%`,
+      log: installLog(job.fileName, progress),
       createdAt: Math.floor(job.started / 1000)
     };
   }
@@ -472,7 +497,7 @@
         .filter(Boolean)
         .map(job => {
           const view = installJobView(job);
-          return { id: view.id, status: view.status, progress: view.progress, message: view.message, error: '' };
+          return { id: view.id, status: view.status, progress: view.progress, message: view.message, error: '', log: view.log };
         });
       return json({ success: true, jobs });
     }
