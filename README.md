@@ -66,6 +66,12 @@ upstream `ipatool` maintainers.
   tool processes the GUI spawns get `USBMUXD_SOCKET_ADDRESS` pointing at it, and
   it is stopped when the window closes. macOS needs nothing extra — its system
   usbmuxd and Bonjour already list network devices.
+- **Wi-Fi syncing switch without iTunes:** the phone's own
+  `com.apple.mobile.wireless_lockdown/EnableWifiConnections` value — the one
+  iTunes' "Sync with this iPhone over Wi-Fi" box sets — can be read and flipped
+  from the device card (plain lockdown over usbmuxd, so the phone must be
+  connected and paired). Apple's mux service hands a phone to the tools over the
+  network only once that value is on.
 - **Version history** for downloading older builds of an app.
 - **Install to device** through `libimobiledevice` (`ideviceinstaller`), by cable
   or **over Wi-Fi** (`ideviceinstaller -n`). Devices found on the local network

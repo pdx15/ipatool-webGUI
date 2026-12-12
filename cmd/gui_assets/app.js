@@ -4466,6 +4466,7 @@ function renderInstallDevices() {
             ${badges}
           </div>
           ${dev.network && !dev.paired ? `<button type="button" class="btn btn-outline btn-sm install-pair-btn">🔗 <span>${batchEscapeHtml(batchText('install_pair_btn'))}</span></button>` : ''}
+          <button type="button" class="btn btn-outline btn-sm install-wifi-btn">📶 <span>${batchEscapeHtml(batchText('install_wifi_btn'))}</span></button>
           ${dev.network ? `<div class="install-device-note">💡 ${batchEscapeHtml(batchText('install_network_keep_awake'))}</div>` : ''}
         </div>
       `;
@@ -4474,6 +4475,13 @@ function renderInstallDevices() {
         pairButton.addEventListener('click', (event) => {
           event.stopPropagation();
           openPairModal(dev.udid);
+        });
+      }
+      const wifiButton = card.querySelector('.install-wifi-btn');
+      if (wifiButton) {
+        wifiButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openWifiSyncing(card, dev.udid);
         });
       }
       card.addEventListener('click', () => {
@@ -4534,6 +4542,83 @@ function renderInstallNetworkIssue(devices) {
 }
 
 // toggleNetmuxd starts or stops the shim that makes newer iOS devices visible.
+// openWifiSyncing asks the phone for its Wi-Fi switch. The value lives on the
+// device, not in the GUI: iTunes writes it when its checkbox is ticked, and the
+// tools reach the phone over the network only once it is on.
+async function openWifiSyncing(card, udid) {
+  const meta = card.querySelector('.install-device-meta');
+  if (!meta) return;
+
+  let panel = card.querySelector('.install-wifi-panel');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.className = 'install-device-note install-wifi-panel';
+    meta.appendChild(panel);
+  }
+
+  panel.textContent = '⏳ ' + batchText('install_wifi_loading');
+
+  try {
+    const res = await fetch('/api/install/wifi-connections?udid=' + encodeURIComponent(udid));
+    const data = await res.json().catch(() => ({}));
+    renderWifiSyncing(panel, udid, data);
+  } catch (err) {
+    panel.textContent = '⚠️ ' + batchText('install_wifi_failed');
+  }
+}
+
+// renderWifiSyncing draws the state line and the button that flips it.
+function renderWifiSyncing(panel, udid, data) {
+  panel.innerHTML = '';
+
+  const state = document.createElement('div');
+  if (data.error) {
+    state.textContent = '⚠️ ' + batchText('install_wifi_failed') + ': ' + data.error;
+    panel.appendChild(state);
+    return;
+  }
+
+  state.textContent = (data.enabled ? '✅ ' : '• ')
+    + batchText(data.enabled ? 'install_wifi_state_on' : 'install_wifi_state_off');
+  panel.appendChild(state);
+
+  const hint = document.createElement('div');
+  hint.className = 'install-wifi-hint';
+  hint.textContent = batchText('install_wifi_hint');
+  panel.appendChild(hint);
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-outline btn-sm';
+  button.setAttribute('data-action', data.enabled ? 'wifi-connections-disable' : 'wifi-connections-enable');
+  button.textContent = batchText(data.enabled ? 'install_wifi_disable' : 'install_wifi_enable');
+  button.addEventListener('click', async (event) => {
+    event.stopPropagation();
+    button.disabled = true;
+
+    try {
+      const res = await fetch('/api/install/wifi-connections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ udid, enabled: !data.enabled }),
+      });
+      const answer = await res.json().catch(() => ({}));
+      renderWifiSyncing(panel, udid, answer);
+
+      if (answer.error) {
+        showToast(batchText('install_wifi_failed') + ': ' + answer.error, 'error');
+      } else {
+        showToast(batchText(answer.enabled ? 'install_wifi_state_on' : 'install_wifi_state_off'), 'success');
+      }
+    } catch (err) {
+      showToast(batchText('install_wifi_failed'), 'error');
+      button.disabled = false;
+    }
+  });
+
+  panel.appendChild(button);
+}
+
 async function toggleNetmuxd(button, start) {
   const original = button ? button.textContent : '';
 
