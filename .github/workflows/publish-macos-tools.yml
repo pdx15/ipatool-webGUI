@@ -1,0 +1,198 @@
+name: Publish macOS device tools bundle
+
+# A spare copy of the bundled device tools, built once and kept as a release
+# asset. Homebrew no longer publishes Intel macOS bottles, so building these on
+# macos-15-intel takes about 40 minutes and can fail on a slow mirror
+# (ftp.gnu.org timeouts while building automake). This workflow exists only to
+# produce and store that bundle: no build workflow consumes it yet.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Which bundle to build and publish'
+        type: choice
+        options:
+          - amd64
+          - arm64
+          - both
+        required: false
+        default: amd64
+      tag:
+        description: 'Release tag that holds the bundles'
+        required: false
+        default: 'macos-device-tools'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Build the ${{ matrix.arch }} bundle
+    runs-on: ${{ matrix.runner }}
+    # One architecture per run keeps Homebrew from compiling two stacks at once.
+    if: ${{ inputs.arch == 'both' || inputs.arch == matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: macos-15-intel
+            machine: x86_64
+            netmuxd: netmuxd-x86_64-apple-darwin.tar.gz
+          - arch: arm64
+            runner: macos-latest
+            machine: arm64
+            netmuxd: netmuxd-aarch64-apple-darwin.tar.gz
+    steps:
+      - name: Checkout WebGUI repository
+        uses: actions/checkout@v4
+
+      - name: Build the device tools
+        run: |
+          set -euo pipefail
+
+          # Same recipe the build workflows use: Homebrew builds the tools for
+          # the runner's own architecture and resolves every dependency, then
+          # the load commands are rewritten so the tools run from one folder.
+          brew install libimobiledevice ideviceinstaller
+
+          PREFIX="$(brew --prefix)"
+          TOOLS="$GITHUB_WORKSPACE/tools"
+          mkdir -p "$TOOLS"
+
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
+            if [ ! -x "$PREFIX/bin/$tool" ]; then
+              echo "::error::$PREFIX/bin/$tool is missing; the bundle needs it."
+              exit 1
+            fi
+            cp -f "$PREFIX/bin/$tool" "$TOOLS/"
+          done
+
+          pending=()
+          for file in "$TOOLS"/*; do
+            pending+=("$file")
+          done
+
+          while [ ${#pending[@]} -gt 0 ]; do
+            file="${pending[0]}"
+            pending=("${pending[@]:1}")
+            chmod u+w "$file"
+
+            while read -r dep; do
+              case "$dep" in
+                "$PREFIX"/*) source_path="$dep" ;;
+                @rpath/*) source_path="$PREFIX/lib/${dep#@rpath/}" ;;
+                *) continue ;;
+              esac
+              if [ ! -f "$source_path" ]; then
+                continue
+              fi
+
+              library="$(basename "$source_path")"
+              if [ ! -f "$TOOLS/$library" ]; then
+                cp -f "$source_path" "$TOOLS/$library"
+                chmod u+w "$TOOLS/$library"
+                pending+=("$TOOLS/$library")
+              fi
+
+              install_name_tool -change "$dep" "@executable_path/$library" "$file"
+            done < <(otool -L "$file" | tail -n +2 | awk '{print $1}')
+          done
+
+          for library in "$TOOLS"/*.dylib; do
+            chmod u+w "$library"
+            install_name_tool -id "@executable_path/$(basename "$library")" "$library"
+          done
+
+          chmod +x "$TOOLS"/idevice_id "$TOOLS"/ideviceinfo "$TOOLS"/ideviceinstaller "$TOOLS"/idevicepair
+
+          # install_name_tool invalidates the signature, and arm64 refuses to run
+          # unsigned binaries, so re-sign the bundle ad-hoc.
+          codesign --force --sign - "$TOOLS"/*
+
+      - name: Bundle netmuxd
+        run: |
+          set -euo pipefail
+
+          mkdir -p .netmuxd
+          curl -fsSL -o netmuxd.tar.gz \
+            "https://github.com/jkcoxson/netmuxd/releases/download/v0.4.4/${{ matrix.netmuxd }}"
+          tar -xzf netmuxd.tar.gz -C .netmuxd
+          install -m 755 "$(find .netmuxd -type f -name netmuxd | head -n 1)" tools/netmuxd
+          curl -fsSL -o tools/netmuxd.LICENSE.txt \
+            https://raw.githubusercontent.com/jkcoxson/netmuxd/v0.4.4/LICENSE
+
+      - name: Record what is inside the bundle
+        run: |
+          set -euo pipefail
+
+          TOOLS="$GITHUB_WORKSPACE/tools"
+
+          {
+            echo "bundle: ${{ matrix.arch }} (macOS)"
+            echo "built: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo "runner: $(sw_vers -productName) $(sw_vers -productVersion) on $(uname -m)"
+            echo "netmuxd: 0.4.4"
+            echo
+            echo "homebrew formulae:"
+            brew list --versions libimobiledevice ideviceinstaller libplist libusbmuxd libimobiledevice-glue openssl@3 2>/dev/null || true
+            echo
+            echo "files:"
+            ls -1 "$TOOLS"
+            echo
+            echo "netmuxd binary: $(file -b "$TOOLS/netmuxd")"
+          } > "$TOOLS/MANIFEST.txt"
+
+          cat "$TOOLS/MANIFEST.txt"
+
+      - name: Verify the bundle loads without Homebrew
+        run: |
+          set -euo pipefail
+
+          TOOLS="$GITHUB_WORKSPACE/tools"
+
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair netmuxd; do
+            if [ ! -x "$TOOLS/$tool" ]; then
+              echo "::error::tools/$tool is missing from the bundle"
+              exit 1
+            fi
+          done
+
+          if [ ! -f "$TOOLS/netmuxd.LICENSE.txt" ]; then
+            echo "::error::netmuxd is bundled without its LGPL licence"
+            exit 1
+          fi
+
+          env -i "$TOOLS/ideviceinstaller" --help > /dev/null
+          env -i "$TOOLS/idevicepair" --help > /dev/null
+
+          if ! file "$TOOLS/netmuxd" | grep -q "${{ matrix.machine }}"; then
+            echo "::error::tools/netmuxd is not a ${{ matrix.machine }} binary: $(file "$TOOLS/netmuxd")"
+            exit 1
+          fi
+
+      - name: Pack the bundle
+        run: |
+          set -euo pipefail
+
+          # The archive holds the folder contents, so it unpacks straight into a
+          # tools/ directory with nothing to strip.
+          tar -czf "ipatool-macos-tools-${{ matrix.arch }}.tar.gz" -C tools .
+          ls -la "ipatool-macos-tools-${{ matrix.arch }}.tar.gz"
+
+      - name: Publish the bundle as a release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "macOS device tools ($TAG)" \
+              --notes "Spare copies of the libimobiledevice tools and netmuxd that the GUI starts: build archives, one per macOS architecture. They exist because Homebrew stopped publishing Intel macOS bottles, which made that build step slow and unreliable. Nothing downloads them automatically yet." \
+              --prerelease
+          fi
+
+          gh release upload "$TAG" "ipatool-macos-tools-${{ matrix.arch }}.tar.gz" --clobber
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size) bytes"'
