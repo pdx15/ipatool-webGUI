@@ -581,3 +581,34 @@ func TestWifiServiceRestartSurfacesAFailure(t *testing.T) {
 		t.Fatalf("output = %q", result.Output)
 	}
 }
+
+// TestBrowseCollectsEveryAdvertisement: with two phones the browser reports two
+// services, and the report has to keep both - the second phone showing up here is
+// the difference between "our pairing blocks it" and "it never advertises".
+func TestBrowseCollectsEveryAdvertisement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+
+	dir := t.TempDir()
+	t.Setenv("IPATOOL_DNSSD", writeFakeTool(t, dir, "dns-sd", `
+echo "Browsing for _apple-mobdev2._tcp.local."
+echo " 1:02:03.123  Add        2  5 local.                    _apple-mobdev2._tcp.      ac:1f:74:3d:a6:c6@fe80::ae1f:74ff:fe3d:a6c6"
+echo " 1:02:04.456  Add        2  5 local.                    _apple-mobdev2._tcp.      7c:2e:0d:11:22:33@fe80::7e2e:dff:fe11:2233"
+exec sleep 60
+`))
+
+	result := browseDeviceAdvertisements()
+
+	if result.Advertised != 2 || len(result.Instances) != 2 {
+		t.Fatalf("advertised = %d, instances = %v", result.Advertised, result.Instances)
+	}
+
+	if result.Instance != result.Instances[0] {
+		t.Fatalf("the resolve step uses %q, want the first instance %q", result.Instance, result.Instances[0])
+	}
+
+	if !strings.Contains(result.Instances[1], "7c:2e:0d:11:22:33") {
+		t.Fatalf("the second phone was lost: %v", result.Instances)
+	}
+}

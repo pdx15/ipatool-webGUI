@@ -68,10 +68,13 @@ type wifiDebugReport struct {
 	// LocalList is the plain "idevice_id -l" answer: Apple's own service can expose
 	// a Wi-Fi device through the local mux, which makes it installable without any
 	// network support in the tools.
-	LocalList string            `json:"localList,omitempty"`
-	Attempts  []string          `json:"attempts"`
-	Devices   []wifiDebugDevice `json:"devices"`
-	Checks    []wifiDebugCheck  `json:"checks"`
+	LocalList string `json:"localList,omitempty"`
+	// Advertisements lists every _apple-mobdev2._tcp instance the browser saw: one
+	// line per phone, so a phone that never advertises is easy to spot.
+	Advertisements []string          `json:"advertisements,omitempty"`
+	Attempts       []string          `json:"attempts"`
+	Devices        []wifiDebugDevice `json:"devices"`
+	Checks         []wifiDebugCheck  `json:"checks"`
 	// Verdict is the single actionable line shown above the checklist: eleven
 	// green ticks are useless if none of them says what to do next.
 	Verdict wifiDebugVerdict `json:"verdict"`
@@ -156,6 +159,7 @@ func buildWifiDebugReport() wifiDebugReport {
 	report.BrowseCommand = browse.Command
 	report.BrowseOutput = browse.Output
 	report.Advertised = browse.Advertised
+	report.Advertisements = browse.Instances
 	report.Checks = append(report.Checks, wifiDebugCheck{
 		ID:     "wifi_check_advert",
 		OK:     browse.Advertised > 0,
@@ -316,6 +320,10 @@ type mdnsBrowseResult struct {
 	Command    string
 	Output     string
 	Advertised int
+	// Instances holds every advertised service instance, in the order the
+	// browser reported them: one per phone that has Wi-Fi sync enabled and is
+	// awake, so a second phone without an entry here never got that far.
+	Instances []string
 	// Instance is the service instance name the resolve step needs.
 	Instance string
 	Detail   string
@@ -347,8 +355,9 @@ func browseDeviceAdvertisements() mdnsBrowseResult {
 		}
 
 		result.Advertised++
-		if result.Instance == "" {
-			if instance := parseAdvertisementInstance(line); instance != "" {
+		if instance := parseAdvertisementInstance(line); instance != "" {
+			result.Instances = append(result.Instances, instance)
+			if result.Instance == "" {
 				result.Instance = instance
 			}
 		}

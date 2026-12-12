@@ -4670,6 +4670,9 @@ function renderWifiDebug(report) {
   if (report.listCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.listCommand}`);
   if (report.browseCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.browseCommand}`);
   if (report.browseOutput) raw.push(`${batchText('wifi_debug_browse')}:\n${report.browseOutput}`);
+  if (Array.isArray(report.advertisements) && report.advertisements.length) {
+    raw.push(`${batchText('wifi_debug_advertisements')}:\n${report.advertisements.join('\n')}`);
+  }
   if (report.lookupCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.lookupCommand}`);
   if (report.lookupOutput) raw.push(`${batchText('wifi_debug_resolve')}:\n${report.lookupOutput}`);
   if (report.addressCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.addressCommand}`);
@@ -4703,6 +4706,7 @@ ${report.listError}`);
     'wifi_hint_unlock',
     'wifi_hint_ios',
     'wifi_hint_network',
+    'wifi_hint_multi',
     'wifi_hint_service',
     `wifi_hint_${report.hostOS || 'linux'}`,
   ];

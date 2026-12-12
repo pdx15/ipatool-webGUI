@@ -91,6 +91,15 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      has a **Restart Apple's service** button for exactly this: it asks Windows for
      administrator rights once, stops and starts the service, and refreshes the
      device list; the manual command is shown as a hint underneath.
+   - **Several phones:** every device is paired and Wi-Fi-enabled on its own, so a
+     pairing record for one phone never blocks another (records are per-UDID files
+     in `C:\ProgramData\Apple\Lockdown`). A second phone shows up once it has the
+     same checkbox applied on this computer and its screen is unlocked; the
+     diagnostics list every `_apple-mobdev2._tcp` instance it hears, so it is easy
+     to see whether the second phone advertises at all. `idevicepair hostid`
+     changes only if the Windows installation is cloned or reinstalled - that is
+     the one case where all pairings break at once and every device must be paired
+     again.
    - **Keep the phone awake while installing over Wi-Fi.** A locked screen drops
      the device off the network (it can vanish within ~15 seconds), so the network
      install aborts - the device card says so as well.
