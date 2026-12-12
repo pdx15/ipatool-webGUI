@@ -928,6 +928,16 @@ func installDeviceWait() time.Duration {
 func executeInstallJobContext(ctx context.Context, job *installJob, installer, udid string, network bool) {
 	wireless := network || deviceAnswersOverNetwork(udid)
 
+	// A package from the library keeps the app's name, and the Windows installer
+	// cannot open a name with non-ASCII characters (see gui_install_path.go).
+	// Falling back to the original path keeps a failing copy from blocking an
+	// install that would have worked anyway.
+	installPath := job.FilePath
+	if path, cleanup, err := libraryInstallPath(job.FilePath, runtime.GOOS == "windows"); err == nil {
+		installPath = path
+		defer cleanup()
+	}
+
 	message := "Подключение и установка .IPA на устройство..."
 	if wireless {
 		message = "Подключение по Wi-Fi и установка .IPA..."
@@ -947,7 +957,7 @@ func executeInstallJobContext(ctx context.Context, job *installJob, installer, u
 		deviceSeen = waitForInstallDevice(ctx, job, udid)
 	}
 
-	log, err := runInstallAttempt(ctx, job, installer, udid, network)
+	log, err := runInstallAttempt(ctx, job, installer, udid, network, installPath)
 	attempts := 1
 
 	if err != nil && wireless && ctx.Err() == nil {
@@ -959,7 +969,7 @@ func executeInstallJobContext(ctx context.Context, job *installJob, installer, u
 			attempts = 2
 
 			firstLog := log
-			retryLog, retryErr := runInstallAttempt(ctx, job, installer, udid, network)
+			retryLog, retryErr := runInstallAttempt(ctx, job, installer, udid, network, installPath)
 			log = firstLog + "\n--- повторная попытка ---\n" + retryLog
 			err = retryErr
 		}
@@ -987,8 +997,8 @@ func executeInstallJobContext(ctx context.Context, job *installJob, installer, u
 }
 
 // runInstallAttempt runs the installer once and returns everything it printed.
-func runInstallAttempt(ctx context.Context, job *installJob, installer, udid string, network bool) (string, error) {
-	cmd := exec.CommandContext(ctx, installer, buildInstallArgs(udid, network, job.FilePath)...)
+func runInstallAttempt(ctx context.Context, job *installJob, installer, udid string, network bool, path string) (string, error) {
+	cmd := exec.CommandContext(ctx, installer, buildInstallArgs(udid, network, path)...)
 	cmd.Env = append(os.Environ(), toolEnv()...)
 	// A cancelled install kills the process; without a limit Run could block on
 	// the pipes of a child that refuses to die.
