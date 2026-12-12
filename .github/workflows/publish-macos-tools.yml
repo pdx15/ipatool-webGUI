@@ -47,7 +47,33 @@ jobs:
       - name: Checkout WebGUI repository
         uses: actions/checkout@v4
 
+      - name: Determine the device tools cache key
+        id: tool_key
+        run: |
+          set -euo pipefail
+
+          # The same key the build workflows use, so a bundle that is already
+          # built for this architecture is packed from the cache instead of being
+          # compiled again. A cache miss falls back to the real build below.
+          VERSIONS=$(brew info --json=v2 libimobiledevice ideviceinstaller 2>/dev/null \
+                     | jq -r '[.formulae[].versions.stable] | join("-")' || true)
+          if [ -z "$VERSIONS" ] || [ "$VERSIONS" = "null" ]; then
+            VERSIONS="unknown"
+          fi
+
+          KEY="macos-tools-$(uname -m)-${VERSIONS}-netmuxd-0.4.4"
+          echo "key=${KEY}" >> "$GITHUB_OUTPUT"
+          echo "Device tools cache key: \`${KEY}\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Restore the cached device tools
+        id: tools_cache
+        uses: actions/cache@v4
+        with:
+          path: tools
+          key: ${{ steps.tool_key.outputs.key }}
+
       - name: Build the device tools
+        if: steps.tools_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
 
@@ -111,6 +137,7 @@ jobs:
           codesign --force --sign - "$TOOLS"/*
 
       - name: Bundle netmuxd
+        if: steps.tools_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
 
