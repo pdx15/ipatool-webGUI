@@ -103,6 +103,7 @@
     "install_wifi_steps_2": "कार्ड पर «पेयरिंग» दबाएँ और फ़ोन पर «भरोसा करें» की पुष्टि करें।",
     "install_wifi_steps_3": "«Wi-Fi सिंक» → «चालू करें» दबाएँ।",
     "install_wifi_steps_4": "केबल निकाल दें: स्क्रीन अनलॉक रहने तक फ़ोन नेटवर्क की सूची में बना रहेगा।",
+    "install_wifi_steps_tv": "Apple TV: सेटिंग्स → रिमोट और डिवाइस → Remote App and Devices, फिर डिवाइस कार्ड पर «पेयरिंग» दबाएँ।",
     "install_pair_desc_usb": "फ़ोन पर «इस कंप्यूटर पर भरोसा करें?» की पुष्टि करें; उसके बाद इसका उपयोग हो सकेगा।",
     "wifi_check_advert_pairing": "फ़ोन की घोषणा पेयरिंग रिकॉर्ड से मेल खाती है",
     "wifi_verdict_advert_unpaired": "फ़ोन नेटवर्क पर घोषणा कर रहा है, लेकिन इस कंप्यूटर से पेयर नहीं है, इसलिए उसका UDID पता नहीं चल सकता। उसे केबल से जोड़ें और «पेयरिंग» दबाएँ — फिर netmuxd उसे नेटवर्क पर ढूँढ लेगा (चालू netmuxd स्वयं पुनः आरंभ होगा)।",
@@ -510,7 +511,7 @@
     "library_sort_name": "नाम",
     "library_sort_size": "आकार",
     "library_sort_version": "संस्करण",
-    "library_sort_account": "खाते के अनुसार",
+    "library_filter_account_label": "खाता",
     "library_select_all": "सभी चुनें",
     "library_select_row": "ऐप चुनें",
     "library_selected_count": "{count} चयनित",
@@ -527,6 +528,7 @@
     "library_device_none": "डिवाइस चुनें",
     "library_no_devices": "कोई डिवाइस नहीं मिला — iPhone/iPad को USB या Wi-Fi से जोड़ें",
     "library_empty": "डाउनलोड फ़ोल्डर में अभी कोई .ipa नहीं है",
+    "library_summary_filtered": "दिखाए गए: {total} में से {shown} · {size}",
     "library_count": "फ़ाइलें: {count}",
     "library_unknown_app": "पैकेज",
     "library_install": "इंस्टॉल करें",
@@ -540,6 +542,12 @@
     "library_load_failed": "डाउनलोड फ़ोल्डर पढ़ा नहीं जा सका",
     "library_pkg_hint": ".pkg एक macOS पैकेज है — इसे iPhone/iPad पर इंस्टॉल नहीं किया जा सकता",
     "library_metadata_filename": "नाम फ़ाइल से",
-    "library_metadata_filename_hint": "पैकेज की सामग्री पढ़ी नहीं जा सकी, नाम फ़ाइल नाम से लिया गया है"
+    "library_metadata_filename_hint": "पैकेज की सामग्री पढ़ी नहीं जा सकी, नाम फ़ाइल नाम से लिया गया है",
+    "library_filter_account_all": "सभी खाते",
+    "library_filter_account_none": "खाता नहीं",
+    "library_filter_os_label": "OS",
+    "library_filter_os_all": "सभी OS",
+    "library_filter_os_other": "अन्य",
+    "library_empty_filtered": "फ़िल्टर से कोई पैकेज नहीं मिला"
   }
 }

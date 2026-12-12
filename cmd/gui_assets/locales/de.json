@@ -103,6 +103,7 @@
     "install_wifi_steps_2": "Drücken Sie „Koppeln“ auf der Karte und bestätigen Sie „Vertrauen“ am Telefon.",
     "install_wifi_steps_3": "Drücken Sie „Wi-Fi-Synchronisierung“ → „Einschalten“.",
     "install_wifi_steps_4": "Ziehen Sie das Kabel ab: Das Telefon bleibt im Netzwerk sichtbar, solange der Bildschirm entsperrt ist.",
+    "install_wifi_steps_tv": "Apple TV: Einstellungen → Fernbedienungen und Geräte → Remote App and Devices, dann „Kopplung“ auf der Gerätekarte.",
     "install_pair_desc_usb": "Bestätigen Sie am Telefon die Abfrage „Diesem Computer vertrauen?“; danach lässt es sich verwenden.",
     "wifi_check_advert_pairing": "Die Ankündigung des Telefons passt zu einem Kopplungseintrag",
     "wifi_verdict_advert_unpaired": "Ein Telefon kündigt sich im Netzwerk an, ist aber nicht mit diesem Computer gekoppelt, daher ist seine UDID unbekannt. Verbinden Sie es per Kabel und drücken Sie „Koppeln“ — danach findet netmuxd es im Netzwerk (ein laufendes netmuxd startet selbst neu).",
@@ -510,7 +511,7 @@
     "library_sort_name": "Name",
     "library_sort_size": "Größe",
     "library_sort_version": "Version",
-    "library_sort_account": "Nach Account",
+    "library_filter_account_label": "Account",
     "library_select_all": "Alle auswählen",
     "library_select_row": "App auswählen",
     "library_selected_count": "{count} ausgewählt",
@@ -527,6 +528,7 @@
     "library_device_none": "Gerät auswählen",
     "library_no_devices": "Keine Geräte gefunden — iPhone/iPad per USB oder Wi-Fi verbinden",
     "library_empty": "Im Download-Ordner liegen noch keine .ipa-Dateien",
+    "library_summary_filtered": "Angezeigt: {shown} von {total} · {size}",
     "library_count": "Dateien: {count}",
     "library_unknown_app": "Paket",
     "library_install": "Installieren",
@@ -540,6 +542,12 @@
     "library_load_failed": "Download-Ordner konnte nicht gelesen werden",
     "library_pkg_hint": "Eine .pkg ist ein macOS-Paket — sie lässt sich nicht auf einem iPhone/iPad installieren",
     "library_metadata_filename": "Name aus Datei",
-    "library_metadata_filename_hint": "Der Inhalt des Pakets konnte nicht gelesen werden, der Name stammt aus dem Dateinamen"
+    "library_metadata_filename_hint": "Der Inhalt des Pakets konnte nicht gelesen werden, der Name stammt aus dem Dateinamen",
+    "library_filter_account_all": "Alle Accounts",
+    "library_filter_account_none": "Ohne Account",
+    "library_filter_os_label": "OS",
+    "library_filter_os_all": "Alle OS",
+    "library_filter_os_other": "Sonstige",
+    "library_empty_filtered": "Kein Paket passt zum Filter"
   }
 }

@@ -103,6 +103,7 @@
     "install_wifi_steps_2": "点击卡片上的“配对”，在手机上确认“信任”。",
     "install_wifi_steps_3": "点击“Wi-Fi 同步”→“开启”。",
     "install_wifi_steps_4": "拔掉数据线：只要屏幕保持解锁，手机就会一直出现在网络列表中。",
+    "install_wifi_steps_tv": "Apple TV：“设置 → 遥控器与设备 → Remote App and Devices”，然后在设备卡片上点击“配对”。",
     "install_pair_desc_usb": "请在手机上确认“要信任此电脑吗？”，之后即可使用。",
     "wifi_check_advert_pairing": "手机广播与配对记录匹配",
     "wifi_verdict_advert_unpaired": "手机在网络中广播，但未与本机配对，因此无法取得 UDID。请用数据线连接并点击“配对”，之后 netmuxd 就能在网络中找到它（正在运行的 netmuxd 会自动重启）。",
@@ -510,7 +511,7 @@
     "library_sort_name": "名称",
     "library_sort_size": "大小",
     "library_sort_version": "版本",
-    "library_sort_account": "按账户",
+    "library_filter_account_label": "账户",
     "library_select_all": "全选",
     "library_select_row": "选择应用",
     "library_selected_count": "已选择 {count}",
@@ -527,6 +528,7 @@
     "library_device_none": "选择设备",
     "library_no_devices": "未找到设备 — 请通过 USB 或 Wi-Fi 连接 iPhone/iPad",
     "library_empty": "下载文件夹中还没有 .ipa 文件",
+    "library_summary_filtered": "显示：{shown}/{total} · {size}",
     "library_count": "文件数：{count}",
     "library_unknown_app": "安装包",
     "library_install": "安装",
@@ -540,6 +542,12 @@
     "library_load_failed": "无法读取下载文件夹",
     "library_pkg_hint": ".pkg 是 macOS 安装包，无法安装到 iPhone/iPad",
     "library_metadata_filename": "名称来自文件名",
-    "library_metadata_filename_hint": "无法读取安装包内容，名称取自文件名"
+    "library_metadata_filename_hint": "无法读取安装包内容，名称取自文件名",
+    "library_filter_account_all": "所有账户",
+    "library_filter_account_none": "无账户",
+    "library_filter_os_label": "系统",
+    "library_filter_os_all": "所有系统",
+    "library_filter_os_other": "其他",
+    "library_empty_filtered": "没有符合筛选条件的安装包"
   }
 }

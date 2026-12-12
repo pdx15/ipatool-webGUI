@@ -103,6 +103,7 @@
     "install_wifi_steps_2": "Nhấn «Ghép nối» trên thẻ và xác nhận «Tin cậy» trên điện thoại.",
     "install_wifi_steps_3": "Nhấn «Đồng bộ qua Wi-Fi» → «Bật».",
     "install_wifi_steps_4": "Rút cáp: điện thoại vẫn ở trong danh sách qua mạng khi màn hình đang mở khóa.",
+    "install_wifi_steps_tv": "Apple TV: Cài đặt → Tay điều khiển và thiết bị → Remote App and Devices, sau đó nhấn «Ghép nối» trên thẻ thiết bị.",
     "install_pair_desc_usb": "Xác nhận «Tin cậy máy tính này?» trên điện thoại; sau đó có thể sử dụng.",
     "wifi_check_advert_pairing": "Quảng bá của điện thoại khớp với bản ghi ghép nối",
     "wifi_verdict_advert_unpaired": "Điện thoại quảng bá trên mạng nhưng chưa ghép nối với máy này nên không thể biết UDID. Hãy cắm cáp và nhấn «Ghép nối» — sau đó netmuxd sẽ tìm thấy nó qua mạng (netmuxd đang chạy sẽ tự khởi động lại).",
@@ -510,7 +511,7 @@
     "library_sort_name": "Tên",
     "library_sort_size": "Kích thước",
     "library_sort_version": "Phiên bản",
-    "library_sort_account": "Theo tài khoản",
+    "library_filter_account_label": "Tài khoản",
     "library_select_all": "Chọn tất cả",
     "library_select_row": "Chọn ứng dụng",
     "library_selected_count": "Đã chọn {count}",
@@ -527,6 +528,7 @@
     "library_device_none": "Chọn thiết bị",
     "library_no_devices": "Không tìm thấy thiết bị — hãy kết nối iPhone/iPad qua USB hoặc Wi-Fi",
     "library_empty": "Thư mục tải xuống chưa có tệp .ipa nào",
+    "library_summary_filtered": "Hiển thị: {shown}/{total} · {size}",
     "library_count": "Số tệp: {count}",
     "library_unknown_app": "Gói cài đặt",
     "library_install": "Cài đặt",
@@ -540,6 +542,12 @@
     "library_load_failed": "Không đọc được thư mục tải xuống",
     "library_pkg_hint": ".pkg là gói cài đặt cho macOS — không thể cài lên iPhone/iPad",
     "library_metadata_filename": "Tên lấy từ tệp",
-    "library_metadata_filename_hint": "Không đọc được nội dung gói, tên được lấy từ tên tệp"
+    "library_metadata_filename_hint": "Không đọc được nội dung gói, tên được lấy từ tên tệp",
+    "library_filter_account_all": "Tất cả tài khoản",
+    "library_filter_account_none": "Không có tài khoản",
+    "library_filter_os_label": "Hệ điều hành",
+    "library_filter_os_all": "Tất cả hệ điều hành",
+    "library_filter_os_other": "Khác",
+    "library_empty_filtered": "Không có gói nào khớp bộ lọc"
   }
 }

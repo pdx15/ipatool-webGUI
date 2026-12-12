@@ -103,6 +103,7 @@
     "install_wifi_steps_2": "Pulsa «Emparejar» en la tarjeta y confirma «Confiar» en el teléfono.",
     "install_wifi_steps_3": "Pulsa «Sincronización por Wi-Fi» → «Activar».",
     "install_wifi_steps_4": "Desconecta el cable: el teléfono seguirá en la lista por la red mientras la pantalla esté desbloqueada.",
+    "install_wifi_steps_tv": "Apple TV: Ajustes → Mandos y dispositivos → Remote App and Devices y luego «Emparejar» en la tarjeta del dispositivo.",
     "install_pair_desc_usb": "Confirma en el teléfono el aviso «¿Confiar en este ordenador?»; después podrás usarlo.",
     "wifi_check_advert_pairing": "El anuncio del teléfono coincide con un registro de emparejamiento",
     "wifi_verdict_advert_unpaired": "Un teléfono se anuncia en la red pero no está emparejado con este equipo, así que su UDID no se puede conocer. Conéctalo con el cable y pulsa «Emparejar»; después netmuxd lo encuentra por la red (si netmuxd está en marcha, se reinicia solo).",
@@ -510,7 +511,7 @@
     "library_sort_name": "Nombre",
     "library_sort_size": "Tamaño",
     "library_sort_version": "Versión",
-    "library_sort_account": "Por cuenta",
+    "library_filter_account_label": "Cuenta",
     "library_select_all": "Seleccionar todo",
     "library_select_row": "Seleccionar app",
     "library_selected_count": "{count} seleccionados",
@@ -527,6 +528,7 @@
     "library_device_none": "Elige un dispositivo",
     "library_no_devices": "No se encontraron dispositivos: conecta un iPhone/iPad por USB o Wi-Fi",
     "library_empty": "Aún no hay archivos .ipa en la carpeta de descargas",
+    "library_summary_filtered": "Mostrados {shown} de {total} · {size}",
     "library_count": "Archivos: {count}",
     "library_unknown_app": "Paquete",
     "library_install": "Instalar",
@@ -540,6 +542,12 @@
     "library_load_failed": "No se pudo leer la carpeta de descargas",
     "library_pkg_hint": "Un .pkg es un paquete de macOS: no se puede instalar en un iPhone/iPad",
     "library_metadata_filename": "Nombre del archivo",
-    "library_metadata_filename_hint": "No se pudo leer el contenido del paquete, así que el nombre proviene del archivo"
+    "library_metadata_filename_hint": "No se pudo leer el contenido del paquete, así que el nombre proviene del archivo",
+    "library_filter_account_all": "Todas las cuentas",
+    "library_filter_account_none": "Sin cuenta",
+    "library_filter_os_label": "SO",
+    "library_filter_os_all": "Todos los SO",
+    "library_filter_os_other": "Otros",
+    "library_empty_filtered": "Ningún paquete coincide con el filtro"
   }
 }

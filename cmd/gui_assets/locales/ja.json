@@ -103,6 +103,7 @@
     "install_wifi_steps_2": "カードの「ペアリング」を押し、端末で「信頼」を承認します。",
     "install_wifi_steps_3": "「Wi-Fi 同期」→「オンにする」を押します。",
     "install_wifi_steps_4": "ケーブルを外します。画面のロックを解除している間は、ネットワーク上に表示され続けます。",
+    "install_wifi_steps_tv": "Apple TV:「設定 → リモコンとデバイス → Remote App and Devices」を開き、デバイスカードの「ペアリング」を押します。",
     "install_pair_desc_usb": "端末で「このコンピュータを信頼しますか？」を承認してください。その後で利用できます。",
     "wifi_check_advert_pairing": "端末の告知はペアリング記録と一致しています",
     "wifi_verdict_advert_unpaired": "端末はネットワークに告知していますが、このコンピューターとペアリングされていないため UDID が分かりません。ケーブルで接続して「ペアリング」を押してください。その後 netmuxd がネットワーク上で見つけます（起動中の netmuxd は自動で再起動します）。",
@@ -510,7 +511,7 @@
     "library_sort_name": "名前",
     "library_sort_size": "サイズ",
     "library_sort_version": "バージョン",
-    "library_sort_account": "アカウント順",
+    "library_filter_account_label": "アカウント",
     "library_select_all": "すべて選択",
     "library_select_row": "アプリを選択",
     "library_selected_count": "{count} 件選択",
@@ -527,6 +528,7 @@
     "library_device_none": "デバイスを選択",
     "library_no_devices": "デバイスが見つかりません — iPhone/iPad を USB または Wi-Fi で接続してください",
     "library_empty": "ダウンロードフォルダに .ipa はまだありません",
+    "library_summary_filtered": "表示: {total} 件中 {shown} 件 · {size}",
     "library_count": "ファイル数: {count}",
     "library_unknown_app": "パッケージ",
     "library_install": "インストール",
@@ -540,6 +542,12 @@
     "library_load_failed": "ダウンロードフォルダを読み取れませんでした",
     "library_pkg_hint": ".pkg は macOS 用のパッケージのため、iPhone/iPad にはインストールできません",
     "library_metadata_filename": "ファイル名から取得",
-    "library_metadata_filename_hint": "パッケージの内容を読み取れなかったため、名前はファイル名から取得しました"
+    "library_metadata_filename_hint": "パッケージの内容を読み取れなかったため、名前はファイル名から取得しました",
+    "library_filter_account_all": "すべてのアカウント",
+    "library_filter_account_none": "アカウントなし",
+    "library_filter_os_label": "OS",
+    "library_filter_os_all": "すべての OS",
+    "library_filter_os_other": "その他",
+    "library_empty_filtered": "フィルターに一致するパッケージがありません"
   }
 }

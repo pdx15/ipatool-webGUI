@@ -831,9 +831,14 @@
             <option value="name" data-i18n="library_sort_name">По названию</option>
             <option value="size" data-i18n="library_sort_size">По размеру</option>
             <option value="version" data-i18n="library_sort_version">По версии</option>
-            <option value="account" data-i18n="library_sort_account">По аккаунту</option>
           </select>
           <button class="btn btn-outline btn-sm library-order-btn" id="library-order-btn" onclick="toggleLibraryOrder()" data-i18n-title="library_order_toggle">↓</button>
+
+          <label class="library-label" for="library-account-filter" data-i18n="library_filter_account_label">Аккаунт</label>
+          <select id="library-account-filter" class="library-select" onchange="setLibraryAccountFilter(this.value)"></select>
+
+          <label class="library-label" for="library-os-filter" data-i18n="library_filter_os_label">ОС</label>
+          <select id="library-os-filter" class="library-select" onchange="setLibraryOSFilter(this.value)"></select>
 
           <label class="library-label" for="library-device" data-i18n="library_device_label">Устройство</label>
           <select id="library-device" class="library-select" onchange="setLibraryDevice(this.value)"></select>
@@ -860,7 +865,7 @@
         <div id="library-list" class="library-list"></div>
 
         <div id="library-empty" class="empty-state-mini" style="display:none">
-          <p class="text-secondary" data-i18n="library_empty">В папке загрузок пока нет .IPA</p>
+          <p id="library-empty-text" class="text-secondary" data-i18n="library_empty">В папке загрузок пока нет .IPA</p>
         </div>
       </div>
     </section>
@@ -893,7 +898,7 @@
 
           <p id="install-network-hint" class="install-network-hint" data-i18n="install_network_hint">Устройства по Wi-Fi находятся автоматически: включите синхронизацию по Wi-Fi для iPhone/iPad или переведите Apple TV в режим сопряжения.</p>
 
-          <div id="install-wifi-steps" class="install-wifi-steps" style="display:none">
+          <div id="install-wifi-steps" class="install-wifi-steps">
             <div class="install-wifi-steps-title" data-i18n="install_wifi_steps_title">Установка по Wi-Fi: короткая настройка</div>
             <ol>
               <li data-i18n="install_wifi_steps_1">Подключите телефон кабелем и разблокируйте экран.</li>
@@ -901,6 +906,7 @@
               <li data-i18n="install_wifi_steps_3">Нажмите «Wi-Fi-синхронизация» → «Включить».</li>
               <li data-i18n="install_wifi_steps_4">Отключите кабель: телефон останется в списке по сети, пока экран разблокирован.</li>
             </ol>
+            <p class="install-wifi-steps-note" data-i18n="install_wifi_steps_tv">Apple TV: «Настройки → Пульты и устройства → Remote App and Devices», затем «Сопряжение» на карточке приставки.</p>
           </div>
 
           <button type="button" class="btn btn-outline btn-sm install-wifi-debug-btn" onclick="toggleWifiDebug()">

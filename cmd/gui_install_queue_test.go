@@ -397,12 +397,12 @@ func TestLibraryPrefersThePackageAccountOverTheFileName(t *testing.T) {
 	}
 }
 
-func TestSortLibraryItemsByAccount(t *testing.T) {
+func TestSortLibraryItemsIgnoresTheAccount(t *testing.T) {
 	items := []libraryItem{
-		{FileName: "b.ipa", DisplayName: "Bravo", Account: "zed@example.com"},
-		{FileName: "c.ipa", DisplayName: "Charlie", Account: "amy@example.com"},
-		{FileName: "a.ipa", DisplayName: "Alpha"},
-		{FileName: "d.ipa", DisplayName: "Delta", Account: "Amy@example.com"},
+		{FileName: "b.ipa", DisplayName: "Bravo", Account: "zed@example.com", ModifiedAt: 2},
+		{FileName: "c.ipa", DisplayName: "Charlie", Account: "amy@example.com", ModifiedAt: 3},
+		{FileName: "a.ipa", DisplayName: "Alpha", ModifiedAt: 1},
+		{FileName: "d.ipa", DisplayName: "Delta", Account: "Amy@example.com", ModifiedAt: 4},
 	}
 
 	names := func(list []libraryItem) []string {
@@ -414,20 +414,14 @@ func TestSortLibraryItemsByAccount(t *testing.T) {
 		return result
 	}
 
+	// Sorting by the Apple ID grouped unrelated packages together; the account is
+	// a filter now, so a stored or bookmarked "account" order must fall back to
+	// the modification date instead of quietly keeping the old behaviour.
 	sorted := append([]libraryItem(nil), items...)
 	sortLibraryItems(sorted, "account", "asc")
 
-	// Accounts compare case-insensitively, ties fall back to the app name and a
-	// package without an account sorts last.
-	if got := strings.Join(names(sorted), ","); got != "Charlie,Delta,Bravo,Alpha" {
-		t.Fatalf("ascending account sort = %s", got)
-	}
-
-	desc := append([]libraryItem(nil), items...)
-	sortLibraryItems(desc, "account", "desc")
-
-	if got := strings.Join(names(desc), ","); got != "Alpha,Bravo,Delta,Charlie" {
-		t.Fatalf("descending account sort = %s", got)
+	if got := strings.Join(names(sorted), ","); got != "Alpha,Bravo,Charlie,Delta" {
+		t.Fatalf("account sort = %s, want the date order", got)
 	}
 }
 

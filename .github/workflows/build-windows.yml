@@ -141,7 +141,7 @@ jobs:
             exit 1
           fi
           GOOS=windows go build ./...
-          go test ./cmd/ -run 'TestRenameDownloaded|TestMacOSSupportsSystemTrust|TestMetadata|TestIsTransientAppleError|TestVersionMetadataCache|TestPersistVersionMetadataCache|TestRememberVersionMetadata|TestEmbeddedLocalesAreValid|TestDocsLocalesAreValid|TestHandleLocaleAsset|TestParsePairToolHelp|TestParseDeviceUDIDList|TestBuildPairArgs|TestBuildInstallArgs|TestInstallDevicePlatform|TestIsTruthyFormValue|TestPairLogWriter|TestPairJobTracker|TestConsolePairJob|TestSummarizePairError|TestManualPairCommand|TestLastLogLine|TestNetworkDeviceFieldsAreSerialised|TestPairingJobLifecycle|TestNetworkDeviceDetection' -count=1
+          go test ./cmd/ -run 'TestRenameDownloaded|TestMacOSSupportsSystemTrust|TestMetadata|TestIsTransientAppleError|TestVersionMetadataCache|TestPersistVersionMetadataCache|TestRememberVersionMetadata|TestEmbeddedLocalesAreValid|TestDocsLocalesAreValid|TestHandleLocaleAsset|TestParsePairToolHelp|TestParseDeviceUDIDList|TestBuildPairArgs|TestBuildInstallArgs|TestInstallDevicePlatform|TestIsTruthyFormValue|TestPairLogWriter|TestPairJobTracker|TestConsolePairJob|TestSummarizePairError|TestManualPairCommand|TestLastLogLine|TestNetworkDeviceFieldsAreSerialised|TestPairingJobLifecycle|TestNetworkDeviceDetection|TestSortLibraryItems|TestParseLibraryFileName|TestListLibraryItems' -count=1
 
       - name: Verify package range reads stay off the Store emulator
         run: |

@@ -1737,8 +1737,25 @@ body {
 /* INSTALL .IPA TO IOS DEVICE */
 .install-layout {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  /* Two columns that use the width of the window. minmax(0, ...) keeps the
+     columns independent of the content: with the old minmax(340px, 1fr) tracks a
+     long command, a device list or a diagnostic line could pin one column to its
+     own min-content width and leave the neighbour as a narrow strip. */
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: start;
   gap: 20px;
+}
+
+/* Grid items default to min-width: auto, which lets content push the column
+   wider than its share; the cards scroll or wrap inside instead. */
+.install-layout > .card {
+  min-width: 0;
+}
+
+@media (max-width: 1080px) {
+  .install-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .install-devices-grid {
@@ -2566,6 +2583,11 @@ body {
   color: var(--text-muted);
 }
 
+.install-network-hint,
+#install-network-issue-text {
+  overflow-wrap: anywhere;
+}
+
 .install-wifi-steps {
   margin-top: 14px;
   padding: 12px 14px;
@@ -2590,6 +2612,15 @@ body {
 
 .install-wifi-steps li + li {
   margin-top: 4px;
+}
+
+/* The Apple TV line covers the device next to the phone, so it sits under the
+   numbered steps with a hairline instead of becoming a fifth step. */
+.install-wifi-steps-note {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-color);
+  color: var(--text-muted);
 }
 
 .install-device-badge {

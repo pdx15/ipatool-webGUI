@@ -2767,13 +2767,25 @@ function stopQueuePolling() {
 // that was just downloaded can be installed again with one click instead of
 // being uploaded through the browser.
 
-const LIBRARY_SORTS = ['date', 'name', 'size', 'version', 'account'];
+const LIBRARY_SORTS = ['date', 'name', 'size', 'version'];
+
+// Sorting by account made the list jump between unrelated packages; the account
+// is a filter instead. Packages without a record use this sentinel value, so the
+// filter can tell "no account" from "no filter".
+const LIBRARY_NO_ACCOUNT = '__none__';
+
+// OS families the filter offers, in the order the select shows them.
+const LIBRARY_OS_FAMILIES = ['ios', 'tvos', 'macos', 'other'];
 
 const libraryState = {
   items: [],
   directory: '',
-  sort: localStorage.getItem('ipatool_library_sort') || 'date',
+  sort: LIBRARY_SORTS.indexOf(localStorage.getItem('ipatool_library_sort')) >= 0
+    ? localStorage.getItem('ipatool_library_sort')
+    : 'date',
   order: localStorage.getItem('ipatool_library_order') || 'desc',
+  account: localStorage.getItem('ipatool_library_account') || '',
+  os: localStorage.getItem('ipatool_library_os') || '',
   device: localStorage.getItem('ipatool_library_device') || '',
   selected: new Set(),
   loading: false,
@@ -2808,18 +2820,6 @@ function sortLibraryItems(items) {
       case 'version':
         result = String(a.version || '').localeCompare(String(b.version || ''), undefined, { numeric: true });
         break;
-      case 'account': {
-        // Packages without a known account sort last in ascending order.
-        const leftAccount = String(a.account || '');
-        const rightAccount = String(b.account || '');
-        if (!leftAccount !== !rightAccount) {
-          result = leftAccount ? -1 : 1;
-        } else if (leftAccount) {
-          result = leftAccount.localeCompare(rightAccount, undefined, { sensitivity: 'base' });
-        }
-        if (result === 0) result = libraryItemName(a).localeCompare(libraryItemName(b), undefined, { sensitivity: 'base' });
-        break;
-      }
       default:
         result = (a.modifiedAt || 0) - (b.modifiedAt || 0);
     }
@@ -2827,6 +2827,38 @@ function sortLibraryItems(items) {
     return result * factor;
   });
   return sorted;
+}
+
+// The OS of a package is read from the platform the package reports (.pkg is
+// macOS by definition), so one filter covers both the archive metadata and the
+// file name fallback.
+function libraryOSFamily(item) {
+  const platform = String(item.platform || '').toLowerCase();
+  if (platform.indexOf('mac') >= 0 || String(item.extension || '').toLowerCase() === '.pkg') return 'macos';
+  if (platform.indexOf('tv') >= 0) return 'tvos';
+  if (platform.indexOf('phone') >= 0 || platform.indexOf('pad') >= 0) return 'ios';
+  if (platform === 'ios' || platform === 'ipados') return 'ios';
+  return 'other';
+}
+
+function libraryOSLabel(family) {
+  switch (family) {
+    case 'ios': return 'iOS / iPadOS';
+    case 'tvos': return 'tvOS';
+    case 'macos': return 'macOS';
+    default: return batchText('library_filter_os_other');
+  }
+}
+
+// Both filters only hide rows: the folder stays intact, so clearing a filter
+// brings the packages straight back.
+function libraryMatchesFilters(item) {
+  if (libraryState.account) {
+    const account = String(item.account || '');
+    if (libraryState.account === LIBRARY_NO_ACCOUNT ? account !== '' : account !== libraryState.account) return false;
+  }
+  if (libraryState.os && libraryOSFamily(item) !== libraryState.os) return false;
+  return true;
 }
 
 async function refreshLibrary(reportErrors = false) {
@@ -2870,19 +2902,42 @@ function renderLibrary() {
 
   if (directoryEl) directoryEl.textContent = libraryState.directory || '';
 
-  const items = sortLibraryItems(libraryState.items);
+  renderLibraryFilters();
+
+  const total = libraryState.items.length;
+  const items = libraryVisibleItems();
   const totalBytes = items.reduce((sum, item) => sum + (item.sizeBytes || 0), 0);
 
   if (summaryEl) {
-    summaryEl.textContent = items.length
-      ? `${batchText('library_count', { count: items.length })} · ${formatBytes(totalBytes)}`
-      : '';
+    if (!items.length) {
+      summaryEl.textContent = '';
+    } else if (items.length === total) {
+      summaryEl.textContent = `${batchText('library_count', { count: total })} · ${formatBytes(totalBytes)}`;
+    } else {
+      // A filter is on: say how much of the folder is on screen, and how big
+      // that part is, so nobody mistakes it for the whole library.
+      summaryEl.textContent = batchText('library_summary_filtered', {
+        shown: items.length,
+        total,
+        size: formatBytes(totalBytes)
+      });
+    }
   }
 
-  if (emptyEl) emptyEl.style.display = items.length === 0 ? 'block' : 'none';
+  if (emptyEl) {
+    const filtersActive = !!(libraryState.account || libraryState.os);
+    emptyEl.style.display = items.length === 0 ? 'block' : 'none';
+    const emptyText = document.getElementById('library-empty-text');
+    if (emptyText) {
+      const key = filtersActive && total > 0 ? 'library_empty_filtered' : 'library_empty';
+      emptyText.setAttribute('data-i18n', key);
+      emptyText.textContent = batchText(key);
+    }
+  }
 
-  // A package that disappeared from the folder cannot stay selected.
-  const available = new Set(items.map(item => item.fileName));
+  // A package that disappeared from the folder cannot stay selected; a filter
+  // must not drop the selection of rows it merely hides.
+  const available = new Set(libraryState.items.map(item => item.fileName));
   libraryState.selected.forEach(fileName => {
     if (!available.has(fileName)) libraryState.selected.delete(fileName);
   });
@@ -2894,9 +2949,62 @@ function renderLibrary() {
   updateLibrarySelectionUI();
 }
 
-// Items of the current sort order, i.e. what the list shows right now.
+// The selects are rebuilt from the folder contents, so the account list follows
+// what is actually on disk instead of a stored history of accounts.
+function renderLibraryFilters() {
+  const accountSelect = document.getElementById('library-account-filter');
+  const osSelect = document.getElementById('library-os-filter');
+  const items = libraryState.items;
+
+  if (accountSelect) {
+    const accounts = Array.from(new Set(items.map(item => String(item.account || '')).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    const hasUnknown = items.some(item => !item.account);
+
+    // A saved account whose only package was deleted must not hide everything.
+    if (libraryState.account && libraryState.account !== LIBRARY_NO_ACCOUNT && accounts.indexOf(libraryState.account) < 0) {
+      libraryState.account = '';
+      localStorage.removeItem('ipatool_library_account');
+    }
+    if (libraryState.account === LIBRARY_NO_ACCOUNT && !hasUnknown) {
+      libraryState.account = '';
+      localStorage.removeItem('ipatool_library_account');
+    }
+
+    accountSelect.innerHTML = '';
+    accountSelect.appendChild(libraryFilterOption(batchText('library_filter_account_all'), ''));
+    accounts.forEach(account => accountSelect.appendChild(libraryFilterOption(account, account)));
+    if (hasUnknown) {
+      accountSelect.appendChild(libraryFilterOption(batchText('library_filter_account_none'), LIBRARY_NO_ACCOUNT));
+    }
+    accountSelect.value = libraryState.account;
+  }
+
+  if (osSelect) {
+    const families = LIBRARY_OS_FAMILIES.filter(family => items.some(item => libraryOSFamily(item) === family));
+
+    if (libraryState.os && families.indexOf(libraryState.os) < 0) {
+      libraryState.os = '';
+      localStorage.removeItem('ipatool_library_os');
+    }
+
+    osSelect.innerHTML = '';
+    osSelect.appendChild(libraryFilterOption(batchText('library_filter_os_all'), ''));
+    families.forEach(family => osSelect.appendChild(libraryFilterOption(libraryOSLabel(family), family)));
+    osSelect.value = libraryState.os;
+  }
+}
+
+function libraryFilterOption(label, value) {
+  const option = document.createElement('option');
+  option.value = value;
+  option.textContent = label;
+  return option;
+}
+
+// Items after the filters and in the sort order, i.e. what the list shows now.
 function libraryVisibleItems() {
-  return sortLibraryItems(libraryState.items);
+  return sortLibraryItems(libraryState.items.filter(libraryMatchesFilters));
 }
 
 function libraryInstallableItems(items = libraryVisibleItems()) {
@@ -2986,6 +3094,26 @@ function setLibrarySort(value) {
 function toggleLibraryOrder() {
   libraryState.order = libraryState.order === 'asc' ? 'desc' : 'asc';
   localStorage.setItem('ipatool_library_order', libraryState.order);
+  renderLibrary();
+}
+
+function setLibraryAccountFilter(account) {
+  libraryState.account = account || '';
+  if (libraryState.account) {
+    localStorage.setItem('ipatool_library_account', libraryState.account);
+  } else {
+    localStorage.removeItem('ipatool_library_account');
+  }
+  renderLibrary();
+}
+
+function setLibraryOSFilter(family) {
+  libraryState.os = family || '';
+  if (libraryState.os) {
+    localStorage.setItem('ipatool_library_os', libraryState.os);
+  } else {
+    localStorage.removeItem('ipatool_library_os');
+  }
   renderLibrary();
 }
 
@@ -4409,14 +4537,11 @@ function renderInstallDevices() {
   const networkHint = document.getElementById('install-network-hint');
   const networkMissing = document.getElementById('install-network-missing');
 
-  // The four steps are the whole Wi-Fi setup, so they belong next to the device
-  // list rather than behind the diagnostic panel. Once every device is paired
-  // there is nothing left to explain.
+  // The four steps are the whole Wi-Fi setup, so they stay next to the device
+  // list all the time: a short reminder is cheaper than opening the diagnostic
+  // panel every time a phone is added, and it costs one small block.
   const wifiSteps = document.getElementById('install-wifi-steps');
-  if (wifiSteps) {
-    const needsSetup = devices.length === 0 || devices.some(dev => !dev.paired);
-    wifiSteps.style.display = needsSetup ? 'block' : 'none';
-  }
+  if (wifiSteps) wifiSteps.style.display = 'block';
 
   const networkTools = installState.network || null;
   const pairToolMissing = !!(networkTools && networkTools.pairTool && networkTools.pairTool.found === false);

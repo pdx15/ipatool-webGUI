@@ -104,6 +104,9 @@ func TestSortLibraryItems(t *testing.T) {
 		{sortBy: "date", order: "asc", want: []string{"Charlie", "Bravo", "Alpha"}},
 		{sortBy: "date", want: []string{"Alpha", "Bravo", "Charlie"}},
 		{sortBy: "", order: "asc", want: []string{"Charlie", "Bravo", "Alpha"}},
+		// The account is a filter now; an old link or a saved preference that
+		// still asks for it must fall back to the date instead of failing.
+		{sortBy: "account", order: "asc", want: []string{"Charlie", "Bravo", "Alpha"}},
 	}
 
 	for _, test := range cases {

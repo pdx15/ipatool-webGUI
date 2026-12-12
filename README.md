@@ -44,8 +44,8 @@ upstream `ipatool` maintainers.
   version, minimum OS, size, date and the **Apple ID that bought the package**
   read from `iTunesMetadata.plist` inside the `.ipa` (a package without it falls
   back to the account suffix of the file name and is flagged as such), sorting
-  by name, date, size, version or **account**, checkboxes with "install
-  selected"/"install all", one-click install to the selected device and file
+  by name, date, size or version, **filters by account and by OS**, checkboxes
+  with "install selected"/"install all", one-click install to the selected device and file
   removal. Installing from the library does not upload the package to the
   browser again and does not delete it afterwards.
 - **Install queue:** every install — an upload from the install tab, a single

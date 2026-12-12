@@ -50,7 +50,8 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
 7. **Local `.IPA` Library:**
    - A dedicated tab lists every `.ipa`/`.pkg` of the download folder with the app name, version, minimum OS, size and date read from the package itself.
    - The **account** of a package comes from `iTunesMetadata.plist` inside the `.ipa` (the `apple-id` ipatool writes when downloading), so it stays correct after a rename; a package without that file falls back to the account suffix of its name and says so. Each row shows the account as a 👤 badge.
-   - Sort by name, date, size, version or **account**; the direction is toggled with ↑/↓ and remembered between launches. Packages without an account sort last.
+   - Sort by name, date, size or version; the direction is toggled with ↑/↓ and remembered between launches.
+   - Filter by **account** (including "no account") and by **OS** (iOS/iPadOS, tvOS, macOS, other) next to the sort select. Both filters only hide rows; the summary says how many of the packages are shown, and the filters are remembered between launches.
    - **Multi-select:** tick the packages (or use "Select all") and press **Install selected**, or press **Install all** to queue the whole library — handy after a mass dump.
    - **One-click install** to the selected device: the package is already on disk, so nothing is uploaded to the browser again and the file is kept after the install.
    - Remove a package from the folder with confirmation. A `.pkg` (a macOS app) is listed but cannot be installed on an iPhone/iPad.

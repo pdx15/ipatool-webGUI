@@ -103,6 +103,7 @@
     "install_wifi_steps_2": "Нажмите «Сопряжение» на карточке и подтвердите «Доверять» на телефоне.",
     "install_wifi_steps_3": "Нажмите «Wi-Fi-синхронизация» → «Включить».",
     "install_wifi_steps_4": "Отключите кабель: телефон останется в списке по сети, пока экран разблокирован.",
+    "install_wifi_steps_tv": "Apple TV: «Настройки → Пульты и устройства → Remote App and Devices», затем «Сопряжение» на карточке приставки.",
     "install_pair_desc_usb": "Подтвердите на телефоне запрос «Доверять этому компьютеру?» — после этого с ним можно работать.",
     "wifi_check_advert_pairing": "Объявление телефона совпало с записью сопряжения",
     "wifi_verdict_advert_unpaired": "Телефон объявляется в сети, но не сопряжён с этим компьютером — UDID взять неоткуда. Подключите его кабелем и нажмите «Сопряжение»: после этого netmuxd найдёт его по сети (запущенный netmuxd перезапустится сам).",
@@ -510,7 +511,7 @@
     "library_sort_name": "По названию",
     "library_sort_size": "По размеру",
     "library_sort_version": "По версии",
-    "library_sort_account": "По аккаунту",
+    "library_filter_account_label": "Аккаунт",
     "library_select_all": "Выбрать все",
     "library_select_row": "Выбрать приложение",
     "library_selected_count": "Выбрано: {count}",
@@ -527,6 +528,7 @@
     "library_device_none": "Выберите устройство",
     "library_no_devices": "Устройства не найдены — подключите iPhone/iPad по USB или Wi-Fi",
     "library_empty": "В папке загрузок пока нет .ipa",
+    "library_summary_filtered": "Показано: {shown} из {total} · {size}",
     "library_count": "Файлов: {count}",
     "library_unknown_app": "Пакет",
     "library_install": "Установить",
@@ -540,6 +542,12 @@
     "library_load_failed": "Не удалось прочитать папку загрузок",
     "library_pkg_hint": "Файл .pkg — это пакет для macOS, его нельзя установить на iPhone/iPad",
     "library_metadata_filename": "Имя из файла",
-    "library_metadata_filename_hint": "Содержимое пакета прочитать не удалось, имя взято из названия файла"
+    "library_metadata_filename_hint": "Содержимое пакета прочитать не удалось, имя взято из названия файла",
+    "library_filter_account_all": "Все аккаунты",
+    "library_filter_account_none": "Без аккаунта",
+    "library_filter_os_label": "ОС",
+    "library_filter_os_all": "Все ОС",
+    "library_filter_os_other": "Другое",
+    "library_empty_filtered": "Под фильтр не попал ни один пакет"
   }
 }

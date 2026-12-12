@@ -103,6 +103,7 @@
     "install_wifi_steps_2": "Press Pairing on the card and confirm \"Trust\" on the phone.",
     "install_wifi_steps_3": "Press Wi-Fi syncing → Turn on.",
     "install_wifi_steps_4": "Unplug the cable: the phone stays in the list over the network while its screen is unlocked.",
+    "install_wifi_steps_tv": "Apple TV: Settings → Remotes and Devices → Remote App and Devices, then “Pair” on the device card.",
     "install_pair_desc_usb": "Confirm the \"Trust this computer?\" prompt on the phone; after that it can be used.",
     "wifi_check_advert_pairing": "The phone in the advertisement matches a pairing record",
     "wifi_verdict_advert_unpaired": "A phone announces itself on the network but is not paired with this computer, so its UDID cannot be known. Connect it with a cable and press Pairing — after that netmuxd finds it over the network (a running netmuxd restarts by itself).",
@@ -510,7 +511,7 @@
     "library_sort_name": "Name",
     "library_sort_size": "Size",
     "library_sort_version": "Version",
-    "library_sort_account": "By account",
+    "library_filter_account_label": "Account",
     "library_select_all": "Select all",
     "library_select_row": "Select app",
     "library_selected_count": "{count} selected",
@@ -527,6 +528,7 @@
     "library_device_none": "Choose a device",
     "library_no_devices": "No devices found — connect an iPhone/iPad over USB or Wi-Fi",
     "library_empty": "There are no .ipa files in the download folder yet",
+    "library_summary_filtered": "Showing {shown} of {total} · {size}",
     "library_count": "Files: {count}",
     "library_unknown_app": "Package",
     "library_install": "Install",
@@ -540,6 +542,12 @@
     "library_load_failed": "Failed to read the download folder",
     "library_pkg_hint": "A .pkg is a macOS package — it cannot be installed on an iPhone/iPad",
     "library_metadata_filename": "Name from file",
-    "library_metadata_filename_hint": "The package contents could not be read, so the name comes from the file name"
+    "library_metadata_filename_hint": "The package contents could not be read, so the name comes from the file name",
+    "library_filter_account_all": "All accounts",
+    "library_filter_account_none": "No account",
+    "library_filter_os_label": "OS",
+    "library_filter_os_all": "All OS",
+    "library_filter_os_other": "Other",
+    "library_empty_filtered": "No package matches the filter"
   }
 }

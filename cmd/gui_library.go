@@ -357,22 +357,6 @@ func sortLibraryItems(items []libraryItem, sortBy, order string) {
 			}
 
 			return a.FileName < b.FileName
-		case "account":
-			// Packages without a known account sort last in ascending order.
-			left, right := strings.ToLower(a.Account), strings.ToLower(b.Account)
-			if left == "" {
-				left = "~"
-			}
-
-			if right == "" {
-				right = "~"
-			}
-
-			if left != right {
-				return left < right
-			}
-
-			return strings.ToLower(a.DisplayName) < strings.ToLower(b.DisplayName)
 		case "version":
 			return a.Version < b.Version
 		case "date":
