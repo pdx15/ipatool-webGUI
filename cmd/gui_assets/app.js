@@ -4644,7 +4644,13 @@ ${report.listError}`);
     body.appendChild(pre);
   }
 
-  const hints = ['wifi_hint_ios', 'wifi_hint_network', `wifi_hint_${report.hostOS || 'linux'}`];
+  const hints = [
+    'wifi_hint_unlock',
+    'wifi_hint_ios',
+    'wifi_hint_network',
+    'wifi_hint_service',
+    `wifi_hint_${report.hostOS || 'linux'}`,
+  ];
   const list = document.createElement('ul');
   list.className = 'wifi-debug-hints';
   hints.forEach(key => {

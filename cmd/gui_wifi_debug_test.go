@@ -419,7 +419,7 @@ exit 0
 		checks[check.ID] = check
 	}
 
-	for _, id := range []string{"wifi_check_advert_tcp", "wifi_check_local_list"} {
+	for _, id := range []string{"wifi_check_advert_host", "wifi_check_local_list"} {
 		if _, ok := checks[id]; !ok {
 			t.Fatalf("check %q is missing", id)
 		}
@@ -453,7 +453,6 @@ func TestWifiDebugVerdictNamesTheBrokenLink(t *testing.T) {
 		ok("wifi_check_advert"),
 		ok("wifi_check_advert_host"),
 		ok("wifi_check_advert_ipv4"),
-		ok("wifi_check_advert_tcp"),
 		bad("wifi_check_devices", ""),
 		bad("wifi_check_local_list", "0"),
 		bad("wifi_check_pairing", "0/0"),
@@ -504,15 +503,17 @@ func TestWifiDebugVerdictNamesTheBrokenLink(t *testing.T) {
 		t.Fatalf("verdict = %+v, want the missing advertisement to be named", verdict)
 	}
 
-	// Advertised but unreachable: a firewall or client isolation.
+	// Advertised and resolved but nothing listed: the mux service has not picked
+	// the phone up, which is what a restart of Apple Mobile Device Service fixes.
 	verdict = verdictWithChecks(
 		ok("wifi_check_tools"),
 		ok("wifi_check_advert"),
-		bad("wifi_check_advert_tcp", "192.168.1.238:32498: i/o timeout"),
+		ok("wifi_check_advert_host"),
 		bad("wifi_check_devices", ""),
+		bad("wifi_check_local_list", "0"),
 	)
 
-	if verdict.ID != "wifi_verdict_no_tcp" {
-		t.Fatalf("verdict = %+v, want the closed port to be named", verdict)
+	if verdict.ID != "wifi_verdict_no_devices" {
+		t.Fatalf("verdict = %+v, want the empty list to be named", verdict)
 	}
 }

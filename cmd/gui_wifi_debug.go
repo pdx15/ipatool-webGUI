@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -200,27 +199,6 @@ func buildWifiDebugReport() wifiDebugReport {
 	toolDebug := probeNetworkListDebug(listTool)
 	report.ToolDebug = toolDebug.Output
 
-	// 3e. Can this computer reach the port the device advertises? A closed port
-	// means a firewall or client isolation, not a broken tool.
-	tcpDetail := "no advertisement"
-	tcpOK := false
-
-	if report.ResolveHost != "" && report.ResolvePort != "" {
-		tcpDetail = net.JoinHostPort(report.ResolveHost, report.ResolvePort)
-		if conn, err := net.DialTimeout("tcp", tcpDetail, 3*time.Second); err == nil {
-			_ = conn.Close()
-			tcpOK = true
-		} else {
-			tcpDetail += ": " + err.Error()
-		}
-	}
-
-	report.Checks = append(report.Checks, wifiDebugCheck{
-		ID:     "wifi_check_advert_tcp",
-		OK:     tcpOK,
-		Detail: tcpDetail,
-	})
-
 	// 4. What does the tool actually answer?
 	result := probeNetworkDevices(listTool)
 
@@ -327,12 +305,6 @@ func wifiDebugVerdictFor(report wifiDebugReport) wifiDebugVerdict {
 
 	if check, ok := checks["wifi_check_advert"]; ok && !check.OK {
 		return wifiDebugVerdict{ID: "wifi_verdict_no_advert"}
-	}
-
-	// The device advertises itself but this computer cannot open a TCP connection
-	// to it: a firewall, client isolation or a different subnet.
-	if check, ok := checks["wifi_check_advert_tcp"]; ok && !check.OK {
-		return wifiDebugVerdict{ID: "wifi_verdict_no_tcp", Detail: check.Detail}
 	}
 
 	return wifiDebugVerdict{ID: "wifi_verdict_no_devices"}

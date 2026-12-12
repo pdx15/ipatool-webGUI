@@ -81,6 +81,13 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      press **Apply** on the "Sync with this iPhone over Wi-Fi" checkbox again.
      Plain `idevice_id -l` hides network devices by design, so the diagnostics
      ask for `-l -n`.
+   - **A locked phone disappears from Wi-Fi.** As soon as the iPhone/iPad screen
+     locks, it stops announcing `_apple-mobdev2._tcp` and the device drops out of
+     the list; unlock it and it comes back within seconds. If an unlocked phone
+     stays invisible, restart **Apple Mobile Device Service** (`services.msc`, or
+     `net stop "Apple Mobile Device Service" && net start "Apple Mobile Device
+     Service"` from an administrator prompt) - this is the usual fix, and the
+     install then works with `ideviceinstaller -n` as usual.
    - **Apple TV / tvOS:** the TV has no USB port, so it is paired over the
      network. On the Apple TV open Settings → Remotes and Devices → Remote App
      and Devices, press **Pair** next to the device in the GUI and type the PIN
