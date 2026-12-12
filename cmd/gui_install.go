@@ -800,7 +800,7 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	job := &installJob{
-		ID:         fmt.Sprintf("install_%d", time.Now().UnixNano()),
+		ID:         uniqueID("install_"),
 		UDID:       udid,
 		DeviceName: deviceName,
 		Network:    network,

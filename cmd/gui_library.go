@@ -455,7 +455,7 @@ func handleAPILibraryInstall(w http.ResponseWriter, r *http.Request) {
 	}
 
 	job := &installJob{
-		ID:         fmt.Sprintf("install_%d", time.Now().UnixNano()),
+		ID:         uniqueID("install_"),
 		UDID:       udid,
 		DeviceName: strings.TrimSpace(req.DeviceName),
 		Network:    req.Network,
@@ -547,7 +547,7 @@ func handleAPILibraryInstallBatch(w http.ResponseWriter, r *http.Request) {
 		}
 
 		job := &installJob{
-			ID:         fmt.Sprintf("install_%d", time.Now().UnixNano()),
+			ID:         uniqueID("install_"),
 			UDID:       udid,
 			DeviceName: strings.TrimSpace(req.DeviceName),
 			Network:    req.Network,

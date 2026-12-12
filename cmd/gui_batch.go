@@ -183,7 +183,7 @@ func handleAPIBatchCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	job := &batchCheckJob{
-		ID:           fmt.Sprintf("batch_check_%d", time.Now().UnixNano()),
+		ID:           uniqueID("batch_check_"),
 		AccountID:    profile.ID,
 		AccountEmail: account.Email,
 		Status:       "running",
@@ -576,7 +576,7 @@ func handleAPIBatchDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	job := &batchDownloadJob{
-		ID:           fmt.Sprintf("batch_download_%d", time.Now().UnixNano()),
+		ID:           uniqueID("batch_download_"),
 		AccountID:    profile.ID,
 		AccountEmail: account.Email,
 		Status:       "running",
@@ -673,7 +673,7 @@ func runBatchDownloadItem(
 	outputPath := resolveDownloadOutputPath(req.OutputPath)
 
 	downloadJob := &DownloadJob{
-		ID:           fmt.Sprintf("job_%d", time.Now().UnixNano()),
+		ID:           uniqueID("job_"),
 		AccountID:    profile.ID,
 		AccountEmail: acc.Email,
 		AppID:        item.AppID,

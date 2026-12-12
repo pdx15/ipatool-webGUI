@@ -714,9 +714,24 @@ func TestLibraryBatchInstallQueuesEveryPackage(t *testing.T) {
 		t.Fatalf("skipped = %+v, want the traversal name", payload.Skipped)
 	}
 
+	if payload.Jobs[0].JobID == payload.Jobs[1].JobID {
+		t.Fatalf("both packages got the same job id %q", payload.Jobs[0].JobID)
+	}
+
 	for _, job := range payload.Jobs {
 		if job.JobID == "" {
 			t.Fatalf("job without an id: %+v", job)
+		}
+
+		// Each id must lead to its own package, not to whichever job was
+		// registered last.
+		current, found := installJobs.get(job.JobID)
+		if !found {
+			t.Fatalf("job %q is not tracked", job.JobID)
+		}
+
+		if filepath.Base(current.FilePath) != job.FileName {
+			t.Fatalf("job %q holds %q, want %q", job.JobID, current.FilePath, job.FileName)
 		}
 
 		waitForTestCondition(t, "the queued install to run", func() bool {
