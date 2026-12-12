@@ -26,23 +26,45 @@ permissions:
   contents: write
 
 jobs:
+  plan:
+    name: Pick the architectures
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - name: Pick the architectures
+        id: pick
+        run: |
+          set -euo pipefail
+
+          # A job-level `if` cannot look at matrix values, so the requested
+          # architecture picks the matrix instead. Each entry carries the runner,
+          # the expected uname and the netmuxd archive for that architecture.
+          AMD64='{"arch":"amd64","runner":"macos-15-intel","machine":"x86_64","netmuxd":"netmuxd-x86_64-apple-darwin.tar.gz"}'
+          ARM64='{"arch":"arm64","runner":"macos-latest","machine":"arm64","netmuxd":"netmuxd-aarch64-apple-darwin.tar.gz"}'
+
+          case "${{ inputs.arch }}" in
+            amd64) MATRIX="{\"include\":[$AMD64]}" ;;
+            arm64) MATRIX="{\"include\":[$ARM64]}" ;;
+            both)  MATRIX="{\"include\":[$AMD64,$ARM64]}" ;;
+            *) echo "::error::Unsupported architecture ${{ inputs.arch }}"; exit 1 ;;
+          esac
+
+          echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+          echo "Matrix: \`${MATRIX}\`" >> $GITHUB_STEP_SUMMARY
+
   publish:
     name: Build the ${{ matrix.arch }} bundle
     runs-on: ${{ matrix.runner }}
-    # One architecture per run keeps Homebrew from compiling two stacks at once.
-    if: ${{ inputs.arch == 'both' || inputs.arch == matrix.arch }}
+    needs: [plan]
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: macos-15-intel
-            machine: x86_64
-            netmuxd: netmuxd-x86_64-apple-darwin.tar.gz
-          - arch: arm64
-            runner: macos-latest
-            machine: arm64
-            netmuxd: netmuxd-aarch64-apple-darwin.tar.gz
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    # Publishing the same tag from two jobs at once would race on the release,
+    # so the bundles are uploaded one after another.
+    concurrency:
+      group: publish-macos-tools
+      cancel-in-progress: false
     steps:
       - name: Checkout WebGUI repository
         uses: actions/checkout@v4
