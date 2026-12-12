@@ -20,6 +20,11 @@ on:
           - amd64
         required: false
         default: both
+      rebuild_tools:
+        description: 'Ignore the cached device tools and build them again'
+        type: boolean
+        required: false
+        default: false
 
 env:
   # The upstream commit the integration patches are written against.
@@ -182,7 +187,41 @@ jobs:
           cd ..
           chmod +x "${PACKAGE}/ipatool"
 
+      - name: Determine the device tools cache key
+        id: tool_key
+        run: |
+          set -euo pipefail
+
+          # The bundled tools are identical on every run, while building them on
+          # an Intel runner compiles openssl and libimobiledevice from source:
+          # that single step took 39 minutes. They are cached here and rebuilt
+          # only when Homebrew publishes a new formula version, so a refreshed
+          # bottle never keeps an old bundle in place.
+          VERSIONS=$(brew info --json=v2 libimobiledevice ideviceinstaller 2>/dev/null \
+                     | jq -r '[.formulae[].versions.stable] | join("-")' || true)
+          if [ -z "$VERSIONS" ] || [ "$VERSIONS" = "null" ]; then
+            VERSIONS="unknown"
+          fi
+
+          KEY="macos-tools-$(uname -m)-${VERSIONS}-netmuxd-0.4.4"
+          if [ "${{ inputs.rebuild_tools }}" = "true" ]; then
+            # A forced rebuild must never read an older bundle back.
+            KEY="${KEY}-rebuild-${{ github.run_id }}"
+          fi
+
+          echo "key=${KEY}" >> "$GITHUB_OUTPUT"
+          echo "Device tools cache key: \`${KEY}\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Restore the cached device tools
+        id: tools_cache
+        uses: actions/cache@v4
+        with:
+          path: tools
+          key: ${{ steps.tool_key.outputs.key }}
+
       - name: Bundle libimobiledevice device tools
+        # A cache hit skips the build: the restored tools are verified below.
+        if: steps.tools_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
 
@@ -251,32 +290,8 @@ jobs:
           # run unsigned binaries, so re-sign the bundle ad-hoc.
           codesign --force --sign - "$TOOLS"/*
 
-          case "$(uname -m)" in
-            arm64) runner_arch=arm64 ;;
-            x86_64) runner_arch=amd64 ;;
-            *) echo "::error::Unsupported macOS architecture $(uname -m)"; exit 1 ;;
-          esac
-          if [ "$runner_arch" != "arm64" ]; then
-            echo "::error::Runner architecture ${runner_arch} does not match this arm64 job"
-            exit 1
-          fi
-
-          # Prove that dyld resolves the whole chain without Homebrew present.
-          env -i "$TOOLS/ideviceinstaller" --help > /dev/null
-          env -i "$TOOLS/idevicepair" --help > /dev/null
-
-          # Wireless pairing (Apple TV) is a build-time option: surface it in
-          # the summary instead of failing the build for an older bottle.
-          if env -i "$TOOLS/idevicepair" --help | grep -q -- "--wireless"; then
-            echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable"
-          fi
-
-          echo "Bundled $(ls "$TOOLS" | wc -l | tr -d ' ') files for ${runner_arch}:" >> $GITHUB_STEP_SUMMARY
-          ls "$TOOLS" >> $GITHUB_STEP_SUMMARY
-
       - name: Bundle netmuxd (Wi-Fi discovery shim)
+        if: steps.tools_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
 
@@ -293,12 +308,55 @@ jobs:
           curl -fsSL -o "tools/netmuxd.LICENSE.txt" \
             https://raw.githubusercontent.com/jkcoxson/netmuxd/v0.4.4/LICENSE
 
-          if ! file tools/netmuxd | grep -q "arm64"; then
-            echo "::error::tools/netmuxd is not a arm64 binary: $(file tools/netmuxd)"
+      - name: Verify the bundled device tools
+        run: |
+          set -euo pipefail
+
+          # This runs after a cache hit as well: a restored bundle still has to
+          # load without Homebrew and still has to belong to this architecture.
+          TOOLS="$GITHUB_WORKSPACE/tools"
+
+          case "$(uname -m)" in
+            arm64) runner_arch=arm64 ;;
+            x86_64) runner_arch=amd64 ;;
+            *) echo "::error::Unsupported macOS architecture $(uname -m)"; exit 1 ;;
+          esac
+          if [ "$runner_arch" != "arm64" ]; then
+            echo "::error::Runner architecture ${runner_arch} does not match this arm64 job"
             exit 1
           fi
 
-          echo "netmuxd $(file -b tools/netmuxd)" >> $GITHUB_STEP_SUMMARY
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair netmuxd; do
+            if [ ! -x "$TOOLS/$tool" ]; then
+              echo "::error::tools/$tool is missing from the bundle"
+              exit 1
+            fi
+          done
+
+          if [ ! -f "$TOOLS/netmuxd.LICENSE.txt" ]; then
+            echo "::error::netmuxd is bundled without its LGPL licence"
+            exit 1
+          fi
+
+          # Prove that dyld resolves the whole chain without Homebrew present.
+          env -i "$TOOLS/ideviceinstaller" --help > /dev/null
+          env -i "$TOOLS/idevicepair" --help > /dev/null
+
+          # Wireless pairing (Apple TV) is a build-time option of the tools.
+          if env -i "$TOOLS/idevicepair" --help | grep -q -- "--wireless"; then
+            echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable"
+          fi
+
+          if ! file "$TOOLS/netmuxd" | grep -q "arm64"; then
+            echo "::error::tools/netmuxd is not a arm64 binary: $(file "$TOOLS/netmuxd")"
+            exit 1
+          fi
+
+          echo "netmuxd $(file -b "$TOOLS/netmuxd")" >> $GITHUB_STEP_SUMMARY
+          echo "Bundled $(ls "$TOOLS" | wc -l | tr -d ' ') files for ${runner_arch}:" >> $GITHUB_STEP_SUMMARY
+          ls "$TOOLS" >> $GITHUB_STEP_SUMMARY
 
       - name: Add the device tools to the package
         run: |
@@ -444,7 +502,41 @@ jobs:
           cd ..
           chmod +x "${PACKAGE}/ipatool"
 
+      - name: Determine the device tools cache key
+        id: tool_key
+        run: |
+          set -euo pipefail
+
+          # The bundled tools are identical on every run, while building them on
+          # an Intel runner compiles openssl and libimobiledevice from source:
+          # that single step took 39 minutes. They are cached here and rebuilt
+          # only when Homebrew publishes a new formula version, so a refreshed
+          # bottle never keeps an old bundle in place.
+          VERSIONS=$(brew info --json=v2 libimobiledevice ideviceinstaller 2>/dev/null \
+                     | jq -r '[.formulae[].versions.stable] | join("-")' || true)
+          if [ -z "$VERSIONS" ] || [ "$VERSIONS" = "null" ]; then
+            VERSIONS="unknown"
+          fi
+
+          KEY="macos-tools-$(uname -m)-${VERSIONS}-netmuxd-0.4.4"
+          if [ "${{ inputs.rebuild_tools }}" = "true" ]; then
+            # A forced rebuild must never read an older bundle back.
+            KEY="${KEY}-rebuild-${{ github.run_id }}"
+          fi
+
+          echo "key=${KEY}" >> "$GITHUB_OUTPUT"
+          echo "Device tools cache key: \`${KEY}\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Restore the cached device tools
+        id: tools_cache
+        uses: actions/cache@v4
+        with:
+          path: tools
+          key: ${{ steps.tool_key.outputs.key }}
+
       - name: Bundle libimobiledevice device tools
+        # A cache hit skips the build: the restored tools are verified below.
+        if: steps.tools_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
 
@@ -513,32 +605,8 @@ jobs:
           # run unsigned binaries, so re-sign the bundle ad-hoc.
           codesign --force --sign - "$TOOLS"/*
 
-          case "$(uname -m)" in
-            arm64) runner_arch=arm64 ;;
-            x86_64) runner_arch=amd64 ;;
-            *) echo "::error::Unsupported macOS architecture $(uname -m)"; exit 1 ;;
-          esac
-          if [ "$runner_arch" != "amd64" ]; then
-            echo "::error::Runner architecture ${runner_arch} does not match this amd64 job"
-            exit 1
-          fi
-
-          # Prove that dyld resolves the whole chain without Homebrew present.
-          env -i "$TOOLS/ideviceinstaller" --help > /dev/null
-          env -i "$TOOLS/idevicepair" --help > /dev/null
-
-          # Wireless pairing (Apple TV) is a build-time option: surface it in
-          # the summary instead of failing the build for an older bottle.
-          if env -i "$TOOLS/idevicepair" --help | grep -q -- "--wireless"; then
-            echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable"
-          fi
-
-          echo "Bundled $(ls "$TOOLS" | wc -l | tr -d ' ') files for ${runner_arch}:" >> $GITHUB_STEP_SUMMARY
-          ls "$TOOLS" >> $GITHUB_STEP_SUMMARY
-
       - name: Bundle netmuxd (Wi-Fi discovery shim)
+        if: steps.tools_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
 
@@ -555,12 +623,55 @@ jobs:
           curl -fsSL -o "tools/netmuxd.LICENSE.txt" \
             https://raw.githubusercontent.com/jkcoxson/netmuxd/v0.4.4/LICENSE
 
-          if ! file tools/netmuxd | grep -q "x86_64"; then
-            echo "::error::tools/netmuxd is not a x86_64 binary: $(file tools/netmuxd)"
+      - name: Verify the bundled device tools
+        run: |
+          set -euo pipefail
+
+          # This runs after a cache hit as well: a restored bundle still has to
+          # load without Homebrew and still has to belong to this architecture.
+          TOOLS="$GITHUB_WORKSPACE/tools"
+
+          case "$(uname -m)" in
+            arm64) runner_arch=arm64 ;;
+            x86_64) runner_arch=amd64 ;;
+            *) echo "::error::Unsupported macOS architecture $(uname -m)"; exit 1 ;;
+          esac
+          if [ "$runner_arch" != "amd64" ]; then
+            echo "::error::Runner architecture ${runner_arch} does not match this amd64 job"
             exit 1
           fi
 
-          echo "netmuxd $(file -b tools/netmuxd)" >> $GITHUB_STEP_SUMMARY
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair netmuxd; do
+            if [ ! -x "$TOOLS/$tool" ]; then
+              echo "::error::tools/$tool is missing from the bundle"
+              exit 1
+            fi
+          done
+
+          if [ ! -f "$TOOLS/netmuxd.LICENSE.txt" ]; then
+            echo "::error::netmuxd is bundled without its LGPL licence"
+            exit 1
+          fi
+
+          # Prove that dyld resolves the whole chain without Homebrew present.
+          env -i "$TOOLS/ideviceinstaller" --help > /dev/null
+          env -i "$TOOLS/idevicepair" --help > /dev/null
+
+          # Wireless pairing (Apple TV) is a build-time option of the tools.
+          if env -i "$TOOLS/idevicepair" --help | grep -q -- "--wireless"; then
+            echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable"
+          fi
+
+          if ! file "$TOOLS/netmuxd" | grep -q "x86_64"; then
+            echo "::error::tools/netmuxd is not a x86_64 binary: $(file "$TOOLS/netmuxd")"
+            exit 1
+          fi
+
+          echo "netmuxd $(file -b "$TOOLS/netmuxd")" >> $GITHUB_STEP_SUMMARY
+          echo "Bundled $(ls "$TOOLS" | wc -l | tr -d ' ') files for ${runner_arch}:" >> $GITHUB_STEP_SUMMARY
+          ls "$TOOLS" >> $GITHUB_STEP_SUMMARY
 
       - name: Add the device tools to the package
         run: |
