@@ -7,6 +7,16 @@ on:
         description: 'Version (e.g. 2.8.0, 2.8.0b for WebGUI hotfix on v2.8.0, or 2.8.1). Leave blank for latest release'
         required: false
         default: ''
+      rebuild_tools:
+        description: 'Ignore the cached device tools and build them again'
+        type: boolean
+        required: false
+        default: false
+      dry_run:
+        description: 'Build and check every package, but do not create the GitHub release'
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - '*-webGUI'
@@ -189,7 +199,41 @@ jobs:
           cd ..
           chmod +x "${PACKAGE}/ipatool"
 
+      - name: Determine the device tools cache key
+        id: tool_key
+        run: |
+          set -euo pipefail
+
+          # The bundled tools are identical on every run, while building them on
+          # an Intel runner compiles openssl and libimobiledevice from source:
+          # that single step took 40 minutes. Homebrew stopped publishing Intel
+          # macOS bottles entirely, so the bundle is cached and rebuilt only when
+          # a formula version changes or the rebuild switch is used.
+          VERSIONS=$(brew info --json=v2 libimobiledevice ideviceinstaller 2>/dev/null \
+                     | jq -r '[.formulae[].versions.stable] | join("-")' || true)
+          if [ -z "$VERSIONS" ] || [ "$VERSIONS" = "null" ]; then
+            VERSIONS="unknown"
+          fi
+
+          KEY="macos-tools-$(uname -m)-${VERSIONS}-netmuxd-0.4.4"
+          if [ "${{ inputs.rebuild_tools }}" = "true" ]; then
+            # A forced rebuild must never read an older bundle back.
+            KEY="${KEY}-rebuild-${{ github.run_id }}"
+          fi
+
+          echo "key=${KEY}" >> "$GITHUB_OUTPUT"
+          echo "Device tools cache key: \`${KEY}\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Restore the cached device tools
+        id: tools_cache
+        uses: actions/cache@v4
+        with:
+          path: tools
+          key: ${{ steps.tool_key.outputs.key }}
+
       - name: Bundle libimobiledevice device tools
+        # A cache hit skips the build: the restored tools are verified below.
+        if: steps.tools_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
 
@@ -258,6 +302,38 @@ jobs:
           # run unsigned binaries, so re-sign the bundle ad-hoc.
           codesign --force --sign - "$TOOLS"/*
 
+      - name: Bundle netmuxd (Wi-Fi discovery shim)
+        if: steps.tools_cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+
+          # Apple's mux never reads the "-supportsRP-<n>" advertisements newer
+          # iPhones publish, so over Wi-Fi the phone stays invisible to the tools
+          # until something else discovers it. netmuxd does that itself and
+          # proxies everything else to /var/run/usbmuxd, so macOS behaves like
+          # Windows. Pinned, with its licence next to it (LGPL-2.1).
+          case "${{ matrix.arch }}" in
+            arm64) NETMUXD_ASSET="netmuxd-aarch64-apple-darwin.tar.gz" ;;
+            amd64) NETMUXD_ASSET="netmuxd-x86_64-apple-darwin.tar.gz" ;;
+            *) echo "::error::Unsupported architecture ${{ matrix.arch }}"; exit 1 ;;
+          esac
+
+          mkdir -p .netmuxd
+          curl -fsSL -o netmuxd.tar.gz \
+            "https://github.com/jkcoxson/netmuxd/releases/download/v0.4.4/${NETMUXD_ASSET}"
+          tar -xzf netmuxd.tar.gz -C .netmuxd
+          install -m 755 "$(find .netmuxd -type f -name netmuxd | head -n 1)" tools/netmuxd
+          curl -fsSL -o "tools/netmuxd.LICENSE.txt" \
+            https://raw.githubusercontent.com/jkcoxson/netmuxd/v0.4.4/LICENSE
+
+      - name: Verify the bundled device tools
+        run: |
+          set -euo pipefail
+
+          # This runs after a cache hit as well: a restored bundle still has to
+          # load without Homebrew and still has to belong to this architecture.
+          TOOLS="$GITHUB_WORKSPACE/tools"
+
           case "$(uname -m)" in
             arm64) runner_arch=arm64 ;;
             x86_64) runner_arch=amd64 ;;
@@ -268,18 +344,40 @@ jobs:
             exit 1
           fi
 
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair netmuxd; do
+            if [ ! -x "$TOOLS/$tool" ]; then
+              echo "::error::tools/$tool is missing from the bundle"
+              exit 1
+            fi
+          done
+
+          if [ ! -f "$TOOLS/netmuxd.LICENSE.txt" ]; then
+            echo "::error::netmuxd is bundled without its LGPL licence"
+            exit 1
+          fi
+
           # Prove that dyld resolves the whole chain without Homebrew present.
           env -i "$TOOLS/ideviceinstaller" --help > /dev/null
           env -i "$TOOLS/idevicepair" --help > /dev/null
 
-          # Wireless pairing (Apple TV) is a build-time option: surface it in
-          # the summary instead of failing the build for an older bottle.
+          # Wireless pairing (Apple TV) is a build-time option of the tools.
           if env -i "$TOOLS/idevicepair" --help | grep -q -- "--wireless"; then
             echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
           else
             echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable"
           fi
 
+          case "${{ matrix.arch }}" in
+            arm64) machine=arm64 ;;
+            amd64) machine=x86_64 ;;
+            *) echo "::error::Unsupported architecture ${{ matrix.arch }}"; exit 1 ;;
+          esac
+          if ! file "$TOOLS/netmuxd" | grep -q "${machine}"; then
+            echo "::error::tools/netmuxd is not a ${machine} binary: $(file "$TOOLS/netmuxd")"
+            exit 1
+          fi
+
+          echo "netmuxd $(file -b "$TOOLS/netmuxd")" >> $GITHUB_STEP_SUMMARY
           echo "Bundled $(ls "$TOOLS" | wc -l | tr -d ' ') files for ${runner_arch}:" >> $GITHUB_STEP_SUMMARY
           ls "$TOOLS" >> $GITHUB_STEP_SUMMARY
 
@@ -297,12 +395,17 @@ jobs:
           rm -rf "$PACKAGE/tools"
           cp -R tools "$PACKAGE/tools"
 
-          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair netmuxd; do
             if [ ! -x "$PACKAGE/tools/$tool" ]; then
               echo "::error::$PACKAGE/tools/$tool is missing after copying the tools"
               exit 1
             fi
           done
+
+          if [ ! -f "$PACKAGE/tools/netmuxd.LICENSE.txt" ]; then
+            echo "::error::netmuxd is bundled without its LGPL licence"
+            exit 1
+          fi
 
           find "$PACKAGE" -maxdepth 2 -print >> $GITHUB_STEP_SUMMARY
 
@@ -419,17 +522,40 @@ jobs:
           find libimobile-suite/ -type f \( -name "*.exe" -o -name "*.dll" \) -exec cp {} tools/ \;
           ls -la tools/
 
+      - name: Bundle netmuxd (Wi-Fi discovery shim)
+        run: |
+          set -euo pipefail
+
+          # Apple's mux never reads the "-supportsRP-<n>" advertisements newer
+          # iPhones publish, so over Wi-Fi the phone stays invisible to the tools
+          # until something else discovers it. netmuxd does that itself and
+          # proxies everything else to the Apple service, so Windows has the same
+          # Wi-Fi discovery as the macOS builds. Pinned, licence next to it.
+          curl -fsSL -o netmuxd.zip \
+            https://github.com/jkcoxson/netmuxd/releases/download/v0.4.4/netmuxd-x86_64-pc-windows-msvc.zip
+          unzip -j -o netmuxd.zip netmuxd.exe -d tools/
+          curl -fsSL -o "tools/netmuxd.LICENSE.txt" \
+            https://raw.githubusercontent.com/jkcoxson/netmuxd/v0.4.4/LICENSE
+          ls -la tools/
+
       - name: Verify the Wi-Fi capable device tools are bundled
         shell: bash
         run: |
           set -euo pipefail
 
-          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair netmuxd; do
             if [ ! -f "tools/$tool.exe" ]; then
-              echo "::error::tools/$tool.exe is missing from the libimobiledevice suite"
+              echo "::error::tools/$tool.exe is missing from the package"
               exit 1
             fi
           done
+
+          # The shim is what makes the newer iPhones reachable over Wi-Fi, so a
+          # silently skipped download must not ship a half-working package.
+          if [ ! -f tools/netmuxd.LICENSE.txt ]; then
+            echo "::error::netmuxd is bundled without its LGPL licence"
+            exit 1
+          fi
 
           # This job runs on Linux and cannot execute the Windows binaries, so the
           # help text is grepped inside them instead: the --wireless / --network
@@ -475,6 +601,9 @@ jobs:
     name: Publish Release to GitHub
     runs-on: ubuntu-latest
     needs: [get_version, build_macos, build_windows]
+    # A manual run can build and check every package without publishing it, so a
+    # broken release is found before a tag creates one.
+    if: ${{ !inputs.dry_run }}
     steps:
       - name: Download macOS ARM64 package
         uses: actions/download-artifact@v4

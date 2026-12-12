@@ -43,7 +43,10 @@ type netmuxdStatus struct {
 	// but never lands here has no pairing record on this PC, so no tool can reach
 	// it — the diagnostics say so instead of leaving the user with a shorter list.
 	Devices []string `json:"devices,omitempty"`
-	Error   string   `json:"error,omitempty"`
+	// Service says the macOS LaunchDaemon is installed, so the shim lives
+	// outside this window and starts with the system.
+	Service bool   `json:"service,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 var (
@@ -125,11 +128,14 @@ func netmuxdListening() bool {
 func netmuxdStatusNow() netmuxdStatus {
 	tool := findNetmuxdTool()
 
+	installed := netmuxdServiceInstalled()
+
 	status := netmuxdStatus{
-		Available: tool != "",
+		Available: tool != "" || installed,
 		Running:   netmuxdListening(),
 		Port:      netmuxdPort,
 		Tool:      tool,
+		Service:   installed,
 	}
 
 	netmuxdMu.Lock()
@@ -138,6 +144,15 @@ func netmuxdStatusNow() netmuxdStatus {
 		status.Devices = netmuxdDevices(netmuxdOutput.String())
 	}
 	netmuxdMu.Unlock()
+
+	// A daemon started by launchd writes its own log; the in-memory buffer of
+	// this process stays empty for it.
+	if installed && status.Log == "" {
+		if log := netmuxdServiceLogTail(8); log != "" {
+			status.Log = log
+			status.Devices = netmuxdDevices(log)
+		}
+	}
 
 	return status
 }
@@ -196,6 +211,19 @@ func startNetmuxd() netmuxdStatus {
 		return status
 	}
 
+	// macOS: the shim needs the pairing records, so it runs as root under
+	// launchd instead of as a child of this window.
+	if runtime.GOOS == "darwin" {
+		status := netmuxdStatusNow()
+		if err := installNetmuxdService(tool); err != nil {
+			status.Error = err.Error()
+
+			return status
+		}
+
+		return netmuxdStatusNow()
+	}
+
 	output := newCappedBuffer(16 * 1024)
 
 	cmd := exec.Command(tool,
@@ -252,6 +280,17 @@ func startNetmuxd() netmuxdStatus {
 func stopNetmuxd() netmuxdStatus {
 	netmuxdOpMu.Lock()
 	defer netmuxdOpMu.Unlock()
+
+	if runtime.GOOS == "darwin" && netmuxdServiceInstalled() {
+		if err := removeNetmuxdService(); err != nil {
+			status := netmuxdStatusNow()
+			status.Error = err.Error()
+
+			return status
+		}
+
+		return netmuxdStatusNow()
+	}
 
 	running := netmuxdTakeCmd()
 	if running != nil && running.Process != nil {
@@ -338,6 +377,12 @@ func startNetmuxdOnLaunch() {
 		return
 	}
 
+	// macOS keeps the shim in a LaunchDaemon: it starts with the system, and
+	// starting it from here would only ask for a password again on every launch.
+	if runtime.GOOS == "darwin" {
+		return
+	}
+
 	if findNetmuxdTool() == "" || netmuxdListening() {
 		return
 	}
@@ -350,6 +395,12 @@ func startNetmuxdOnLaunch() {
 // the pairing records to turn an advertisement into a UDID, and a daemon that is
 // already running may have cached the set from before the phone was trusted.
 func restartNetmuxdAfterPairing() {
+	// Restarting the macOS daemon needs root; the pairing flow runs as the user,
+	// so the shim there re-reads records on its own schedule instead.
+	if runtime.GOOS == "darwin" {
+		return
+	}
+
 	netmuxdMu.Lock()
 	running := netmuxdCmd != nil
 	netmuxdMu.Unlock()
@@ -364,6 +415,12 @@ func restartNetmuxdAfterPairing() {
 
 // stopNetmuxdOnExit makes sure no daemon is left behind when the GUI closes.
 func stopNetmuxdOnExit() {
+	// The macOS daemon must outlive the window: it is what makes phones reachable
+	// before the GUI is even open.
+	if runtime.GOOS == "darwin" {
+		return
+	}
+
 	netmuxdOpMu.Lock()
 	defer netmuxdOpMu.Unlock()
 

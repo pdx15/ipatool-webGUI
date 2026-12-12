@@ -1436,7 +1436,7 @@ func handleAPIDownload(w http.ResponseWriter, r *http.Request) {
 
 	outputPath := resolveDownloadOutputPath(req.OutputPath)
 
-	jobID := fmt.Sprintf("job_%d", time.Now().UnixNano())
+	jobID := uniqueID("job_")
 	job := &DownloadJob{
 		ID:           jobID,
 		AccountID:    profile.ID,

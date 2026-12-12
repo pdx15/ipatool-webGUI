@@ -618,7 +618,7 @@ func startPairJobWithTool(caps pairToolInfo, udid, deviceName string, wireless b
 	cmd.Stderr = writer
 
 	job := &pairJob{
-		ID:         fmt.Sprintf("pair_%d", time.Now().UnixNano()),
+		ID:         uniqueID("pair_"),
 		UDID:       udid,
 		DeviceName: deviceName,
 		Wireless:   wireless,
@@ -690,7 +690,7 @@ func startConsolePairJob(caps pairToolInfo, udid, deviceName string) (*pairJob, 
 	}
 
 	job := &pairJob{
-		ID:         fmt.Sprintf("pair_%d", time.Now().UnixNano()),
+		ID:         uniqueID("pair_"),
 		UDID:       udid,
 		DeviceName: deviceName,
 		Wireless:   true,

@@ -839,8 +839,8 @@
             <p class="text-secondary library-path" id="library-directory"></p>
           </div>
           <div class="queue-toolbar">
-            <button class="btn btn-outline btn-sm" onclick="refreshLibraryTab()">
-              🔄 <span data-i18n="refresh_btn">Обновить</span>
+            <button class="btn btn-outline btn-sm" id="library-refresh-btn" onclick="refreshLibraryTab()">
+              <span class="spin-icon" id="library-refresh-icon">🔄</span> <span data-i18n="refresh_btn">Обновить</span>
             </button>
             <button class="btn btn-outline btn-sm" onclick="openOutputFolder()">
               📂 <span data-i18n="open_downloads_folder">Открыть папку загрузок</span>
@@ -917,6 +917,13 @@
           <div id="install-devices-loading" class="state-container" style="display:none">
             <div class="spinner"></div>
             <p data-i18n="install_devices_scanning">Поиск подключенных устройств...</p>
+          </div>
+
+          <div id="install-netmuxd-notice" class="install-netmuxd-notice" style="display:none">
+            <span class="install-netmuxd-notice-text" data-i18n="install_netmuxd_off_notice">Поиск по Wi-Fi выключен, поэтому iPhone на новых iOS не видны по Wi-Fi</span>
+            <button type="button" class="btn btn-outline btn-sm" data-action="netmuxd-start" onclick="enableNetmuxdFromInstall(this)">
+              ▶ <span data-i18n="install_netmuxd_start">Включить поиск по Wi-Fi</span>
+            </button>
           </div>
 
           <div id="install-devices-empty" class="empty-state-mini" style="display:block">
