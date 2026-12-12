@@ -122,7 +122,7 @@
     "install_wifi_service_restart_running": "サービスを再起動しています…",
     "install_wifi_service_restart_ok": "Apple のサービスを再起動しました。デバイス一覧を更新しました。",
     "install_wifi_service_restart_fail": "サービスを再起動できませんでした。管理者として手動で実行してください: net stop \"Apple Mobile Device Service\" && net start \"Apple Mobile Device Service\".",
-    "install_network_keep_awake": "画面をロックせず、充電器につないでおいてください。ロックすると Wi-Fi から消え、バッテリー駆動では低電力モードで画面がより早くロックされます。",
+    "install_network_keep_awake": "Wi-Fi での見え方は電源に依存します。充電中は画面をロックしても通常は問題ありませんが、電源なしではロック後に一覧から消えることが多く、低電力モードではほぼすぐに消えます。",
     "install_wifi_debug_title": "Wi-Fi 診断",
     "install_wifi_debug_hide": "閉じる",
     "install_wifi_debug_loading": "ツールとネットワークを確認しています…",

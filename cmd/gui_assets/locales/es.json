@@ -122,7 +122,7 @@
     "install_wifi_service_restart_running": "Reiniciando el servicio…",
     "install_wifi_service_restart_ok": "Servicio de Apple reiniciado: la lista de dispositivos se ha actualizado.",
     "install_wifi_service_restart_fail": "No se pudo reiniciar el servicio. Hazlo manualmente como administrador: net stop \"Apple Mobile Device Service\" && net start \"Apple Mobile Device Service\".",
-    "install_network_keep_awake": "Mantén la pantalla desbloqueada y el teléfono cargando: con la pantalla bloqueada desaparece del Wi-Fi, y con batería el modo de bajo consumo bloquea la pantalla antes.",
+    "install_network_keep_awake": "La visibilidad por Wi-Fi depende de la alimentación: con el cargador la pantalla bloqueada normalmente no molesta; sin alimentación el teléfono suele desaparecer de la lista al bloquearse, y en modo de bajo consumo casi de inmediato.",
     "install_wifi_debug_title": "Diagnóstico de Wi-Fi",
     "install_wifi_debug_hide": "Ocultar",
     "install_wifi_debug_loading": "Comprobando las herramientas y la red…",

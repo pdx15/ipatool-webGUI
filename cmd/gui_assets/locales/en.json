@@ -122,7 +122,7 @@
     "install_wifi_service_restart_running": "Restarting the service…",
     "install_wifi_service_restart_ok": "Apple's service restarted - the device list has been refreshed.",
     "install_wifi_service_restart_fail": "The service could not be restarted. Try it manually as administrator: net stop \"Apple Mobile Device Service\" && net start \"Apple Mobile Device Service\".",
-    "install_network_keep_awake": "Keep the screen unlocked and the phone on a charger: a locked screen drops it off Wi-Fi, and on battery Low Power Mode makes the screen lock (and the phone vanish) sooner.",
+    "install_network_keep_awake": "Wi-Fi visibility depends on power: on a charger a locked screen usually does not get in the way, without power the phone usually drops off the list after the screen locks, and in Low Power Mode almost immediately.",
     "install_wifi_debug_title": "Wi-Fi diagnostics",
     "install_wifi_debug_hide": "Hide",
     "install_wifi_debug_loading": "Checking the tools and the network…",

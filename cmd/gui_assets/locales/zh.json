@@ -122,7 +122,7 @@
     "install_wifi_service_restart_running": "正在重启服务…",
     "install_wifi_service_restart_ok": "Apple 服务已重启，设备列表已刷新。",
     "install_wifi_service_restart_fail": "无法重启服务。请以管理员身份手动执行：net stop \"Apple Mobile Device Service\" && net start \"Apple Mobile Device Service\"。",
-    "install_network_keep_awake": "请勿锁定屏幕，并把手机接上充电器：锁屏后手机会从 Wi-Fi 中消失，而用电池时低电量模式会让屏幕更早锁定。",
+    "install_network_keep_awake": "能否通过 Wi-Fi 看到取决于供电：接上充电器时锁屏通常不会影响，未接电源时锁屏后手机往往会从列表中消失，在低电量模式下几乎立即消失。",
     "install_wifi_debug_title": "Wi-Fi 诊断",
     "install_wifi_debug_hide": "隐藏",
     "install_wifi_debug_loading": "正在检查工具和网络…",

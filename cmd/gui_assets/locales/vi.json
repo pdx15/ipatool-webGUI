@@ -122,7 +122,7 @@
     "install_wifi_service_restart_running": "Đang khởi động lại dịch vụ…",
     "install_wifi_service_restart_ok": "Đã khởi động lại dịch vụ Apple — danh sách thiết bị đã được làm mới.",
     "install_wifi_service_restart_fail": "Không khởi động lại được dịch vụ. Hãy làm thủ công với quyền quản trị: net stop \"Apple Mobile Device Service\" && net start \"Apple Mobile Device Service\".",
-    "install_network_keep_awake": "Giữ màn hình không khóa và cắm sạc cho điện thoại: khi khóa màn hình, máy biến mất khỏi Wi-Fi; khi chạy pin, chế độ tiết kiệm pin khiến màn hình khóa sớm hơn.",
+    "install_network_keep_awake": "Khả năng hiển thị qua Wi-Fi phụ thuộc vào nguồn điện: khi cắm sạc, khóa màn hình thường không ảnh hưởng; khi không cắm sạc, điện thoại thường biến mất khỏi danh sách sau khi khóa, và ở chế độ tiết kiệm pin thì gần như ngay lập tức.",
     "install_wifi_debug_title": "Chẩn đoán Wi-Fi",
     "install_wifi_debug_hide": "Ẩn",
     "install_wifi_debug_loading": "Đang kiểm tra công cụ và mạng…",
