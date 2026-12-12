@@ -82,6 +82,11 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      press **Apply** on the "Sync with this iPhone over Wi-Fi" checkbox again.
      Plain `idevice_id -l` hides network devices by design, so the diagnostics
      ask for `-l -n`.
+   - **Pairing starts by itself.** Connect the cable and unlock the screen: the
+     phone asks *Trust This Computer?* on its own, because the device is probed as
+     soon as it appears in the list. Tap **Trust** there — the **Pair** button on
+     the card is only the fallback for a prompt that never showed up (a locked
+     screen, a phone that was plugged in while the list was busy).
    - **A locked phone disappears from Wi-Fi.** As soon as the iPhone/iPad screen
      locks, it stops announcing `_apple-mobdev2._tcp` and the device drops out of
      the list; unlock it and it comes back within seconds. If an unlocked phone

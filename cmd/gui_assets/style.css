@@ -2614,13 +2614,19 @@ body {
   margin-top: 4px;
 }
 
-/* The Apple TV line covers the device next to the phone, so it sits under the
-   numbered steps with a hairline instead of becoming a fifth step. */
+/* The fallback and the Apple TV line cover the cases around the numbered steps,
+   so they sit under them with a hairline instead of becoming extra steps. */
 .install-wifi-steps-note {
   margin: 10px 0 0;
   padding-top: 8px;
   border-top: 1px dashed var(--border-color);
   color: var(--text-muted);
+}
+
+/* The pairing button is the exception, not the rule: it is what used to be
+   pressed first and now only helps when the trust prompt never appeared. */
+.install-wifi-steps-fallback {
+  color: var(--warning);
 }
 
 .install-device-badge {
