@@ -5083,8 +5083,9 @@ function renderWifiDebug(report) {
   // advertise, the bundled shim discovers those devices itself and proxies
   // everything else to Apple, so iTunes keeps working.
   const netmuxd = report.netmuxd || null;
-  if (netmuxd && !netmuxd.available && !netmuxd.running && (report.hostOS || '') === 'windows') {
-    // Shipped in the Windows archive; a missing binary is worth mentioning once.
+  // The shim ships in the Windows and macOS archives; a missing binary there is
+  // worth mentioning once.
+  if (netmuxd && !netmuxd.available && !netmuxd.running && ['windows', 'darwin'].includes(report.hostOS || '')) {
     const missing = document.createElement('div');
     missing.className = 'install-device-note';
     missing.textContent = batchText('install_netmuxd_missing');
@@ -5105,9 +5106,12 @@ function renderWifiDebug(report) {
 
     const hint = document.createElement('span');
     hint.className = 'wifi-debug-service-hint';
-    hint.textContent = netmuxd.running
-      ? `${batchText('install_netmuxd_running')} ${netmuxd.port}. ${batchText('install_netmuxd_hint')}`
-      : batchText('install_netmuxd_hint');
+    // Two readable states instead of a bare hint: "running on port 61000" told
+    // nothing to someone whose phone was simply not listed.
+    const state = netmuxd.running
+      ? `${batchText('install_netmuxd_running')} (127.0.0.1:${netmuxd.port}).`
+      : `${batchText('install_netmuxd_state_stopped')}.`;
+    hint.textContent = `${state} ${batchText('install_netmuxd_hint')}`;
     row.appendChild(hint);
 
     body.appendChild(row);
