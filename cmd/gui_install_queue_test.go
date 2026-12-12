@@ -143,6 +143,145 @@ func TestInstallQueueRunsOneInstallPerDeviceInParallel(t *testing.T) {
 	}
 }
 
+// writeInstallTestTool drops an executable shell script into dir.
+func writeInstallTestTool(t *testing.T, dir, name, body string) string {
+	t.Helper()
+
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatalf("failed to create %s: %v", name, err)
+	}
+
+	return path
+}
+
+// shortenInstallWaits keeps the retry tests in the millisecond range.
+func shortenInstallWaits(t *testing.T) {
+	t.Helper()
+
+	poll, retry := installDevicePollEvery, installRetryDelay
+	installDevicePollEvery = 5 * time.Millisecond
+	installRetryDelay = 5 * time.Millisecond
+
+	t.Cleanup(func() {
+		installDevicePollEvery = poll
+		installRetryDelay = retry
+	})
+}
+
+// A phone that has just finished an install often drops off the network for a
+// moment; the next -n call then finds nothing and exits 1. The second package
+// has to be retried instead of reported as failed.
+func TestInstallWiFiRetriesAfterThePhoneDropsOffTheNetwork(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake installer is a shell script")
+	}
+
+	shortenInstallWaits(t)
+	t.Setenv(installDeviceWaitEnv, "200ms")
+
+	const udid = "00008101-000545601eb8001e"
+
+	dir := t.TempDir()
+	counter := filepath.Join(dir, "runs")
+
+	installer := writeInstallTestTool(t, dir, "ideviceinstaller", fmt.Sprintf(`#!/bin/sh
+echo run >> %q
+runs=$(wc -l < %q)
+if [ "$runs" -lt 2 ]; then
+  echo "ERROR: Could not connect to lockdownd, error code -3" >&2
+  exit 1
+fi
+echo "Install: Complete"
+`, counter, counter))
+
+	listTool := writeInstallTestTool(t, dir, "idevice_id", "#!/bin/sh\necho '"+udid+" (Network)'\n")
+	t.Setenv("IPATOOL_IDEVICE_ID", listTool)
+
+	job := registerInstallTestJob(t, true, "")
+
+	executeInstallJobContext(context.Background(), job, installer, udid, true)
+
+	current, found := installJobs.get(job.ID)
+	if !found {
+		t.Fatalf("the job disappeared")
+	}
+
+	if current.Status != "completed" {
+		t.Fatalf("status = %q (error %q), want completed", current.Status, current.Error)
+	}
+
+	raw, err := os.ReadFile(counter)
+	if err != nil {
+		t.Fatalf("failed to read the counter: %v", err)
+	}
+
+	if runs := strings.Count(string(raw), "run"); runs != 2 {
+		t.Fatalf("the installer ran %d times, want 2", runs)
+	}
+
+	if !strings.Contains(current.Log, "повторная попытка") {
+		t.Fatalf("the log does not mention the retry: %q", current.Log)
+	}
+}
+
+// When the phone never answers over the network, saying so beats "exit status 1"
+// after a pointless install attempt.
+func TestInstallWiFiReportsAPhoneThatNeverCameBack(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake installer is a shell script")
+	}
+
+	shortenInstallWaits(t)
+	t.Setenv(installDeviceWaitEnv, "60ms")
+
+	const udid = "00008101-000545601eb8001e"
+
+	dir := t.TempDir()
+
+	installer := writeInstallTestTool(t, dir, "ideviceinstaller", "#!/bin/sh\necho 'ERROR: No device found' >&2\nexit 1\n")
+	listTool := writeInstallTestTool(t, dir, "idevice_id", "#!/bin/sh\nexit 0\n")
+	t.Setenv("IPATOOL_IDEVICE_ID", listTool)
+
+	job := registerInstallTestJob(t, true, "")
+
+	executeInstallJobContext(context.Background(), job, installer, udid, true)
+
+	current, _ := installJobs.get(job.ID)
+	if current.Status != "error" {
+		t.Fatalf("status = %q, want error", current.Status)
+	}
+
+	if !strings.Contains(current.Error, "не появился в Wi-Fi") {
+		t.Fatalf("error = %q, want the missing-device explanation", current.Error)
+	}
+}
+
+// "exit status 1" says nothing; the line the tool printed does.
+func TestInstallFailureTextPrefersTheToolMessage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake installer is a shell script")
+	}
+
+	dir := t.TempDir()
+
+	installer := writeInstallTestTool(t, dir, "ideviceinstaller",
+		"#!/bin/sh\necho 'Install: ExtractingPackage (15%)'\necho 'ERROR: Could not connect to lockdownd, error code -3'\nexit 1\n")
+
+	job := registerInstallTestJob(t, true, "")
+
+	executeInstallJobContext(context.Background(), job, installer, "device", false)
+
+	current, _ := installJobs.get(job.ID)
+	if current.Status != "error" {
+		t.Fatalf("status = %q, want error", current.Status)
+	}
+
+	if current.Error != "ERROR: Could not connect to lockdownd, error code -3" {
+		t.Fatalf("error = %q, want the tool message", current.Error)
+	}
+}
+
 // An ideviceinstaller that never returns used to hold its device for the rest
 // of the session: everything queued behind it stayed at "queued" with nothing on
 // screen to explain it.

@@ -822,6 +822,37 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// A second install over Wi-Fi fails more often than the first one: a phone that
+// has just finished an install leaves the network for a moment (the screen
+// locks, the radio sleeps), and an ideviceinstaller started right then finds no
+// device and exits with "exit status 1". The queue therefore waits for the
+// device before a network install, and gives a failed one a second run instead
+// of reporting that status to the user.
+const (
+	// installDeviceWaitEnv shortens or lengthens the wait, for a phone that is
+	// slow to come back.
+	installDeviceWaitEnv     = "IPATOOL_INSTALL_WAIT"
+	installDeviceWaitDefault = 90 * time.Second
+)
+
+// These two are variables so the tests do not have to wait for seconds.
+var (
+	installDevicePollEvery = 2 * time.Second
+	installRetryDelay      = 3 * time.Second
+)
+
+// installDeviceWait is how long a network install waits for its phone.
+func installDeviceWait() time.Duration {
+	raw := strings.TrimSpace(os.Getenv(installDeviceWaitEnv))
+	if raw != "" {
+		if value, err := time.ParseDuration(raw); err == nil && value > 0 {
+			return value
+		}
+	}
+
+	return installDeviceWaitDefault
+}
+
 // executeInstallJobContext runs ideviceinstaller for one job. Cancelling ctx
 // kills the process, which is what the install queue does when the user drops a
 // job that is already running.
@@ -835,6 +866,52 @@ func executeInstallJobContext(ctx context.Context, job *installJob, installer, u
 		j.Message = message
 	})
 
+	deviceSeen := true
+	if network {
+		deviceSeen = waitForInstallDevice(ctx, job, udid)
+	}
+
+	log, err := runInstallAttempt(ctx, job, installer, udid, network)
+	attempts := 1
+
+	if err != nil && network && ctx.Err() == nil {
+		installJobs.update(job.ID, func(j *installJob) {
+			j.Message = "Установка по Wi-Fi прервалась — ждём телефон и пробуем ещё раз…"
+		})
+
+		if sleepInstallDelay(ctx, installRetryDelay) && waitForInstallDevice(ctx, job, udid) {
+			attempts = 2
+
+			firstLog := log
+			retryLog, retryErr := runInstallAttempt(ctx, job, installer, udid, network)
+			log = firstLog + "\n--- повторная попытка ---\n" + retryLog
+			err = retryErr
+		}
+	}
+
+	if !job.KeepFile {
+		_ = os.Remove(job.FilePath)
+	}
+
+	// Read the full log before acquiring the tracker lock to avoid holding two
+	// locks at once while the writer may still be emitting data.
+	installJobs.update(job.ID, func(j *installJob) {
+		j.Log = log
+		if err != nil {
+			j.Status = "error"
+			j.Message = "Ошибка установки"
+			j.Error = installFailureText(err, log, attempts, network, deviceSeen)
+
+			return
+		}
+		j.Status = "completed"
+		j.Progress = 100.0
+		j.Message = "Приложение успешно установлено"
+	})
+}
+
+// runInstallAttempt runs the installer once and returns everything it printed.
+func runInstallAttempt(ctx context.Context, job *installJob, installer, udid string, network bool) (string, error) {
 	cmd := exec.CommandContext(ctx, installer, buildInstallArgs(udid, network, job.FilePath)...)
 	cmd.Env = append(os.Environ(), toolEnv()...)
 	// A cancelled install kills the process; without a limit Run could block on
@@ -849,26 +926,131 @@ func executeInstallJobContext(ctx context.Context, job *installJob, installer, u
 
 	err := cmd.Run()
 
-	if !job.KeepFile {
-		_ = os.Remove(job.FilePath)
+	return writer.String(), err
+}
+
+// waitForInstallDevice waits until the phone answers over the network, so a
+// network install is not started against a device that just fell off the Wi-Fi.
+// It reports whether the phone was seen; a host without idevice_id cannot tell,
+// and then the installer gets its chance anyway.
+func waitForInstallDevice(ctx context.Context, job *installJob, udid string) bool {
+	tool := findDeviceListTool()
+	if tool == "" {
+		return true
 	}
 
-	// Read the full log before acquiring the tracker lock to avoid holding two
-	// locks at once while the writer may still be emitting data.
-	log := writer.String()
+	// The first probe also answers a different question: can this build of
+	// idevice_id list network devices at all? A build without the switch fails
+	// instead of printing an empty list, and waiting for it would only delay the
+	// install that the installer can still attempt.
+	first := probeNetworkDevices(tool)
+	if len(first.UDIDs) == 0 && first.Err != "" {
+		return true
+	}
 
-	installJobs.update(job.ID, func(j *installJob) {
-		j.Log = log
-		if err != nil {
-			j.Status = "error"
-			j.Error = err.Error()
-			j.Message = "Ошибка установки"
-			return
+	if containsUDID(first.UDIDs, udid) {
+		return true
+	}
+
+	deadline := time.Now().Add(installDeviceWait())
+	warned := false
+
+	for {
+		udids, _ := networkDeviceUDIDs(tool)
+		if containsUDID(udids, udid) {
+			return true
 		}
-		j.Status = "completed"
-		j.Progress = 100.0
-		j.Message = "Приложение успешно установлено"
-	})
+
+		if !warned {
+			warned = true
+
+			installJobs.update(job.ID, func(j *installJob) {
+				j.Message = "Телефон не виден в Wi-Fi — ждём, пока он вернётся…"
+			})
+		}
+
+		if ctx.Err() != nil || time.Now().After(deadline) {
+			return false
+		}
+
+		if !sleepInstallDelay(ctx, installDevicePollEvery) {
+			return false
+		}
+	}
+}
+
+// containsUDID reports whether the list holds this device.
+func containsUDID(udids []string, udid string) bool {
+	for _, candidate := range udids {
+		if candidate == udid {
+			return true
+		}
+	}
+
+	return false
+}
+
+// sleepInstallDelay waits, unless the job is cancelled in the meantime.
+func sleepInstallDelay(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// installFailureText says why an install failed. "exit status 1" alone tells
+// nobody anything, so the last line the tool printed wins: it names the missing
+// device, the refused pairing or the reason the phone gave.
+func installFailureText(err error, log string, attempts int, network, deviceSeen bool) string {
+	if network && !deviceSeen {
+		return fmt.Sprintf(
+			"Телефон не появился в Wi-Fi за %s — разблокируйте его или поставьте на зарядку и повторите установку",
+			formatInstallTimeout(installDeviceWait()),
+		)
+	}
+
+	if line := lastInstallErrorLine(log); line != "" {
+		if attempts > 1 {
+			return fmt.Sprintf("%s (после %d попыток)", line, attempts)
+		}
+
+		return line
+	}
+
+	if attempts > 1 {
+		return fmt.Sprintf("%s (после %d попыток)", err.Error(), attempts)
+	}
+
+	return err.Error()
+}
+
+// lastInstallErrorLine is the last line the installer wrote that looks like a
+// message rather than a progress step, or the last non-empty line when it wrote
+// nothing else.
+func lastInstallErrorLine(log string) string {
+	lines := strings.Split(log, "\n")
+
+	last := ""
+
+	for _, raw := range lines {
+		line := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(raw), "\r"))
+		if line == "" || strings.HasPrefix(line, "Install: ") {
+			continue
+		}
+
+		last = line
+
+		if strings.HasPrefix(strings.ToUpper(line), "ERROR") {
+			return line
+		}
+	}
+
+	return last
 }
 
 // installLogWriter accumulates command output and copies the latest line to the

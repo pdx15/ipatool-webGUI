@@ -256,14 +256,23 @@ func (q *installQueueState) execute(entry *installQueueEntry) {
 	}
 }
 
-// formatInstallTimeout prints a limit the way a person would say it: minutes
-// when the value is whole minutes, the plain duration otherwise.
+// formatInstallTimeout prints a limit the way a person would say it: minutes and
+// seconds, not the Go duration "1m30s".
 func formatInstallTimeout(limit time.Duration) string {
-	if limit%time.Minute == 0 {
-		return fmt.Sprintf("%d мин", int(limit.Minutes()))
-	}
+	switch {
+	case limit >= time.Minute:
+		minutes := int(limit / time.Minute)
+		seconds := int((limit % time.Minute) / time.Second)
+		if seconds == 0 {
+			return fmt.Sprintf("%d мин", minutes)
+		}
 
-	return limit.String()
+		return fmt.Sprintf("%d мин %d с", minutes, seconds)
+	case limit >= time.Second:
+		return fmt.Sprintf("%d с", int(limit/time.Second))
+	default:
+		return limit.String()
+	}
 }
 
 // cancelInstallJob stops an install: a waiting job leaves the queue, a running
