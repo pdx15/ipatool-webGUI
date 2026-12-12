@@ -28,6 +28,8 @@ const (
 	// netmuxdPortEnv is read by libusbmuxd; it accepts "host:port" and
 	// "UNIX:/path" forms.
 	netmuxdPortEnv = "USBMUXD_SOCKET_ADDRESS"
+	// netmuxdDisableEnv keeps the shim down for anyone who does not want it.
+	netmuxdDisableEnv = "IPATOOL_NO_NETMUXD"
 )
 
 // netmuxdStatus is what the diagnostics panel shows and what the buttons act on.
@@ -326,6 +328,22 @@ func killNetmuxdProcess(running *exec.Cmd) {
 	}
 
 	_ = running.Process.Kill()
+}
+
+// startNetmuxdOnLaunch brings the shim up together with the GUI. It is what
+// makes a phone on recent iOS reachable at all, and a user who first has to find
+// a button for it simply sees a short device list and no reason for it.
+func startNetmuxdOnLaunch() {
+	if os.Getenv(netmuxdDisableEnv) != "" {
+		return
+	}
+
+	if findNetmuxdTool() == "" || netmuxdListening() {
+		return
+	}
+
+	// Binding a port and waiting for it must not hold up the window.
+	go startNetmuxd()
 }
 
 // restartNetmuxdAfterPairing makes a freshly paired phone visible: netmuxd reads

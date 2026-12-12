@@ -4409,6 +4409,15 @@ function renderInstallDevices() {
   const networkHint = document.getElementById('install-network-hint');
   const networkMissing = document.getElementById('install-network-missing');
 
+  // The four steps are the whole Wi-Fi setup, so they belong next to the device
+  // list rather than behind the diagnostic panel. Once every device is paired
+  // there is nothing left to explain.
+  const wifiSteps = document.getElementById('install-wifi-steps');
+  if (wifiSteps) {
+    const needsSetup = devices.length === 0 || devices.some(dev => !dev.paired);
+    wifiSteps.style.display = needsSetup ? 'block' : 'none';
+  }
+
   const networkTools = installState.network || null;
   const pairToolMissing = !!(networkTools && networkTools.pairTool && networkTools.pairTool.found === false);
 

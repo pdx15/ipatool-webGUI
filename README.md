@@ -66,6 +66,12 @@ upstream `ipatool` maintainers.
   tool processes the GUI spawns get `USBMUXD_SOCKET_ADDRESS` pointing at it, and
   it is stopped when the window closes. macOS needs nothing extra — its system
   usbmuxd and Bonjour already list network devices.
+- **The Wi-Fi setup in four steps** sits right on the install tab while something
+  is still unpaired (cable → «Сопряжение» → «Wi-Fi-синхронизация» → unplug), so the
+  diagnostic panel is only needed when something goes wrong.
+- **The netmuxd shim starts with the GUI** on Windows and stops with it; set
+  `IPATOOL_NO_NETMUXD=1` to keep it down, and the diagnostic panel still has the
+  manual start/stop buttons.
 - **Pairing over the cable:** an unpaired phone is offered the pairing step right
   on its card, USB or Wi-Fi; after a successful pairing a running netmuxd is
   restarted, because it reads the pairing records when it starts and a phone

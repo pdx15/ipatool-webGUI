@@ -2566,6 +2566,32 @@ body {
   color: var(--text-muted);
 }
 
+.install-wifi-steps {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 10px);
+  background: var(--bg-card);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.install-wifi-steps-title {
+  margin-bottom: 6px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.install-wifi-steps ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.install-wifi-steps li + li {
+  margin-top: 4px;
+}
+
 .install-device-badge {
   display: inline-block;
   margin-left: 6px;

@@ -467,6 +467,9 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	fmt.Printf("   Press Ctrl+C to stop the GUI server.\n")
 	fmt.Printf("=======================================================\n\n")
 
+	// The shim that finds phones Apple's service ignores starts with the window.
+	startNetmuxdOnLaunch()
+
 	if !noBrowser {
 		go openBrowser(serverURL)
 	}

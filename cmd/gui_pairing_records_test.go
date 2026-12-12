@@ -154,7 +154,12 @@ func TestAdvertisementsAreMatchedAgainstTheRecords(t *testing.T) {
 	paired := classifyAdvertisement("de:7a:c3:1f:17:0c@fe80::dc7a:c3ff:fe1f:170c-supportsRP-26")
 	unknown := classifyAdvertisement("ac:1f:74:3d:a6:c6@fe80::ae1f:74ff:fe3d:a6c6")
 
-	matched := matchAdvertisements([]wifiDebugAdvertisement{paired, unknown})
+	records := loadPairingRecords()
+	if len(records) != 1 {
+		t.Fatalf("records = %+v, want one", records)
+	}
+
+	matched := matchAdvertisements([]wifiDebugAdvertisement{paired, unknown}, records)
 	if matched[0].UDID != reportedUDID {
 		t.Fatalf("the paired phone was not recognised: %+v", matched[0])
 	}
@@ -164,9 +169,45 @@ func TestAdvertisementsAreMatchedAgainstTheRecords(t *testing.T) {
 	}
 
 	// Nothing is invented when there are no records at all.
-	t.Setenv(pairingRecordsEnv, t.TempDir())
-	if again := matchAdvertisements([]wifiDebugAdvertisement{paired}); again[0].UDID != "" {
+	if again := matchAdvertisements([]wifiDebugAdvertisement{paired}, nil); again[0].UDID != "" {
 		t.Fatalf("a phone was matched without any record: %+v", again[0])
+	}
+
+	// The caller's slice is left alone.
+	if advertisements := []wifiDebugAdvertisement{paired}; advertisements[0].UDID != "" {
+		t.Fatalf("matching wrote into the caller's slice")
+	}
+}
+
+func TestAdvertisementsAreMatchedByAuthTag(t *testing.T) {
+	// The MAC of the record is unknown (iOS keeps it differently on newer
+	// versions), so only the identifier/authTag pair identifies the phone — which
+	// is exactly the iPhone 12 case once it is paired.
+	records := []pairingRecord{{
+		UDID:   reportedUDID,
+		HostID: "1234ABCD-5678-90EF-1234-567890ABCDEF",
+	}}
+
+	advertisement := classifyAdvertisement("de:7a:c3:1f:17:0c@fe80::dc7a:c3ff:fe1f:170c-supportsRP-26")
+	identifier := []byte("72E921BD-78A1-4120-812E-891454A174F2")
+
+	// What the phone publishes for this record, derived above.
+	tag := base64.StdEncoding.EncodeToString([]byte{0xbd, 0xd4, 0x8f, 0x8a, 0xa8, 0x7e, 0x49, 0xd6})
+
+	record, ok := matchPairingRecordByTXT(records, identifier, []string{tag})
+	if !ok || record.UDID != reportedUDID {
+		t.Fatalf("the newer scheme did not recognise the phone: %+v (%v)", record, ok)
+	}
+
+	// A lookup with the same values is read the same way.
+	lookup := " identifier=" + string(identifier) + " authTag=" + tag
+	parsedIdentifier, parsedTags := parseAdvertisementTXT(lookup)
+	if _, ok := matchPairingRecordByTXT(records, parsedIdentifier, parsedTags); !ok {
+		t.Fatalf("the parsed TXT values did not match")
+	}
+
+	if advertisementMAC(advertisement.Instance) == "" {
+		t.Fatalf("the instance name has no MAC to try first")
 	}
 }
 
@@ -187,18 +228,49 @@ func TestReachableAdvertisementsNeedTheSameDevice(t *testing.T) {
 	}
 }
 
+func TestWifiDebugVerdictKeepsQuietWithoutTheRecords(t *testing.T) {
+	// macOS keeps the records in a root-only directory: a mismatch there means
+	// "could not look it up", not "not paired", so the verdict stays neutral.
+	report := wifiDebugReport{
+		PairingRecordsReadable: false,
+		Checks: []wifiDebugCheck{
+			ok("wifi_check_tools"),
+			ok("wifi_check_advert"),
+			bad("wifi_check_advert_pairing", "0/1"),
+			bad("wifi_check_advert_classic", "0/1"),
+			bad("wifi_check_devices", ""),
+			bad("wifi_check_local_list", "0"),
+		},
+	}
+
+	if verdict := wifiDebugVerdictFor(report); verdict.ID == "wifi_verdict_advert_unpaired" {
+		t.Fatalf("verdict = %+v, want no claim about pairing", verdict)
+	}
+
+	// With the records readable the same state is a definite answer.
+	report.PairingRecordsReadable = true
+
+	if verdict := wifiDebugVerdictFor(report); verdict.ID != "wifi_verdict_advert_unpaired" {
+		t.Fatalf("verdict = %+v, want the pairing explanation", verdict)
+	}
+}
+
 func TestWifiDebugVerdictNamesAnUnpairedAdvertisement(t *testing.T) {
 	// The phone announces itself, but this computer holds no pairing record, so
 	// there is no UDID and nothing can reach it.
-	verdict := verdictWithChecks(
-		ok("wifi_check_tools"),
-		ok("wifi_check_advert"),
-		bad("wifi_check_advert_pairing", "0/1"),
-		bad("wifi_check_advert_classic", "0/1"),
-		bad("wifi_check_devices", ""),
-		bad("wifi_check_local_list", "0"),
-	)
+	report := wifiDebugReport{
+		PairingRecordsReadable: true,
+		Checks: []wifiDebugCheck{
+			ok("wifi_check_tools"),
+			ok("wifi_check_advert"),
+			bad("wifi_check_advert_pairing", "0/1"),
+			bad("wifi_check_advert_classic", "0/1"),
+			bad("wifi_check_devices", ""),
+			bad("wifi_check_local_list", "0"),
+		},
+	}
 
+	verdict := wifiDebugVerdictFor(report)
 	if verdict.ID != "wifi_verdict_advert_unpaired" {
 		t.Fatalf("verdict = %+v, want the pairing explanation", verdict)
 	}

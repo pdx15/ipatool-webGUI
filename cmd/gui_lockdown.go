@@ -327,7 +327,7 @@ func usbmuxdFind(devices []muxDevice, udid string) (muxDevice, bool) {
 // usbmuxdDevices asks the mux service for everything it currently has.
 func usbmuxdDevices(ctx context.Context) ([]muxDevice, error) {
 	response, conn, err := usbmuxdRequest(ctx, map[string]any{"MessageType": "ListDevices"})
-	_ = conn.Close()
+	closeIfOpen(conn)
 
 	if err != nil {
 		return nil, err
@@ -373,7 +373,7 @@ func usbmuxdDevices(ctx context.Context) ([]muxDevice, error) {
 // usbmuxdBUID is the host id the mux service was started with.
 func usbmuxdBUID(ctx context.Context) (string, error) {
 	response, conn, err := usbmuxdRequest(ctx, map[string]any{"MessageType": "ReadBUID"})
-	_ = conn.Close()
+	closeIfOpen(conn)
 
 	if err != nil {
 		return "", err
@@ -389,7 +389,7 @@ func usbmuxdPairRecord(ctx context.Context, udid string) (map[string]any, error)
 		"MessageType":  "ReadPairRecord",
 		"PairRecordID": udid,
 	})
-	_ = conn.Close()
+	closeIfOpen(conn)
 
 	if err != nil {
 		return nil, err
@@ -406,6 +406,14 @@ func usbmuxdPairRecord(ctx context.Context, udid string) (map[string]any, error)
 	}
 
 	return record, nil
+}
+
+// closeIfOpen closes a connection that may never have been opened: a failed dial
+// must not turn into a panic on a nil interface.
+func closeIfOpen(conn net.Conn) {
+	if conn != nil {
+		_ = conn.Close()
+	}
 }
 
 // usbmuxdRequest sends one plist request and reads one answer.

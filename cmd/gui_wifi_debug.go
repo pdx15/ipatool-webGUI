@@ -77,6 +77,9 @@ type wifiDebugReport struct {
 	Advertisements []wifiDebugAdvertisement `json:"advertisements,omitempty"`
 	// ClassicAdvertisements counts the instances the tools can actually use.
 	ClassicAdvertisements int `json:"classicAdvertisements"`
+	// PairingRecordsReadable says the Lockdown directory could be read, so a
+	// mismatch really means "not paired" instead of "could not look it up".
+	PairingRecordsReadable bool `json:"-"`
 	// ModernAdvertising says the phones publish identifier/authTag, the scheme
 	// Apple's service ignores and netmuxd understands.
 	ModernAdvertising bool `json:"modernAdvertising,omitempty"`
@@ -170,7 +173,7 @@ func buildWifiDebugReport() wifiDebugReport {
 	report.BrowseCommand = browse.Command
 	report.BrowseOutput = browse.Output
 	report.Advertised = browse.Advertised
-	report.Advertisements = matchAdvertisements(browse.Instances)
+	report.Advertisements = browse.Instances
 	report.Checks = append(report.Checks, wifiDebugCheck{
 		ID:     "wifi_check_advert",
 		OK:     browse.Advertised > 0,
@@ -193,33 +196,12 @@ func buildWifiDebugReport() wifiDebugReport {
 		Detail: fmt.Sprintf("%d/%d", classic, browse.Advertised),
 	})
 
-	// 3b3. An advertising phone means nothing until this computer recognises it:
-	// the UDID comes from a pairing record here (by MAC or by the newer auth
-	// tags), so without one the phone stays out of every list for good.
-	if browse.Advertised > 0 {
-		pairedAdvertisements := 0
-		for _, advertisement := range report.Advertisements {
-			if advertisement.UDID != "" {
-				pairedAdvertisements++
-			}
-		}
-
-		report.Checks = append(report.Checks, wifiDebugCheck{
-			ID:     "wifi_check_advert_pairing",
-			OK:     pairedAdvertisements == browse.Advertised,
-			Detail: fmt.Sprintf("%d/%d", pairedAdvertisements, browse.Advertised),
-		})
-	}
-
 	// 3c. Resolve the advertisement: the service target carries the UDID and the
 	// port, and the address record tells whether IPv4 exists on this network.
 	resolve := resolveAdvertisement(browse.Instance)
 	report.LookupCommand = resolve.LookupCommand
 	report.LookupOutput = resolve.LookupOutput
 	report.ModernAdvertising = hasAdvertisementTXT(resolve.LookupOutput)
-	// The resolved instance may be a phone whose record only the newer scheme
-	// can recognise, so it gets a second chance with the TXT values.
-	report.Advertisements = matchAdvertisementTXT(report.Advertisements, browse.Instance, resolve.LookupOutput)
 	report.ResolveHost = resolve.Host
 	report.ResolvePort = resolve.Port
 	report.AddressCommand = resolve.AddressCommand
@@ -298,6 +280,35 @@ func buildWifiDebugReport() wifiDebugReport {
 
 	report.Checks = append(report.Checks, localCheck)
 
+	// 4b1. Which phone is behind each advertisement? The UDID comes from a
+	// pairing record here, so this is also the answer to "why is it not listed":
+	// no record, no UDID, and nothing can reach the phone. The records come from
+	// the mux service and from the Lockdown directory, because on macOS only the
+	// mux can hand them out.
+	known := append([]string{}, localUDIDs...)
+	known = append(known, result.UDIDs...)
+	known = append(known, report.Netmuxd.Devices...)
+	records := pairingRecordsFor(known)
+	report.PairingRecordsReadable = pairingRecordsReadable()
+
+	report.Advertisements = matchAdvertisements(report.Advertisements, records)
+	report.Advertisements = matchAdvertisementsByTXT(report.Advertisements, records)
+
+	if browse.Advertised > 0 {
+		pairedAdvertisements := 0
+		for _, advertisement := range report.Advertisements {
+			if advertisement.UDID != "" {
+				pairedAdvertisements++
+			}
+		}
+
+		report.Checks = append(report.Checks, wifiDebugCheck{
+			ID:     "wifi_check_advert_pairing",
+			OK:     pairedAdvertisements == browse.Advertised,
+			Detail: fmt.Sprintf("%d/%d", pairedAdvertisements, browse.Advertised),
+		})
+	}
+
 	// 4b2. netmuxd recognises devices on its own, so the advertisements it could
 	// not turn into a device are the ones this PC holds no pairing record for.
 	// Apple's service never lists those either, and no switch in the GUI changes
@@ -369,8 +380,9 @@ func wifiDebugVerdictFor(report wifiDebugReport) wifiDebugVerdict {
 	}
 
 	// A phone that announces itself but has no pairing record here cannot be
-	// reached by anything, so this beats every other finding.
-	if check, ok := checks["wifi_check_advert_pairing"]; ok && !check.OK {
+	// reached by anything, so this beats every other finding. Without a readable
+	// record directory the mismatch only means "could not look it up".
+	if check, ok := checks["wifi_check_advert_pairing"]; ok && !check.OK && report.PairingRecordsReadable {
 		return wifiDebugVerdict{ID: "wifi_verdict_advert_unpaired", Detail: check.Detail}
 	}
 

@@ -1,14 +1,17 @@
 package cmd
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"howett.net/plist"
 )
@@ -58,6 +61,16 @@ func pairingRecordsDirectory() string {
 	default:
 		return "/var/lib/lockdown"
 	}
+}
+
+// pairingRecordsReadable says whether the directory could be read at all. On
+// macOS it is root-only, and there the mux service is the only source, which
+// covers the phones it already lists and nothing else — so a mismatch there is
+// not proof that a phone is unpaired.
+func pairingRecordsReadable() bool {
+	_, err := os.ReadDir(pairingRecordsDirectory())
+
+	return err == nil
 }
 
 // loadPairingRecords reads every record in the directory. An unreadable
@@ -252,10 +265,91 @@ func parseAdvertisementTXT(lookupOutput string) (identifier []byte, authTags []s
 	return identifier, authTags
 }
 
+// pairingRecordsFor collects what this computer knows about the phones it is
+// talking to: the Lockdown directory (Windows and Linux) and the mux service,
+// which is the only way to read them on macOS where the directory is protected.
+func pairingRecordsFor(udids []string) []pairingRecord {
+	records := loadPairingRecords()
+	seen := make(map[string]bool, len(records))
+	for _, record := range records {
+		seen[record.UDID] = true
+	}
+
+	for _, udid := range udids {
+		if udid == "" || seen[udid] {
+			continue
+		}
+
+		record, ok := pairingRecordFromMux(udid)
+		if !ok {
+			continue
+		}
+
+		seen[udid] = true
+		records = append(records, record)
+	}
+
+	return records
+}
+
+// pairingRecordFromMux asks the mux service for one phone's pairing record.
+func pairingRecordFromMux(udid string) (pairingRecord, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	raw, err := usbmuxdPairRecord(ctx, udid)
+	if err != nil {
+		return pairingRecord{}, false
+	}
+
+	return pairingRecord{
+		UDID:    udid,
+		HostID:  plistText(raw["HostID"]),
+		WiFiMAC: macFromRecord(raw["WiFiMACAddress"]),
+	}, true
+}
+
+// macFromRecord reads the Wi-Fi MAC out of a pairing record, which keeps it
+// either as text or as six raw bytes.
+func macFromRecord(value any) string {
+	if text, ok := value.(string); ok {
+		return text
+	}
+
+	if data, ok := value.([]byte); ok && len(data) == 6 {
+		return net.HardwareAddr(data).String()
+	}
+
+	return ""
+}
+
 // matchAdvertisements fills in the UDID of every advertisement this computer
 // holds a pairing record for.
-func matchAdvertisements(advertisements []wifiDebugAdvertisement) []wifiDebugAdvertisement {
-	records := loadPairingRecords()
+func matchAdvertisements(advertisements []wifiDebugAdvertisement, records []pairingRecord) []wifiDebugAdvertisement {
+	matched := make([]wifiDebugAdvertisement, len(advertisements))
+	copy(matched, advertisements)
+
+	for i := range matched {
+		if matched[i].UDID != "" {
+			continue
+		}
+
+		record, ok := matchPairingRecordByMAC(records, advertisementMAC(matched[i].Instance))
+		if !ok {
+			continue
+		}
+
+		matched[i].UDID = record.UDID
+	}
+
+	return matched
+}
+
+// matchAdvertisementsByTXT tries the newer scheme on whatever is still unknown:
+// the phone publishes an identifier and auth tags that only its own pairing
+// record can reproduce. Each miss costs a dns-sd lookup, so this only runs for
+// the advertisements that the MAC address did not settle.
+func matchAdvertisementsByTXT(advertisements []wifiDebugAdvertisement, records []pairingRecord) []wifiDebugAdvertisement {
 	if len(records) == 0 {
 		return advertisements
 	}
@@ -264,7 +358,18 @@ func matchAdvertisements(advertisements []wifiDebugAdvertisement) []wifiDebugAdv
 	copy(matched, advertisements)
 
 	for i := range matched {
-		record, ok := matchPairingRecordByMAC(records, advertisementMAC(matched[i].Instance))
+		if matched[i].UDID != "" {
+			continue
+		}
+
+		lookup, ok := lookupAdvertisementTXT(matched[i].Instance)
+		if !ok {
+			continue
+		}
+
+		identifier, authTags := parseAdvertisementTXT(lookup)
+
+		record, ok := matchPairingRecordByTXT(records, identifier, authTags)
 		if !ok {
 			continue
 		}
@@ -283,33 +388,20 @@ func hasAdvertisementTXT(lookupOutput string) bool {
 	return len(identifier) > 0 && len(authTags) > 0
 }
 
-// matchAdvertisementTXT recognises the resolved instance by its TXT values, for
-// the phones whose pairing record is only reachable that way.
-func matchAdvertisementTXT(advertisements []wifiDebugAdvertisement, instance, lookupOutput string) []wifiDebugAdvertisement {
-	if instance == "" {
-		return advertisements
+// lookupAdvertisementTXT reads one service instance over Bonjour: the answer
+// carries the identifier and auth tags of the newer scheme.
+func lookupAdvertisementTXT(instance string) (string, bool) {
+	tool := findMDNSBrowser()
+	if tool == "" || instance == "" {
+		return "", false
 	}
 
-	identifier, authTags := parseAdvertisementTXT(lookupOutput)
-	if len(identifier) == 0 || len(authTags) == 0 {
-		return advertisements
+	out, _ := runInstallCommand(3*time.Second, tool, "-L", instance, "_apple-mobdev2._tcp", "local")
+	if out = strings.TrimSpace(out); out == "" {
+		return "", false
 	}
 
-	record, ok := matchPairingRecordByTXT(loadPairingRecords(), identifier, authTags)
-	if !ok {
-		return advertisements
-	}
-
-	matched := make([]wifiDebugAdvertisement, len(advertisements))
-	copy(matched, advertisements)
-
-	for i := range matched {
-		if matched[i].Instance == instance && matched[i].UDID == "" {
-			matched[i].UDID = record.UDID
-		}
-	}
-
-	return matched
+	return out, true
 }
 
 // countReachableAdvertisements tells how many advertising phones netmuxd
