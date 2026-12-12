@@ -328,6 +328,22 @@ func killNetmuxdProcess(running *exec.Cmd) {
 	_ = running.Process.Kill()
 }
 
+// restartNetmuxdAfterPairing makes a freshly paired phone visible: netmuxd reads
+// the pairing records to turn an advertisement into a UDID, and a daemon that is
+// already running may have cached the set from before the phone was trusted.
+func restartNetmuxdAfterPairing() {
+	netmuxdMu.Lock()
+	running := netmuxdCmd != nil
+	netmuxdMu.Unlock()
+
+	if !running {
+		return
+	}
+
+	stopNetmuxd()
+	startNetmuxd()
+}
+
 // stopNetmuxdOnExit makes sure no daemon is left behind when the GUI closes.
 func stopNetmuxdOnExit() {
 	netmuxdOpMu.Lock()

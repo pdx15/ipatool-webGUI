@@ -66,6 +66,10 @@ upstream `ipatool` maintainers.
   tool processes the GUI spawns get `USBMUXD_SOCKET_ADDRESS` pointing at it, and
   it is stopped when the window closes. macOS needs nothing extra — its system
   usbmuxd and Bonjour already list network devices.
+- **Pairing over the cable:** an unpaired phone is offered the pairing step right
+  on its card, USB or Wi-Fi; after a successful pairing a running netmuxd is
+  restarted, because it reads the pairing records when it starts and a phone
+  paired a second ago is otherwise still unknown to it.
 - **Wi-Fi syncing switch without iTunes:** the phone's own
   `com.apple.mobile.wireless_lockdown/EnableWifiConnections` value — the one
   iTunes' "Sync with this iPhone over Wi-Fi" box sets — can be read and flipped

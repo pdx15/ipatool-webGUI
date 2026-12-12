@@ -360,6 +360,10 @@ func listInstallDevices() ([]installDevice, string, string, string) {
 		}
 
 		device := installDevice{UDID: udid}
+		// Whether this computer may talk to the phone at all. An unpaired phone
+		// still shows up here, and without this the GUI never offered pairing to
+		// a phone that sits on a cable.
+		device.Paired = validateUSBPairing(findPairTool(), udid)
 		if infoTool != "" {
 			info := readInstallDeviceInfo(infoTool, udid)
 			device.Name = firstNonEmpty(
@@ -378,6 +382,18 @@ func listInstallDevices() ([]installDevice, string, string, string) {
 	}
 
 	return devices, "", infoTool, installTool
+}
+
+// validateUSBPairing asks idevicepair whether the phone on the cable already
+// trusts this computer.
+func validateUSBPairing(pairTool, udid string) bool {
+	if pairTool == "" {
+		return false
+	}
+
+	out, err := runInstallCommand(3*time.Second, pairTool, "-u", udid, "validate")
+
+	return err == nil && strings.Contains(out, "SUCCESS")
 }
 
 func readInstallDeviceInfo(tool, udid string) map[string]string {

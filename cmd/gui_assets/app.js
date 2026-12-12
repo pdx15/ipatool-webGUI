@@ -4451,7 +4451,7 @@ function renderInstallDevices() {
       const versionLabel = version ? (dev.platform === 'tvos' ? `tvOS ${version}` : `iOS ${version}`) : '';
 
       let badges = `<span class="install-device-badge">${dev.network ? batchText('install_network_badge') : 'USB'}</span>`;
-      if (dev.network) {
+      if (dev.network || !dev.paired) {
         badges += `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')}</span>`;
       }
 
@@ -4465,7 +4465,7 @@ function renderInstallDevices() {
             ${dev.modelName && dev.modelName !== dev.name ? ` · ${batchEscapeHtml(dev.modelName)}` : ''}
             ${badges}
           </div>
-          ${dev.network && !dev.paired ? `<button type="button" class="btn btn-outline btn-sm install-pair-btn">🔗 <span>${batchEscapeHtml(batchText('install_pair_btn'))}</span></button>` : ''}
+          ${!dev.paired ? `<button type="button" class="btn btn-outline btn-sm install-pair-btn">🔗 <span>${batchEscapeHtml(batchText('install_pair_btn'))}</span></button>` : ''}
           <button type="button" class="btn btn-outline btn-sm install-wifi-btn">📶 <span>${batchEscapeHtml(batchText('install_wifi_btn'))}</span></button>
           ${dev.network ? `<div class="install-device-note">💡 ${batchEscapeHtml(batchText('install_network_keep_awake'))}</div>` : ''}
         </div>
@@ -4830,11 +4830,14 @@ function renderWifiDebug(report) {
   if (Array.isArray(report.advertisements) && report.advertisements.length) {
     const lines = report.advertisements.map(advert => {
       const instance = advert.instance || String(advert);
+      // The UDID is what the pairing record here says this phone is; without it
+      // the phone announces itself to a computer that cannot answer.
+      const paired = advert.udid ? ` → ${advert.udid}` : ` → ${batchText('wifi_debug_advert_unpaired')}`;
       if (advert.remotePairing) {
         const version = advert.protocolVersion ? ' ' + advert.protocolVersion : '';
-        return `${instance} — ${batchText('wifi_debug_advert_rp')}${version}`;
+        return `${instance} — ${batchText('wifi_debug_advert_rp')}${version}${paired}`;
       }
-      return `${instance} — ${batchText('wifi_debug_advert_classic')}`;
+      return `${instance} — ${batchText('wifi_debug_advert_classic')}${paired}`;
     });
     raw.push(`${batchText('wifi_debug_advertisements')}:\n${lines.join('\n')}`);
   }
@@ -4948,7 +4951,9 @@ function openPairModal(udid) {
   // Apple TV that answers no properties yet) the generic Wi-Fi note fits better.
   const desc = document.getElementById('pair-modal-desc');
   if (desc) {
-    desc.textContent = batchText(device.platform === 'tvos' ? 'install_pair_desc' : 'install_network_hint');
+    desc.textContent = batchText(device.platform === 'tvos'
+      ? 'install_pair_desc'
+      : (device.network ? 'install_network_hint' : 'install_pair_desc_usb'));
   }
   if (steps) steps.style.display = manualOnly ? 'none' : 'flex';
   if (toolsMissing) toolsMissing.style.display = pairToolFound ? 'none' : 'flex';
@@ -4994,7 +4999,9 @@ async function startPairing() {
   const udid = installState.pairModalUDID;
   if (!udid) return;
   const device = installDeviceByUDID(udid);
-  const wireless = !!(device && !device.paired);
+  // A phone on a cable is paired over USB; only a network device needs the
+  // wireless flow with its PIN.
+  const wireless = !!(device && device.network && !device.paired);
 
   setPairBusy(true);
   setPairModalStatus(batchText('install_pair_waiting'), false);

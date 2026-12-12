@@ -619,6 +619,8 @@ func startPairJob(udid, deviceName string, wireless bool) (*pairJob, error) {
 		_ = stdin.Close()
 		log := writer.String()
 
+		paired := false
+
 		pairJobs.update(job.ID, func(j *pairJob) {
 			j.stdin = nil
 			j.cancel = nil
@@ -642,7 +644,16 @@ func startPairJob(udid, deviceName string, wireless bool) (*pairJob, error) {
 				j.Status = "error"
 				j.Error = summarizePairError(log, runErr)
 			}
+
+			paired = j.Status == "completed"
 		})
+
+		// A new pairing record is exactly what netmuxd needs to recognise the
+		// phone over the network, and it reads them when it starts. The restart
+		// waits for a port, so it runs outside the job lock.
+		if paired {
+			restartNetmuxdAfterPairing()
+		}
 	}()
 
 	return job, nil
