@@ -122,7 +122,7 @@
     "install_wifi_service_restart_running": "सेवा रीस्टार्ट हो रही है…",
     "install_wifi_service_restart_ok": "Apple की सेवा रीस्टार्ट हो गई — डिवाइस सूची अपडेट हुई।",
     "install_wifi_service_restart_fail": "सेवा रीस्टार्ट नहीं हो सकी। एडमिनिस्ट्रेटर से मैन्युअली करें: net stop \"Apple Mobile Device Service\" && net start \"Apple Mobile Device Service\".",
-    "install_network_keep_awake": "फ़ोन का स्क्रीन अनलॉक रखें: लॉक होने पर वह Wi-Fi से हट जाता है और इंस्टॉल टूट जाता है।",
+    "install_network_keep_awake": "स्क्रीन अनलॉक रखें और फ़ोन चार्जर पर रखें: स्क्रीन लॉक होते ही फ़ोन Wi-Fi से गायब हो जाता है, और बैटरी पर लो पावर मोड से स्क्रीन जल्दी लॉक हो जाती है।",
     "install_wifi_debug_title": "Wi-Fi जाँच",
     "install_wifi_debug_hide": "छिपाएँ",
     "install_wifi_debug_loading": "टूल और नेटवर्क जाँचे जा रहे हैं…",

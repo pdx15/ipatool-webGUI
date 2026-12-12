@@ -122,7 +122,7 @@
     "install_wifi_service_restart_running": "Перезапускаю службу…",
     "install_wifi_service_restart_ok": "Служба Apple перезапущена — список устройств обновлён.",
     "install_wifi_service_restart_fail": "Не удалось перезапустить службу. Попробуйте вручную: net stop \"Apple Mobile Device Service\" && net start \"Apple Mobile Device Service\" от администратора.",
-    "install_network_keep_awake": "Не блокируйте экран телефона: при блокировке он пропадает из Wi-Fi и установка прервётся.",
+    "install_network_keep_awake": "Не блокируйте экран и держите телефон на зарядке: при блокировке он пропадает из Wi-Fi, а от батареи включается энергосбережение и экран блокируется быстрее.",
     "install_wifi_debug_title": "Диагностика Wi-Fi",
     "install_wifi_debug_hide": "Скрыть",
     "install_wifi_debug_loading": "Проверяю инструменты и сеть…",

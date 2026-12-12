@@ -122,7 +122,7 @@
     "install_wifi_service_restart_running": "Dienst wird neu gestartet…",
     "install_wifi_service_restart_ok": "Apples Dienst wurde neu gestartet - die Geräteliste ist aktualisiert.",
     "install_wifi_service_restart_fail": "Der Dienst konnte nicht neu gestartet werden. Manuell als Administrator: net stop \"Apple Mobile Device Service\" && net start \"Apple Mobile Device Service\".",
-    "install_network_keep_awake": "Bildschirm des Telefons entsperrt lassen: ein gesperrtes Telefon fällt aus dem WLAN und die Installation bricht ab.",
+    "install_network_keep_awake": "Lassen Sie den Bildschirm entsperrt und das Telefon am Ladegerät: Ein gesperrter Bildschirm nimmt es aus dem WLAN, und im Akkubetrieb sperrt der Energiesparmodus den Bildschirm früher.",
     "install_wifi_debug_title": "Wi-Fi-Diagnose",
     "install_wifi_debug_hide": "Ausblenden",
     "install_wifi_debug_loading": "Werkzeuge und Netzwerk werden geprüft…",

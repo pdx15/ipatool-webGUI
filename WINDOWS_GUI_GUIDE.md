@@ -109,9 +109,12 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      changes only if the Windows installation is cloned or reinstalled - that is
      the one case where all pairings break at once and every device must be paired
      again.
-   - **Keep the phone awake while installing over Wi-Fi.** A locked screen drops
-     the device off the network (it can vanish within ~15 seconds), so the network
-     install aborts - the device card says so as well.
+   - **Keep the phone awake and on power while installing over Wi-Fi.** A locked
+     screen drops the device off the network (it can vanish within ~15 seconds), so
+     the network install aborts - the device card says so as well. A charger keeps
+     the phone out of Low Power Mode, which shortens auto-lock, and Apple's own
+     Wi-Fi sync is written to run while the device is charging, so a phone on a
+     cable stays reachable far more reliably than one running on battery.
    - **Apple TV / tvOS:** the TV has no USB port, so it is paired over the
      network. On the Apple TV open Settings → Remotes and Devices → Remote App
      and Devices, press **Pair** next to the device in the GUI. On Windows
