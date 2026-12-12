@@ -57,6 +57,15 @@ upstream `ipatool` maintainers.
   and, when no network device is listed, names the reason and runs a built-in
   diagnostic (`idevice_id -n` support, mDNS/Bonjour responder, raw tool output,
   pairing state) instead of silently showing nothing.
+- **netmuxd shim (Windows, optional):** iPhones on recent iOS advertise
+  themselves in a form Apple's service ignores, so they never reach
+  `idevice_id`. The Windows archive bundles [netmuxd](https://github.com/jkcoxson/netmuxd)
+  (LGPL-2.1, licence next to the binary) and can start it in shim mode from the
+  diagnostic panel: it discovers those devices itself and forwards everything
+  else to Apple's service on `127.0.0.1:27015`, so iTunes keeps working. Only the
+  tool processes the GUI spawns get `USBMUXD_SOCKET_ADDRESS` pointing at it, and
+  it is stopped when the window closes. macOS needs nothing extra — its system
+  usbmuxd and Bonjour already list network devices.
 - **Version history** for downloading older builds of an app.
 - **Install to device** through `libimobiledevice` (`ideviceinstaller`), by cable
   or **over Wi-Fi** (`ideviceinstaller -n`). Devices found on the local network

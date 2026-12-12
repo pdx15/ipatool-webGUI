@@ -73,10 +73,13 @@ type wifiDebugReport struct {
 	// line per phone, so a phone that never advertises is easy to spot.
 	Advertisements []wifiDebugAdvertisement `json:"advertisements,omitempty"`
 	// ClassicAdvertisements counts the instances the tools can actually use.
-	ClassicAdvertisements int               `json:"classicAdvertisements"`
-	Attempts              []string          `json:"attempts"`
-	Devices               []wifiDebugDevice `json:"devices"`
-	Checks                []wifiDebugCheck  `json:"checks"`
+	ClassicAdvertisements int `json:"classicAdvertisements"`
+	// Netmuxd is the optional shim that discovers the devices Apple's service
+	// ignores; while it runs, every tool call goes through it.
+	Netmuxd  netmuxdStatus     `json:"netmuxd"`
+	Attempts []string          `json:"attempts"`
+	Devices  []wifiDebugDevice `json:"devices"`
+	Checks   []wifiDebugCheck  `json:"checks"`
 	// Verdict is the single actionable line shown above the checklist: eleven
 	// green ticks are useless if none of them says what to do next.
 	Verdict wifiDebugVerdict `json:"verdict"`
@@ -294,6 +297,7 @@ func buildWifiDebugReport() wifiDebugReport {
 		Detail: fmt.Sprintf("%d/%d", paired, len(result.UDIDs)),
 	})
 
+	report.Netmuxd = netmuxdStatusNow()
 	report.Verdict = wifiDebugVerdictFor(report)
 
 	return report

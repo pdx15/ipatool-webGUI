@@ -587,6 +587,7 @@ func startPairJob(udid, deviceName string, wireless bool) (*pairJob, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 
 	cmd := exec.CommandContext(ctx, caps.Path, buildPairArgs(udid, wireless)...)
+	cmd.Env = append(os.Environ(), toolEnv()...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()

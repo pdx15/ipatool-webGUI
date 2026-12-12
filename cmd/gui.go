@@ -415,6 +415,8 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	mux.HandleFunc("/api/install/statuses", handleAPIInstallStatuses)
 	mux.HandleFunc("/api/install/wifi-debug", handleAPIWifiDebug)
 	mux.HandleFunc("/api/install/wifi-service/restart", handleAPIWifiServiceRestart)
+	mux.HandleFunc("/api/install/netmuxd/start", handleAPINetmuxdStart)
+	mux.HandleFunc("/api/install/netmuxd/stop", handleAPINetmuxdStop)
 	mux.HandleFunc("/api/versions", handleAPIVersions)
 	mux.HandleFunc("/api/version-metadata", handleAPIVersionMetadata)
 	mux.HandleFunc("/api/version-metadata/batch", handleAPIVersionMetadataBatch)
@@ -471,6 +473,9 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	server := &http.Server{
 		Handler: handler,
 	}
+
+	// The netmuxd shim keeps the port busy for the next run if it outlives us.
+	defer stopNetmuxdOnExit()
 
 	return server.Serve(listener)
 }

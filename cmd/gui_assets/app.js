@@ -4533,6 +4533,37 @@ function renderInstallNetworkIssue(devices) {
   }
 }
 
+// toggleNetmuxd starts or stops the shim that makes newer iOS devices visible.
+async function toggleNetmuxd(button, start) {
+  const original = button ? button.textContent : '';
+
+  if (button) {
+    button.disabled = true;
+    button.textContent = '⏳ ' + batchText(start ? 'install_netmuxd_starting' : 'install_netmuxd_stopping');
+  }
+
+  try {
+    const res = await fetch(`/api/install/netmuxd/${start ? 'start' : 'stop'}`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+
+    if (data.error) {
+      showToast(batchText('install_netmuxd_failed') + ': ' + data.error, 'error');
+    } else {
+      showToast(batchText(start ? 'install_netmuxd_started' : 'install_netmuxd_stopped'), 'success');
+    }
+  } catch (err) {
+    showToast(batchText('install_netmuxd_failed'), 'error');
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+
+  await runWifiDebug();
+  await refreshInstallDevices(true);
+}
+
 // restartWifiService asks the backend to stop and start Apple's mux service. The
 // elevation prompt comes from Windows itself, so the button is only a trigger.
 async function restartWifiService(button) {
@@ -4600,6 +4631,47 @@ function renderWifiDebug(report) {
   if (!body) return;
 
   body.innerHTML = '';
+
+  // netmuxd: Apple's service ignores the "-supportsRP" form newer iPhones
+  // advertise, the bundled shim discovers those devices itself and proxies
+  // everything else to Apple, so iTunes keeps working.
+  const netmuxd = report.netmuxd || null;
+  if (netmuxd && !netmuxd.available && !netmuxd.running && (report.hostOS || '') === 'windows') {
+    // Shipped in the Windows archive; a missing binary is worth mentioning once.
+    const missing = document.createElement('div');
+    missing.className = 'install-device-note';
+    missing.textContent = batchText('install_netmuxd_missing');
+    body.appendChild(missing);
+  }
+
+  if (netmuxd && (netmuxd.available || netmuxd.running)) {
+    const row = document.createElement('div');
+    row.className = 'wifi-debug-service';
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-outline btn-sm';
+    button.setAttribute('data-action', netmuxd.running ? 'netmuxd-stop' : 'netmuxd-start');
+    button.textContent = (netmuxd.running ? '⏹ ' : '▶ ') + batchText(netmuxd.running ? 'install_netmuxd_stop' : 'install_netmuxd_start');
+    button.addEventListener('click', () => toggleNetmuxd(button, !netmuxd.running));
+    row.appendChild(button);
+
+    const hint = document.createElement('span');
+    hint.className = 'wifi-debug-service-hint';
+    hint.textContent = netmuxd.running
+      ? `${batchText('install_netmuxd_running')} ${netmuxd.port}. ${batchText('install_netmuxd_hint')}`
+      : batchText('install_netmuxd_hint');
+    row.appendChild(hint);
+
+    body.appendChild(row);
+
+    if (netmuxd.log) {
+      const log = document.createElement('pre');
+      log.className = 'wifi-debug-raw';
+      log.textContent = `${batchText('wifi_debug_netmuxd_log')}:\n${netmuxd.log}`;
+      body.appendChild(log);
+    }
+  }
 
   // The service that does the discovery sometimes forgets an unlocked phone; a
   // restart brings it back without a trip to services.msc.

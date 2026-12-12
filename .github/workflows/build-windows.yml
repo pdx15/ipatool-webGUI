@@ -181,6 +181,15 @@ jobs:
           tar -xf suite.tar.xz -C libimobile-suite/
 
           find libimobile-suite/ -type f \( -name "*.exe" -o -name "*.dll" \) -exec cp {} tools/ \;
+
+          # netmuxd: Apple's service ignores the "-supportsRP" form newer iPhones
+          # advertise, this shim discovers those devices itself while proxying
+          # everything else to Apple. Pinned, with its licence next to it (LGPL-2.1).
+          curl -fsSL -o netmuxd.zip \
+            https://github.com/jkcoxson/netmuxd/releases/download/v0.4.4/netmuxd-x86_64-pc-windows-msvc.zip
+          unzip -j -o netmuxd.zip netmuxd.exe -d tools/
+          curl -fsSL -o "tools/netmuxd.LICENSE.txt" \
+            https://raw.githubusercontent.com/jkcoxson/netmuxd/v0.4.4/LICENSE
           ls -la tools/
 
       - name: Verify the Wi-Fi capable device tools are bundled

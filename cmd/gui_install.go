@@ -324,6 +324,9 @@ func runInstallCommand(timeout time.Duration, name string, args ...string) (stri
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, name, args...)
+	// Every tool call goes through netmuxd while its shim is up, which is the only
+	// way the newer iOS devices appear in the list at all.
+	cmd.Env = append(os.Environ(), toolEnv()...)
 	// A tool that hangs (or keeps a helper process alive) must not stall the GUI
 	// after its timeout: the pipes are closed instead of waited on forever.
 	cmd.WaitDelay = 2 * time.Second
@@ -731,6 +734,7 @@ func executeInstallJobContext(ctx context.Context, job *installJob, installer, u
 	})
 
 	cmd := exec.CommandContext(ctx, installer, buildInstallArgs(udid, network, job.FilePath)...)
+	cmd.Env = append(os.Environ(), toolEnv()...)
 	// A cancelled install kills the process; without a limit Run could block on
 	// the pipes of a child that refuses to die.
 	cmd.WaitDelay = 5 * time.Second
