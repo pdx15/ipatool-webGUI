@@ -360,12 +360,37 @@ func listInstallDevices() ([]installDevice, string, string, string) {
 		}
 
 		device := installDevice{UDID: udid}
-		// Whether this computer may talk to the phone at all. An unpaired phone
-		// still shows up here, and without this the GUI never offered pairing to
-		// a phone that sits on a cable.
-		device.Paired = validateUSBPairing(findPairTool(), udid)
+
+		// Whether this computer may talk to the phone at all, and what the phone
+		// is. An unpaired phone still shows up in this list, so both probes run
+		// together: a locked phone answers nothing and must not double the delay.
+		var (
+			wg     sync.WaitGroup
+			info   map[string]string
+			paired bool
+		)
+		wg.Add(1)
+
+		go func(udid string) {
+			defer wg.Done()
+
+			paired = validateUSBPairing(findPairTool(), udid)
+		}(udid)
+
 		if infoTool != "" {
-			info := readInstallDeviceInfo(infoTool, udid)
+			wg.Add(1)
+
+			go func(udid string) {
+				defer wg.Done()
+
+				info = readInstallDeviceInfo(infoTool, udid)
+			}(udid)
+		}
+
+		wg.Wait()
+
+		device.Paired = paired
+		if info != nil {
 			device.Name = firstNonEmpty(
 				info["DeviceName"],
 				info["ProductName"],
