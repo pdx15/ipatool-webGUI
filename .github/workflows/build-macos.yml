@@ -197,7 +197,7 @@ jobs:
           TOOLS="$GITHUB_WORKSPACE/tools"
           mkdir -p "$TOOLS"
 
-          for tool in idevice_id ideviceinfo ideviceinstaller; do
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
             if [ ! -x "$PREFIX/bin/$tool" ]; then
               echo "::error::$PREFIX/bin/$tool is missing; the macOS bundle needs it."
               exit 1
@@ -245,7 +245,7 @@ jobs:
             install_name_tool -id "@executable_path/$(basename "$library")" "$library"
           done
 
-          chmod +x "$TOOLS"/idevice_id "$TOOLS"/ideviceinfo "$TOOLS"/ideviceinstaller
+          chmod +x "$TOOLS"/idevice_id "$TOOLS"/ideviceinfo "$TOOLS"/ideviceinstaller "$TOOLS"/idevicepair
 
           # install_name_tool invalidates the signature, and arm64 refuses to
           # run unsigned binaries, so re-sign the bundle ad-hoc.
@@ -263,6 +263,15 @@ jobs:
 
           # Prove that dyld resolves the whole chain without Homebrew present.
           env -i "$TOOLS/ideviceinstaller" --help > /dev/null
+          env -i "$TOOLS/idevicepair" --help > /dev/null
+
+          # Wireless pairing (Apple TV) is a build-time option: surface it in
+          # the summary instead of failing the build for an older bottle.
+          if env -i "$TOOLS/idevicepair" --help | grep -q -- "--wireless"; then
+            echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable"
+          fi
 
           echo "Bundled $(ls "$TOOLS" | wc -l | tr -d ' ') files for ${runner_arch}:" >> $GITHUB_STEP_SUMMARY
           ls "$TOOLS" >> $GITHUB_STEP_SUMMARY
@@ -281,7 +290,7 @@ jobs:
           rm -rf "$PACKAGE/tools"
           cp -R tools "$PACKAGE/tools"
 
-          for tool in idevice_id ideviceinfo ideviceinstaller; do
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
             if [ ! -x "$PACKAGE/tools/$tool" ]; then
               echo "::error::$PACKAGE/tools/$tool is missing after copying the tools"
               exit 1
@@ -421,7 +430,7 @@ jobs:
           TOOLS="$GITHUB_WORKSPACE/tools"
           mkdir -p "$TOOLS"
 
-          for tool in idevice_id ideviceinfo ideviceinstaller; do
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
             if [ ! -x "$PREFIX/bin/$tool" ]; then
               echo "::error::$PREFIX/bin/$tool is missing; the macOS bundle needs it."
               exit 1
@@ -469,7 +478,7 @@ jobs:
             install_name_tool -id "@executable_path/$(basename "$library")" "$library"
           done
 
-          chmod +x "$TOOLS"/idevice_id "$TOOLS"/ideviceinfo "$TOOLS"/ideviceinstaller
+          chmod +x "$TOOLS"/idevice_id "$TOOLS"/ideviceinfo "$TOOLS"/ideviceinstaller "$TOOLS"/idevicepair
 
           # install_name_tool invalidates the signature, and arm64 refuses to
           # run unsigned binaries, so re-sign the bundle ad-hoc.
@@ -487,6 +496,15 @@ jobs:
 
           # Prove that dyld resolves the whole chain without Homebrew present.
           env -i "$TOOLS/ideviceinstaller" --help > /dev/null
+          env -i "$TOOLS/idevicepair" --help > /dev/null
+
+          # Wireless pairing (Apple TV) is a build-time option: surface it in
+          # the summary instead of failing the build for an older bottle.
+          if env -i "$TOOLS/idevicepair" --help | grep -q -- "--wireless"; then
+            echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable"
+          fi
 
           echo "Bundled $(ls "$TOOLS" | wc -l | tr -d ' ') files for ${runner_arch}:" >> $GITHUB_STEP_SUMMARY
           ls "$TOOLS" >> $GITHUB_STEP_SUMMARY
@@ -505,7 +523,7 @@ jobs:
           rm -rf "$PACKAGE/tools"
           cp -R tools "$PACKAGE/tools"
 
-          for tool in idevice_id ideviceinfo ideviceinstaller; do
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
             if [ ! -x "$PACKAGE/tools/$tool" ]; then
               echo "::error::$PACKAGE/tools/$tool is missing after copying the tools"
               exit 1

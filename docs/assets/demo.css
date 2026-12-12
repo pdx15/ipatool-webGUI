@@ -1,0 +1,36 @@
+/* Rules that exist only on the demo page, so assets/style.css stays a plain
+   copy of the interface the binary serves. */
+
+/* ==========================================
+   Demo page only: the banner above the app
+   ========================================== */
+
+.demo-banner {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  padding: 9px 16px;
+  text-align: center;
+  color: #dbeafe;
+  background: linear-gradient(90deg, #1d4ed8, #7c3aed);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.demo-banner-link {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+
+.demo-banner-link:hover,
+.demo-banner-link:focus {
+  color: #ffffff;
+  text-decoration-thickness: 2px;
+}
+
+.demo-banner-link:visited {
+  color: #ffffff;
+}

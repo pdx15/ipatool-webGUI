@@ -12,13 +12,16 @@ const state = {
   version: null,
   updateInfo: null,
   account: null,
+  accounts: [],
+  activeAccountId: '',
   isAuthenticated: false,
   activeDownloads: new Map(), // jobId -> job object
   downloadHistory: JSON.parse(localStorage.getItem('ipatool_download_history') || '[]'),
-  lastPendingLogin: null, // { email, password } for 2FA retry
+  lastPendingLogin: null, // { loginAttemptId, endpoint }; password stays server-side for the short 2FA challenge
   currentJobId: null,
   lastVersionsName: '', // app name remembered when opening version history from a search card
   versionsPage: null,   // current version-history page state: { ids, page, ctx }
+  versionsRequestId: 0, // ignores version-history responses from a prior account/request
   isDownloading: false, // prevent double-click on download buttons
   completedJobIds: new Set(), // prevent duplicate toasts/handlers for same job
   purchases: {
@@ -28,7 +31,8 @@ const state = {
     error: '',
     fetchedAt: null,
     fromCache: false,
-    loadedFor: null      // dsid the list belongs to
+    loadedFor: null,     // selected profile and DSID the list belongs to
+    requestId: 0          // invalidates responses from a previously selected account
   }
 };
 
@@ -139,27 +143,167 @@ async function initLocalization() {
   setActiveLanguage(code);
 }
 
-// Cycles through the languages listed in index.json and remembers the choice.
-async function toggleLanguage() {
-  const order = availableLanguages();
-  if (order.length < 2) return;
-  const next = order[(order.indexOf(state.lang) + 1) % order.length];
-  if (!next || next === state.lang) return;
+// Name of a language as its speakers write it. index.json carries the names so
+// the menu is complete before any dictionary is fetched; a newly added language
+// still shows up as its code in upper case.
+function languageName(code) {
+  const names = (LOCALIZATION.manifest && LOCALIZATION.manifest.names) || {};
+  return names[code] || getLangMeta(code).name || String(code).toUpperCase();
+}
 
+function languageMenu() {
+  return document.getElementById('lang-menu');
+}
+
+// Builds one entry per language from index.json, current language marked.
+function renderLanguageMenu() {
+  const menu = languageMenu();
+  if (!menu) return;
+
+  menu.textContent = '';
+  menu.setAttribute('aria-label', t('lang_toggle_title'));
+
+  availableLanguages().forEach(code => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'lang-option' + (code === state.lang ? ' is_active' : '');
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', code === state.lang ? 'true' : 'false');
+    option.dataset.lang = code;
+    option.addEventListener('click', () => selectLanguage(code));
+
+    const name = document.createElement('span');
+    name.className = 'lang-option-name';
+    name.textContent = languageName(code);
+
+    const tag = document.createElement('span');
+    tag.className = 'lang-option-code';
+    tag.textContent = String(code).toUpperCase();
+
+    const check = document.createElement('span');
+    check.className = 'lang-option-check';
+    check.textContent = code === state.lang ? '✓' : '';
+    check.setAttribute('aria-hidden', 'true');
+
+    option.append(name, tag, check);
+    menu.appendChild(option);
+  });
+}
+
+function setLanguageMenuOpen(open) {
+  const menu = languageMenu();
+  const button = document.getElementById('lang-toggle');
+  const wrapper = document.getElementById('lang-select');
+  if (!menu) return;
+
+  if (open) renderLanguageMenu();
+  menu.hidden = !open;
+  if (wrapper) wrapper.classList.toggle('is_open', !!open);
+  if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+// Moves the focus inside the open menu, wrapping around at both ends.
+function focusLanguageOption(delta) {
+  const menu = languageMenu();
+  if (!menu) return;
+  const options = Array.from(menu.querySelectorAll('.lang-option'));
+  if (!options.length) return;
+
+  const current = options.indexOf(document.activeElement);
+  const next = current === -1
+    ? (delta > 0 ? 0 : options.length - 1)
+    : (current + delta + options.length) % options.length;
+  options[next].focus();
+}
+
+function toggleLanguageMenu(event) {
+  if (event) event.stopPropagation();
+  const menu = languageMenu();
+  const willOpen = !!menu && menu.hidden;
+  setLanguageMenuOpen(willOpen);
+  if (!willOpen) return;
+
+  const target = menu.querySelector('.lang-option.is_active') || menu.querySelector('.lang-option');
+  if (target) target.focus();
+}
+
+// Loads the chosen language, remembers it and repaints the interface.
+async function selectLanguage(code) {
   const langButton = document.getElementById('lang-toggle');
+  setLanguageMenuOpen(false);
+  if (langButton) langButton.focus();
+  if (!code || code === state.lang) return;
+
   if (langButton) langButton.disabled = true;
   try {
-    await loadLocale(next);
+    await loadLocale(code);
   } catch (err) {
-    console.warn(`Failed to switch language to "${next}":`, err);
-    if (langButton) langButton.disabled = false;
+    console.warn(`Failed to switch language to "${code}":`, err);
     return;
+  } finally {
+    if (langButton) langButton.disabled = false;
   }
-  if (langButton) langButton.disabled = false;
 
-  localStorage.setItem('ipatool_lang', next);
-  setActiveLanguage(next);
+  try {
+    localStorage.setItem('ipatool_lang', code);
+  } catch (err) {
+    console.warn('Could not remember the selected language:', err);
+  }
+  setActiveLanguage(code);
   applyLanguage();
+}
+
+// Called once after the markup is ready: closes the menu on an outside click or
+// Escape and lets the arrow keys walk the list.
+function initLanguageMenu() {
+  const langMenu = languageMenu();
+  const langButton = document.getElementById('lang-toggle');
+
+  renderLanguageMenu();
+  setLanguageMenuOpen(false);
+
+  document.addEventListener('click', (event) => {
+    const wrapper = document.getElementById('lang-select');
+    const target = event.target;
+    if (wrapper && target instanceof Node && wrapper.contains(target)) return;
+    setLanguageMenuOpen(false);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const menu = languageMenu();
+    if (!menu || menu.hidden) return;
+    setLanguageMenuOpen(false);
+    if (langButton) langButton.focus();
+  });
+
+  if (langButton) {
+    langButton.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const menu = languageMenu();
+      if (!menu || menu.hidden) setLanguageMenuOpen(true);
+      focusLanguageOption(event.key === 'ArrowDown' ? 1 : -1);
+    });
+  }
+
+  if (langMenu) {
+    langMenu.addEventListener('keydown', (event) => {
+      const menu = languageMenu();
+      if (!menu) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        focusLanguageOption(event.key === 'ArrowDown' ? 1 : -1);
+      } else if (event.key === 'Home' || event.key === 'End') {
+        event.preventDefault();
+        const options = Array.from(menu.querySelectorAll('.lang-option'));
+        const target = event.key === 'Home' ? options[0] : options[options.length - 1];
+        if (target) target.focus();
+      } else if (event.key === 'Tab') {
+        setLanguageMenuOpen(false);
+      }
+    });
+  }
 }
 
 // Apply UI Localization
@@ -190,15 +334,23 @@ function applyLanguage() {
 
   const langLabel = document.getElementById('lang-label');
   if (langLabel) langLabel.textContent = state.lang.toUpperCase();
+  renderLanguageMenu();
 
   // Re-render purchase history so table buttons/meta follow the language.
   if (typeof renderPurchases === 'function') renderPurchases();
+  if (typeof renderDevmode === 'function') renderDevmode();
+  if (typeof renderInstallDevices === 'function' && (installState.devices || []).length) renderInstallDevices();
   if (typeof renderVersionsPage === 'function' && state.versionsPage) renderVersionsPage();
 
-  // Update account status pill
+  // Refresh dynamic account labels as well as the static translated markup.
   updateAccountStatusPill();
+  renderAccountsList();
+  updateBatchAccountContextLabels();
   renderBrandVersion();
   if (typeof renderDownloadsTab === 'function') renderDownloadsTab();
+  if (typeof renderQueue === 'function') renderQueue();
+  if (typeof renderLibrary === 'function') renderLibrary();
+  if (typeof renderLibraryDevices === 'function') renderLibraryDevices();
 
   // Re-run iCloud presence check so its text follows the selected language.
   checkICloudStatus();
@@ -238,13 +390,29 @@ function switchTab(tabName) {
 
   if (tabName === 'downloads') {
     renderDownloadsTab();
+    renderQueue();
     startActiveDownloadsPolling();
+    startQueuePolling();
   } else {
     stopActiveDownloadsPolling();
+    stopQueuePolling();
+  }
+
+  if (tabName === 'library') {
+    renderLibrary();
+    if (!libraryState.loaded) refreshLibrary(true);
+    refreshLibraryDevices();
   }
 
   if (tabName === 'install') {
     refreshInstallDevices();
+    startInstallDevicesPolling();
+  } else {
+    stopInstallDevicesPolling();
+  }
+
+  if (tabName === 'devmode') {
+    renderDevmode();
   }
 
   if (tabName === 'purchases') {
@@ -320,6 +488,17 @@ function togglePasswordVisibility(inputId) {
 // API Interaction & Account Management
 // ==========================================
 
+function activeAccountField(accountId = state.activeAccountId) {
+  return accountId ? { accountId } : {};
+}
+
+function withActiveAccountQuery(query = '', accountId = state.activeAccountId) {
+  const accountID = accountId;
+  if (!accountID) return query;
+  const separator = query ? '&' : '';
+  return `${query}${separator}accountId=${encodeURIComponent(accountID)}`;
+}
+
 // Shows/hides platform-specific pieces of the UI once the server-reported OS
 // is known. The iCloud-for-Windows card is hidden on macOS.
 function applyPlatformVisibility() {
@@ -364,27 +543,36 @@ async function checkICloudStatus() {
   }
 }
 
+function applyAccountStatus(data) {
+  const previousActiveAccountId = state.activeAccountId;
+  state.isAuthenticated = Boolean(data && data.authenticated);
+  state.account = data && data.account ? data.account : null;
+  state.accounts = data && Array.isArray(data.accounts) ? data.accounts : [];
+  state.activeAccountId = (data && data.activeAccountId) || (state.account && state.account.id) || '';
+  if (previousActiveAccountId && previousActiveAccountId !== state.activeAccountId) {
+    clearVersionHistoryForAccountChange();
+  }
+  if (data && data.os) state.os = data.os;
+  if (data && data.version) state.version = data.version;
+  updateAccountUI();
+  onAuthStateChanged();
+}
+
 async function fetchStatus() {
   try {
     const res = await fetch('/api/status');
     const data = await res.json();
-    
-    state.isAuthenticated = data.authenticated;
-    state.account = data.account || null;
-    state.os = data.os || null;
-    if (data.version) {
-      state.version = data.version;
-    }
+    applyAccountStatus(data);
 
     renderBrandVersion();
     checkAppUpdate();
     applyPlatformVisibility();
-    updateAccountUI();
-    onAuthStateChanged();
   } catch (err) {
     console.error('Failed to fetch status:', err);
     state.isAuthenticated = false;
     state.account = null;
+    state.accounts = [];
+    state.activeAccountId = '';
     updateAccountUI();
   }
 }
@@ -513,27 +701,81 @@ function updateAccountStatusPill() {
   if (!pill || !text) return;
 
   const dict = getDict();
-
   if (state.isAuthenticated && state.account) {
     pill.className = 'account-pill logged-in';
-    const name = state.account.name || state.account.email.split('@')[0];
-    text.textContent = `🟢 ${name} (${state.account.email})`;
+    const email = state.account.email || '';
+    const name = state.account.name || email.split('@')[0] || email || 'Apple ID';
+    text.textContent = `🟢 ${name}${email ? ` (${email})` : ''}`;
   } else {
     pill.className = 'account-pill logged-out';
     text.textContent = `🔴 ${dict.auth_not_logged_in}`;
   }
 }
 
+function renderAccountsList() {
+  const list = document.getElementById('accounts-list');
+  const empty = document.getElementById('accounts-empty');
+  const count = document.getElementById('accounts-count');
+  if (!list) return;
+
+  list.replaceChildren();
+  const accounts = Array.isArray(state.accounts) ? state.accounts : [];
+  if (count) count.textContent = String(accounts.length);
+  if (empty) empty.style.display = accounts.length ? 'none' : 'block';
+
+  const dict = getDict();
+  accounts.forEach(account => {
+    const row = document.createElement('div');
+    row.className = `account-profile-row${account.id === state.activeAccountId ? ' is-active' : ''}`;
+
+    const details = document.createElement('div');
+    details.className = 'account-profile-details';
+    const title = document.createElement('strong');
+    title.textContent = account.name || (account.email ? account.email.split('@')[0] : account.email) || 'Apple ID';
+    const email = document.createElement('span');
+    email.className = 'text-secondary account-profile-email';
+    email.textContent = account.email || '';
+    details.append(title, email);
+
+    const badge = document.createElement('span');
+    badge.className = account.active ? 'badge badge-success' : 'badge';
+    badge.textContent = account.active ? dict.accounts_active : (account.authenticated ? dict.auth_logged_in : dict.accounts_not_authenticated);
+
+    const actions = document.createElement('div');
+    actions.className = 'account-profile-actions';
+    if (!account.active) {
+      const switchButton = document.createElement('button');
+      switchButton.type = 'button';
+      switchButton.className = 'btn btn-outline btn-sm';
+      switchButton.textContent = dict.accounts_switch;
+      switchButton.addEventListener('click', () => activateAccount(account.id));
+      actions.appendChild(switchButton);
+    }
+    const removeButton = document.createElement('button');
+    removeButton.type = 'button';
+    removeButton.className = 'btn btn-outline btn-sm account-remove-btn';
+    removeButton.textContent = '×';
+    removeButton.title = dict.logout_btn;
+    removeButton.setAttribute('aria-label', dict.logout_btn);
+    removeButton.addEventListener('click', () => removeAccount(account.id));
+    actions.appendChild(removeButton);
+
+    row.append(details, badge, actions);
+    list.appendChild(row);
+  });
+}
+
 function updateAccountUI() {
   updateAccountStatusPill();
+  renderAccountsList();
 
   const loggedInBox = document.getElementById('account-logged-in-box');
-  const loggedOutBox = document.getElementById('account-logged-out-box');
+  const addBox = document.getElementById('account-add-box');
+  const authenticated = Boolean(state.isAuthenticated && state.account);
+  if (loggedInBox) loggedInBox.style.display = authenticated ? 'block' : 'none';
+  if (addBox) addBox.style.display = 'block';
 
-  if (state.isAuthenticated && state.account) {
-    if (loggedInBox) loggedInBox.style.display = 'block';
-    if (loggedOutBox) loggedOutBox.style.display = 'none';
-
+  if (authenticated) {
     const nameEl = document.getElementById('account-user-name');
     const emailEl = document.getElementById('account-user-email');
     const countryEl = document.getElementById('account-country');
@@ -541,16 +783,55 @@ function updateAccountUI() {
     const initialsEl = document.getElementById('account-initials');
 
     if (nameEl) nameEl.textContent = state.account.name || t('default_user_name');
-    if (emailEl) emailEl.textContent = state.account.email;
+    if (emailEl) emailEl.textContent = state.account.email || '';
     if (countryEl) countryEl.textContent = state.account.storefront || 'Apple App Store';
     if (dsidEl) dsidEl.textContent = state.account.dsid || '—';
     if (initialsEl) {
-      const char = (state.account.name ? state.account.name[0] : state.account.email[0]).toUpperCase();
+      const char = (state.account.name || state.account.email || 'A')[0].toUpperCase();
       initialsEl.textContent = char;
     }
-  } else {
-    if (loggedInBox) loggedInBox.style.display = 'none';
-    if (loggedOutBox) loggedOutBox.style.display = 'block';
+  }
+}
+
+async function activateAccount(accountId) {
+  if (!accountId || accountId === state.activeAccountId) return;
+  try {
+    const res = await fetch('/api/accounts/activate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast(data.message || t('account_switch_failed'), 'error');
+      return;
+    }
+    applyAccountStatus(data);
+    showToast(getDict().accounts_switched_toast, 'success');
+  } catch (err) {
+    showToast(t('account_switch_error'), 'error');
+  }
+}
+
+async function removeAccount(accountId) {
+  if (!accountId) return;
+  const dict = getDict();
+  if (!confirm(dict.accounts_remove_confirm)) return;
+  try {
+    const res = await fetch('/api/accounts/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast(data.message || t('account_remove_failed'), 'error');
+      return;
+    }
+    applyAccountStatus(data);
+    showToast(dict.accounts_removed_toast, 'success');
+  } catch (err) {
+    showToast(t('account_remove_error'), 'error');
   }
 }
 
@@ -575,31 +856,32 @@ async function handleLogin(e) {
 
 // Login submission helper (reused for 2FA retry).
 async function submitLogin(endpoint, email, password, authCode, submitBtn, originalHtml) {
+  const isChallenge = Boolean(authCode && state.lastPendingLogin?.loginAttemptId);
+  const payload = isChallenge
+    ? { loginAttemptId: state.lastPendingLogin.loginAttemptId, authCode }
+    : { email, password };
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, authCode })
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
 
     if (data.authCodeRequired) {
-      // 2FA required! Open 2FA modal, remembering which flow triggered it.
-      state.lastPendingLogin = { email, password, endpoint };
+      // The backend keeps the short-lived password challenge; the browser only
+      // retains its opaque attempt ID while the user enters the 2FA code.
+      state.lastPendingLogin = { loginAttemptId: data.loginAttemptId, endpoint };
       open2FAModal();
       showToast(t('login_2fa_required'), 'info');
     } else if (data.anisetteRequired) {
-      // Windows GSA login needs a locally installed & signed-in iCloud to
-      // produce anisette headers. Show the precise reason returned by the
-      // backend so the user knows exactly which check failed.
       showToast(t('icloud_error_toast', { message: data.message || t('icloud_error_hint') }), 'error');
       switchTab('account');
     } else if (data.success) {
       close2FAModal();
-      state.isAuthenticated = true;
-      state.account = data.account;
-      updateAccountUI();
-      onAuthStateChanged();
+      const form = document.getElementById('login-form');
+      if (form) form.reset();
+      applyAccountStatus(data);
       showToast(t('login_success_toast', { email: data.account.email }), 'success');
     } else {
       showToast(data.message || t('login_auth_error'), 'error');
@@ -607,6 +889,8 @@ async function submitLogin(endpoint, email, password, authCode, submitBtn, origi
   } catch (err) {
     showToast(t('server_offline_error'), 'error');
   } finally {
+    const passwordInput = document.getElementById('login-password');
+    if (!isChallenge && passwordInput) passwordInput.value = '';
     if (submitBtn) {
       submitBtn.disabled = false;
       if (originalHtml) submitBtn.innerHTML = originalHtml;
@@ -656,35 +940,12 @@ async function handle2FASubmit(e) {
   // Reuse the same login flow that triggered the 2FA prompt (standard or the
   // macOS MZFinance test path), so the retry does not switch flows.
   const endpoint = state.lastPendingLogin.endpoint || '/api/auth/login';
-  await submitLogin(
-    endpoint,
-    state.lastPendingLogin.email,
-    state.lastPendingLogin.password,
-    code,
-    submitBtn,
-    originalHtml
-  );
+  await submitLogin(endpoint, '', '', code, submitBtn, originalHtml);
 }
 
-// Handle Logout / Revoke
+// Remove the active Apple ID profile and revoke its local session.
 async function confirmLogout() {
-  if (!confirm(t('logout_confirm'))) return;
-
-  try {
-    const res = await fetch('/api/auth/revoke', { method: 'POST' });
-    const data = await res.json();
-    if (data.success) {
-      state.isAuthenticated = false;
-      state.account = null;
-      updateAccountUI();
-      onAuthStateChanged();
-      showToast(t('logout_success_toast'), 'success');
-    } else {
-      showToast(data.message || t('logout_error'), 'error');
-    }
-  } catch (err) {
-    showToast(t('logout_request_error'), 'error');
-  }
+  if (state.activeAccountId) await removeAccount(state.activeAccountId);
 }
 
 // ==========================================
@@ -721,7 +982,7 @@ function clearSearch() {
 async function fetchSearchResults(term, platform, limit) {
   const termParam = `term=${encodeURIComponent(term)}`;
   try {
-    const res = await fetch(`/api/search/all?${termParam}&platform=${platform}&limit=${limit}`);
+    const res = await fetch(`/api/search/all?${withActiveAccountQuery(`${termParam}&platform=${platform}&limit=${limit}`)}`);
     if (res.ok) {
       const data = await res.json();
       if (data && data.success) {
@@ -735,7 +996,7 @@ async function fetchSearchResults(term, platform, limit) {
   } catch (e) { /* merged endpoint unavailable — use the separate ones */ }
 
   const [searchRes, removedRes] = await Promise.all([
-    fetch(`/api/search?${termParam}&platform=${platform}&limit=${limit}`),
+    fetch(`/api/search?${withActiveAccountQuery(`${termParam}&platform=${platform}&limit=${limit}`)}`),
     fetch(`/api/removed-apps?${termParam}&limit=${limit}`)
   ]);
   const data = await searchRes.json();
@@ -964,7 +1225,7 @@ async function purchaseApp(bundleId, platform = 'iphone') {
     const res = await fetch('/api/purchase', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bundleId, platform })
+      body: JSON.stringify({ bundleId, platform, ...activeAccountField() })
     });
     const data = await res.json();
 
@@ -1007,6 +1268,7 @@ async function startAppDownload(bundleId, appId, platform, appName, iconUrl, ver
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        ...activeAccountField(),
         bundleId: bundleId || '',
         appId: appId ? parseInt(appId, 10) : 0,
         appName: appName || '',
@@ -1196,6 +1458,22 @@ function trackDownloadProgress(jobId, appName, bundleId, iconUrl, platform = 'ip
           stepSinf.classList.add('active');
         }
         if (subEl) subEl.textContent = t('dl_modal_status_patching');
+      } else if (job.status === 'paused') {
+        // A paused job lives in the download queue; it must not block starting
+        // another download and it keeps its own progress in the queue card.
+        state.isDownloading = false;
+        if (subEl) subEl.textContent = batchText('batch_download_status_paused');
+        if (speedEl) speedEl.textContent = '';
+      } else if (job.status === 'cancelled') {
+        clearInterval(interval);
+        state.activeDownloads.delete(jobId);
+        state.isDownloading = false;
+        updateDownloadsBadge();
+        renderActiveDownloadsTab();
+        if (subEl) subEl.textContent = batchText('batch_download_status_cancelled');
+        showToast(batchText('queue_cancelled_toast'), 'info');
+        handling = false;
+        return;
       } else if (job.status === 'completed') {
         clearInterval(interval);
 
@@ -1292,6 +1570,31 @@ async function handleDirectDownload(e) {
 // Version History Tab
 // ==========================================
 
+function clearVersionHistoryForAccountChange() {
+  state.versionsRequestId += 1;
+  state.versionsPage = null;
+  state.lastVersionsName = '';
+  state.lastVersionsAppId = 0;
+  state.lastVersionsInput = '';
+
+  const loading = document.getElementById('versions-loading');
+  const container = document.getElementById('versions-container');
+  const tableBody = document.getElementById('versions-table-body');
+  const title = document.getElementById('versions-app-title');
+  const bundle = document.getElementById('versions-app-bundle');
+  const badge = document.getElementById('versions-count-badge');
+  if (loading) loading.style.display = 'none';
+  if (container) container.style.display = 'none';
+  if (tableBody) tableBody.replaceChildren();
+  if (title) title.textContent = '';
+  if (bundle) bundle.textContent = '';
+  if (badge) badge.textContent = '';
+  ['versions-pager-top', 'versions-pager-bottom'].forEach(id => {
+    const pager = document.getElementById(id);
+    if (pager) pager.replaceChildren();
+  });
+}
+
 async function viewAppVersions(bundleId, appId, appName, platform = 'iphone') {
   switchTab('versions');
   // Remember the app name and numeric ID so /api/versions and metadata batches
@@ -1312,9 +1615,10 @@ async function viewAppVersions(bundleId, appId, appName, platform = 'iphone') {
 
 // Fetches the Display Version and Release Date for a single build and fills
 // the corresponding cells in the version history table.
-async function fetchVersionMetadata(bundleId, appId, versionId, platform = 'iphone') {
+async function fetchVersionMetadata(bundleId, appId, versionId, platform = 'iphone', accountId = state.activeAccountId) {
   try {
-    const res = await fetch(`/api/version-metadata?bundleId=${encodeURIComponent(bundleId)}&appId=${encodeURIComponent(appId)}&versionId=${encodeURIComponent(versionId)}&platform=${encodeURIComponent(platform)}`);
+    const params = new URLSearchParams({ bundleId, appId: String(appId), versionId: String(versionId), platform, ...activeAccountField(accountId) });
+    const res = await fetch(`/api/version-metadata?${params}`);
     const data = await res.json();
     const dispEl = document.getElementById(`disp-ver-${versionId}`);
     const dateEl = document.getElementById(`date-ver-${versionId}`);
@@ -1403,13 +1707,17 @@ async function handleFetchVersions(e) {
   const titleEl = document.getElementById('versions-app-title');
   const badgeEl = document.getElementById('versions-count-badge');
   const bundleEl = document.getElementById('versions-app-bundle');
+  const accountId = state.activeAccountId;
+  const requestId = ++state.versionsRequestId;
 
   loading.style.display = 'block';
   container.style.display = 'none';
 
   try {
-    const res = await fetch(`/api/versions?bundleId=${encodeURIComponent(bundleId)}&appId=${encodeURIComponent(appId)}&platform=${encodeURIComponent(platform)}`);
+    const params = new URLSearchParams({ bundleId, appId, platform, ...activeAccountField(accountId) });
+    const res = await fetch(`/api/versions?${params}`);
     const data = await res.json();
+    if (requestId !== state.versionsRequestId || accountId !== state.activeAccountId) return;
     loading.style.display = 'none';
 
     if (!data.success) {
@@ -1437,13 +1745,15 @@ async function handleFetchVersions(e) {
         bundleId: data.bundleID || bundleId,
         appId: resolvedAppId,
         appName: appName || data.bundleID || parsed,
-        platform
+        platform,
+        accountId
       }
     };
 
     container.style.display = 'block';
     renderVersionsPage();
   } catch (err) {
+    if (requestId !== state.versionsRequestId || accountId !== state.activeAccountId) return;
     loading.style.display = 'none';
     showToast(t('server_connection_error'), 'error');
   }
@@ -1566,7 +1876,7 @@ async function fillVersionMetadata(ids, params, fill, isStale) {
         const res = await fetch('/api/version-metadata/batch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...params, versionIds: chunk }),
+          body: JSON.stringify({ ...params, ...activeAccountField(params.accountId || state.activeAccountId), versionIds: chunk }),
         });
         const data = await res.json();
         results = (data && data.results) || {};
@@ -1630,14 +1940,14 @@ function renderVersionsPage() {
 
   fillVersionMetadata(
     info.ids,
-    { bundleId: bundleId || '', appId: Number(appId) || 0, platform },
+    { bundleId: bundleId || '', appId: Number(appId) || 0, platform, accountId: ps.ctx.accountId || state.activeAccountId },
     (vId, data) => {
       const dispEl = document.getElementById(`disp-ver-${vId}`);
       const dateEl = document.getElementById(`date-ver-${vId}`);
       if (dispEl) dispEl.innerHTML = data ? renderDisplayVersionCell(data.displayVersion, data.minimumOSVersion, platform) : '—';
       if (dateEl) dateEl.textContent = data ? (data.releaseDate || '—') : '—';
     },
-    () => ps.renderToken !== token
+    () => ps.renderToken !== token || ps.ctx.accountId !== state.activeAccountId
   );
 }
 
@@ -1656,8 +1966,10 @@ function scrollVersionsTableIntoView() {
 function onAuthStateChanged() {
   const p = state.purchases;
   const dsid = state.isAuthenticated && state.account ? (state.account.dsid || state.account.email) : null;
+  const accountKey = dsid ? `${state.activeAccountId}:${dsid}` : null;
 
-  if (!dsid) {
+  if (!accountKey) {
+    p.requestId += 1;
     p.apps = [];
     p.loaded = false;
     p.loading = false;
@@ -1669,13 +1981,16 @@ function onAuthStateChanged() {
     return;
   }
 
-  if (p.loadedFor !== dsid) {
+  if (p.loadedFor !== accountKey) {
+    p.requestId += 1;
     p.apps = [];
     p.loaded = false;
+    p.loading = false;
     p.error = '';
     p.fetchedAt = null;
     p.fromCache = false;
-    p.loadedFor = dsid;
+    p.loadedFor = accountKey;
+    renderPurchases();
     refreshPurchases(false);
   }
 }
@@ -1690,13 +2005,18 @@ async function refreshPurchases(force) {
   }
   if (p.loading) return;
 
+  const accountId = state.activeAccountId;
+  const requestId = ++p.requestId;
+  const isCurrentRequest = () => requestId === p.requestId && accountId === state.activeAccountId;
   p.loading = true;
   p.error = '';
   renderPurchases();
 
   try {
-    const res = await fetch(`/api/purchases${force ? '?refresh=1' : ''}`);
+    const query = withActiveAccountQuery(force ? 'refresh=1' : '');
+    const res = await fetch(`/api/purchases${query ? `?${query}` : ''}`);
     const data = await res.json().catch(() => ({}));
+    if (!isCurrentRequest()) return;
 
     if (!res.ok || !data.success) {
       p.error = data.message || `HTTP ${res.status}`;
@@ -1721,11 +2041,14 @@ async function refreshPurchases(force) {
       showToast(batchText('purchases_loaded_toast', { count: p.apps.length }), 'success');
     }
   } catch (err) {
+    if (!isCurrentRequest()) return;
     p.error = err.message || String(err);
     if (force) showToast(batchText('purchases_load_failed'), 'error');
   } finally {
-    p.loading = false;
-    renderPurchases();
+    if (isCurrentRequest()) {
+      p.loading = false;
+      renderPurchases();
+    }
   }
 }
 
@@ -2018,7 +2341,7 @@ function renderActiveDownloadsTab() {
 
   const jobs = Array.from(state.activeDownloads.values())
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  const active = jobs.filter(j => j.status !== 'completed' && j.status !== 'error');
+  const active = jobs.filter(j => j.status !== 'completed' && j.status !== 'error' && j.status !== 'cancelled');
 
   // If nothing is active, restore the built-in empty state placeholder.
   if (active.length === 0) {
@@ -2033,6 +2356,9 @@ function renderActiveDownloadsTab() {
     const statusLabel = getDict()[`batch_download_status_${job.status}`] || job.status;
     const el = document.createElement('div');
     el.className = 'active-download-card';
+    const accountLabel = job.accountEmail
+      ? `<div class="active-dl-account">Apple ID: ${batchEscapeHtml(job.accountEmail)}</div>`
+      : '';
     el.innerHTML = `
       <div class="active-dl-header">
         <div class="active-dl-title" title="${(job.appName || job.bundleId || job.id || '').replace(/"/g, '&quot;')}">
@@ -2040,6 +2366,7 @@ function renderActiveDownloadsTab() {
         </div>
         <span class="badge ${job.status === 'error' ? 'badge-error' : 'badge-version'}">${statusLabel}</span>
       </div>
+      ${accountLabel}
       <div class="dl-progress-bar-bg">
         <div class="dl-progress-bar-fill" style="width:${pct}%"></div>
       </div>
@@ -2073,7 +2400,8 @@ async function refreshActiveDownloads() {
     state.activeDownloads.forEach((job, id) => {
       // Once a job is terminal, its poller removes it; if the server no longer
       // lists it and it is not terminal here, drop the stale entry.
-      if (!activeIds.has(id) && job.status !== 'completed' && job.status !== 'error') {
+      const keepable = job.status === 'paused' || (job.status !== 'completed' && job.status !== 'error' && job.status !== 'cancelled');
+      if (!activeIds.has(id) && !keepable) {
         state.activeDownloads.delete(id);
       }
     });
@@ -2209,6 +2537,1010 @@ async function openOutputFolder(path = '') {
 }
 
 // ==========================================
+// Download queue (pause / resume / reorder)
+// ==========================================
+// The server owns the queue: it runs one download at a time by default and
+// keeps a paused transfer's bytes in "<file>.tmp", so resuming continues from
+// where it stopped. This section only mirrors /api/queue and sends controls.
+
+const queueState = {
+  items: [],
+  concurrency: 1,
+  timer: null,
+  loading: false
+};
+
+// Statuses that mean the queue is actively working on the job.
+const QUEUE_RUNNING_STATUSES = ['downloading', 'purchasing', 'patching'];
+// Statuses that mean nothing more will happen for the job.
+const QUEUE_TERMINAL_STATUSES = ['completed', 'error', 'cancelled'];
+
+function queueStatusLabel(status) {
+  const label = getDict()[`batch_download_status_${status}`];
+  return label || status || '';
+}
+
+function queueStatusRank(status) {
+  return QUEUE_RUNNING_STATUSES.indexOf(status) >= 0 ? 0 : 1;
+}
+
+async function refreshQueue() {
+  if (queueState.loading) return;
+  queueState.loading = true;
+  try {
+    const res = await fetch('/api/queue');
+    const data = await res.json();
+    if (!data.success) return;
+    queueState.items = Array.isArray(data.items) ? data.items : [];
+    queueState.concurrency = data.concurrency || 1;
+    renderQueue();
+  } catch (err) {
+    console.error('Queue refresh error:', err);
+  } finally {
+    queueState.loading = false;
+  }
+}
+
+function renderQueue() {
+  const listEl = document.getElementById('queue-list');
+  const emptyEl = document.getElementById('queue-empty');
+  if (!listEl) return;
+
+  const items = queueState.items
+    .filter(item => item && item.jobId && QUEUE_TERMINAL_STATUSES.indexOf(item.status) < 0)
+    .sort((a, b) => {
+      const rank = queueStatusRank(a.status) - queueStatusRank(b.status);
+      if (rank !== 0) return rank;
+      const position = (a.position || 0) - (b.position || 0);
+      if (position !== 0 && a.position && b.position) return position;
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+
+  if (emptyEl) emptyEl.style.display = items.length === 0 ? 'block' : 'none';
+
+  listEl.innerHTML = '';
+  items.forEach(item => listEl.appendChild(buildQueueRow(item)));
+}
+
+function buildQueueRow(item) {
+  const paused = item.paused || item.status === 'paused';
+  const pct = Math.min(100, Math.max(0, item.progress || 0));
+  const name = item.appName || item.bundleId || item.jobId;
+  const waiting = !QUEUE_RUNNING_STATUSES.includes(item.status);
+  const badgeClass = item.status === 'error' ? 'badge-error' : (paused ? 'badge-warning' : 'badge-version');
+
+  const row = document.createElement('div');
+  row.className = `queue-row${paused ? ' queue-row-paused' : ''}`;
+  row.setAttribute('data-job-id', item.jobId);
+
+  const bytes = item.totalBytes > 0
+    ? `${formatBytes(item.bytesRead)} / ${formatBytes(item.totalBytes)}`
+    : (item.bytesRead ? formatBytes(item.bytesRead) : '');
+  const position = item.position > 0
+    ? `<span class="queue-position" title="${batchEscapeHtml(batchText('queue_position'))}">${item.position}</span>`
+    : '<span class="queue-position queue-position-active">▶</span>';
+  const groupBadge = item.group
+    ? `<span class="badge badge-outline">${batchEscapeHtml(batchText('queue_group_batch'))}</span>`
+    : '';
+  const warning = item.warning
+    ? `<div class="queue-warning">${batchEscapeHtml(localizeJobWarning(item.warning))}</div>`
+    : '';
+  const error = item.error
+    ? `<div class="queue-error">${batchEscapeHtml(item.error)}</div>`
+    : '';
+
+  const actionButtons = [];
+  if (waiting) {
+    actionButtons.push(`<button type="button" class="btn btn-outline btn-xs" data-queue-action="move" data-delta="-1" data-job-id="${batchEscapeHtml(item.jobId)}" title="${batchEscapeHtml(batchText('queue_btn_up'))}">↑</button>`);
+    actionButtons.push(`<button type="button" class="btn btn-outline btn-xs" data-queue-action="move" data-delta="1" data-job-id="${batchEscapeHtml(item.jobId)}" title="${batchEscapeHtml(batchText('queue_btn_down'))}">↓</button>`);
+  }
+  if (paused) {
+    actionButtons.push(`<button type="button" class="btn btn-outline btn-xs" data-queue-action="resume" data-job-id="${batchEscapeHtml(item.jobId)}">▶ ${batchEscapeHtml(batchText('queue_btn_resume'))}</button>`);
+  } else {
+    actionButtons.push(`<button type="button" class="btn btn-outline btn-xs" data-queue-action="pause" data-job-id="${batchEscapeHtml(item.jobId)}">⏸ ${batchEscapeHtml(batchText('queue_btn_pause'))}</button>`);
+  }
+  actionButtons.push(`<button type="button" class="btn btn-outline btn-xs btn-danger-outline" data-queue-action="cancel" data-job-id="${batchEscapeHtml(item.jobId)}">✕ ${batchEscapeHtml(batchText('queue_btn_cancel'))}</button>`);
+
+  row.innerHTML = `
+    ${position}
+    <div class="queue-main">
+      <div class="queue-title-row">
+        <span class="queue-title" title="${batchEscapeHtml(name)}">${batchEscapeHtml(name)}</span>
+        <span class="badge ${badgeClass}">${batchEscapeHtml(queueStatusLabel(item.status))}</span>
+        ${groupBadge}
+      </div>
+      <div class="dl-progress-bar-bg">
+        <div class="dl-progress-bar-fill" style="width:${pct}%"></div>
+      </div>
+      <div class="dl-progress-stats">
+        <span>${pct.toFixed(1)}%</span>
+        <span>${batchEscapeHtml(bytes)} ${batchEscapeHtml(item.speed || '')}</span>
+      </div>
+      ${warning}
+      ${error}
+    </div>
+    <div class="queue-actions">${actionButtons.join('')}</div>
+  `;
+
+  return row;
+}
+
+// One delegated listener for every queue button: rows are re-rendered on each
+// poll, so per-button handlers would be replaced all the time.
+function handleQueueListClick(event) {
+  const button = event.target.closest('[data-queue-action]');
+  if (!button) return;
+  const jobId = button.getAttribute('data-job-id');
+  const action = button.getAttribute('data-queue-action');
+  if (!jobId || !action) return;
+  if (action === 'move') {
+    moveQueueItem(jobId, Number(button.getAttribute('data-delta')) || 0);
+    return;
+  }
+  queueAction(action, jobId);
+}
+
+async function queueAction(action, jobId) {
+  try {
+    const res = await fetch(`/api/queue/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || batchText('queue_action_failed'), 'error');
+    } else if (action === 'pause') {
+      showToast(batchText('queue_paused_toast'), 'info');
+    } else if (action === 'resume') {
+      showToast(batchText('queue_resumed_toast'), 'info');
+    } else if (action === 'cancel') {
+      showToast(batchText('queue_cancelled_toast'), 'info');
+    }
+  } catch (err) {
+    showToast(batchText('queue_action_failed'), 'error');
+  }
+  refreshQueue();
+}
+
+async function moveQueueItem(jobId, delta) {
+  if (!delta) return;
+  try {
+    const res = await fetch('/api/queue/move', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId, delta })
+    });
+    const data = await res.json();
+    if (!data.success) showToast(data.message || batchText('queue_action_failed'), 'error');
+  } catch (err) {
+    showToast(batchText('queue_action_failed'), 'error');
+  }
+  refreshQueue();
+}
+
+async function setAllQueuePaused(paused) {
+  try {
+    const res = await fetch(paused ? '/api/queue/pause-all' : '/api/queue/resume-all', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || batchText('queue_action_failed'), 'error');
+    } else {
+      const count = data.count || 0;
+      showToast(batchText(paused ? 'queue_all_paused_toast' : 'queue_all_resumed_toast', { count }), 'info');
+    }
+  } catch (err) {
+    showToast(batchText('queue_action_failed'), 'error');
+  }
+  refreshQueue();
+}
+
+function pauseAllDownloads() {
+  return setAllQueuePaused(true);
+}
+
+function resumeAllDownloads() {
+  return setAllQueuePaused(false);
+}
+
+function startQueuePolling() {
+  if (queueState.timer) return;
+  refreshQueue();
+  queueState.timer = setInterval(refreshQueue, 2500);
+}
+
+function stopQueuePolling() {
+  if (queueState.timer) {
+    clearInterval(queueState.timer);
+    queueState.timer = null;
+  }
+}
+
+// ==========================================
+// Local library of downloaded packages
+// ==========================================
+// /api/library lists the .ipa/.pkg files of the download folder, so a package
+// that was just downloaded can be installed again with one click instead of
+// being uploaded through the browser.
+
+const LIBRARY_SORTS = ['date', 'name', 'size', 'version'];
+
+// Sorting by account made the list jump between unrelated packages; the account
+// is a filter instead. Packages without a record use this sentinel value, so the
+// filter can tell "no account" from "no filter".
+const LIBRARY_NO_ACCOUNT = '__none__';
+
+// OS families the filter offers, in the order the select shows them.
+const LIBRARY_OS_FAMILIES = ['ios', 'tvos', 'macos', 'other'];
+
+const libraryState = {
+  items: [],
+  directory: '',
+  sort: LIBRARY_SORTS.indexOf(localStorage.getItem('ipatool_library_sort')) >= 0
+    ? localStorage.getItem('ipatool_library_sort')
+    : 'date',
+  order: localStorage.getItem('ipatool_library_order') || 'desc',
+  account: localStorage.getItem('ipatool_library_account') || '',
+  os: localStorage.getItem('ipatool_library_os') || '',
+  device: localStorage.getItem('ipatool_library_device') || '',
+  selected: new Set(),
+  loading: false,
+  loaded: false
+};
+
+function formatLibraryDate(unixSeconds) {
+  if (!unixSeconds) return '';
+  try {
+    return new Date(unixSeconds * 1000).toLocaleString(getLangMeta().intlLocale || undefined);
+  } catch (err) {
+    return new Date(unixSeconds * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  }
+}
+
+function libraryItemName(item) {
+  return item.displayName || item.fileName || '';
+}
+
+function sortLibraryItems(items) {
+  const factor = libraryState.order === 'asc' ? 1 : -1;
+  const sorted = items.slice();
+  sorted.sort((a, b) => {
+    let result = 0;
+    switch (libraryState.sort) {
+      case 'name':
+        result = libraryItemName(a).localeCompare(libraryItemName(b), undefined, { sensitivity: 'base' });
+        break;
+      case 'size':
+        result = (a.sizeBytes || 0) - (b.sizeBytes || 0);
+        break;
+      case 'version':
+        result = String(a.version || '').localeCompare(String(b.version || ''), undefined, { numeric: true });
+        break;
+      default:
+        result = (a.modifiedAt || 0) - (b.modifiedAt || 0);
+    }
+    if (result === 0) result = String(a.fileName).localeCompare(String(b.fileName));
+    return result * factor;
+  });
+  return sorted;
+}
+
+// The OS of a package is read from the platform the package reports (.pkg is
+// macOS by definition), so one filter covers both the archive metadata and the
+// file name fallback.
+function libraryOSFamily(item) {
+  const platform = String(item.platform || '').toLowerCase();
+  if (platform.indexOf('mac') >= 0 || String(item.extension || '').toLowerCase() === '.pkg') return 'macos';
+  if (platform.indexOf('tv') >= 0) return 'tvos';
+  if (platform.indexOf('phone') >= 0 || platform.indexOf('pad') >= 0) return 'ios';
+  if (platform === 'ios' || platform === 'ipados') return 'ios';
+  return 'other';
+}
+
+function libraryOSLabel(family) {
+  switch (family) {
+    case 'ios': return 'iOS / iPadOS';
+    case 'tvos': return 'tvOS';
+    case 'macos': return 'macOS';
+    default: return batchText('library_filter_os_other');
+  }
+}
+
+// Both filters only hide rows: the folder stays intact, so clearing a filter
+// brings the packages straight back.
+function libraryMatchesFilters(item) {
+  if (libraryState.account) {
+    const account = String(item.account || '');
+    if (libraryState.account === LIBRARY_NO_ACCOUNT ? account !== '' : account !== libraryState.account) return false;
+  }
+  if (libraryState.os && libraryOSFamily(item) !== libraryState.os) return false;
+  return true;
+}
+
+async function refreshLibrary(reportErrors = false) {
+  if (libraryState.loading) return;
+  libraryState.loading = true;
+  try {
+    const params = new URLSearchParams({ sort: libraryState.sort, order: libraryState.order });
+    const res = await fetch(`/api/library?${params.toString()}`);
+    const data = await res.json();
+    if (!data.success) {
+      if (reportErrors) showToast(data.message || batchText('library_load_failed'), 'error');
+      return;
+    }
+    libraryState.items = Array.isArray(data.items) ? data.items : [];
+    libraryState.directory = data.directory || '';
+    libraryState.loaded = true;
+    renderLibrary();
+  } catch (err) {
+    if (reportErrors) showToast(batchText('library_load_failed'), 'error');
+    console.error('Library refresh error:', err);
+  } finally {
+    libraryState.loading = false;
+  }
+}
+
+// Install progress is written into the row the user clicked, so the nodes are
+// kept in a map: the rows themselves are rebuilt on every refresh.
+const libraryRowStateNodes = new Map();
+
+function renderLibrary() {
+  const listEl = document.getElementById('library-list');
+  const emptyEl = document.getElementById('library-empty');
+  const directoryEl = document.getElementById('library-directory');
+  const summaryEl = document.getElementById('library-summary');
+  const orderBtn = document.getElementById('library-order-btn');
+  const sortSelect = document.getElementById('library-sort');
+  if (!listEl) return;
+
+  if (sortSelect && sortSelect.value !== libraryState.sort) sortSelect.value = libraryState.sort;
+  if (orderBtn) orderBtn.textContent = libraryState.order === 'asc' ? '↑' : '↓';
+
+  if (directoryEl) directoryEl.textContent = libraryState.directory || '';
+
+  renderLibraryFilters();
+
+  const total = libraryState.items.length;
+  const items = libraryVisibleItems();
+  const totalBytes = items.reduce((sum, item) => sum + (item.sizeBytes || 0), 0);
+
+  if (summaryEl) {
+    if (!items.length) {
+      summaryEl.textContent = '';
+    } else if (items.length === total) {
+      summaryEl.textContent = `${batchText('library_count', { count: total })} · ${formatBytes(totalBytes)}`;
+    } else {
+      // A filter is on: say how much of the folder is on screen, and how big
+      // that part is, so nobody mistakes it for the whole library.
+      summaryEl.textContent = batchText('library_summary_filtered', {
+        shown: items.length,
+        total,
+        size: formatBytes(totalBytes)
+      });
+    }
+  }
+
+  if (emptyEl) {
+    const filtersActive = !!(libraryState.account || libraryState.os);
+    emptyEl.style.display = items.length === 0 ? 'block' : 'none';
+    const emptyText = document.getElementById('library-empty-text');
+    if (emptyText) {
+      const key = filtersActive && total > 0 ? 'library_empty_filtered' : 'library_empty';
+      emptyText.setAttribute('data-i18n', key);
+      emptyText.textContent = batchText(key);
+    }
+  }
+
+  // A package that disappeared from the folder cannot stay selected; a filter
+  // must not drop the selection of rows it merely hides.
+  const available = new Set(libraryState.items.map(item => item.fileName));
+  libraryState.selected.forEach(fileName => {
+    if (!available.has(fileName)) libraryState.selected.delete(fileName);
+  });
+
+  listEl.innerHTML = '';
+  libraryRowStateNodes.clear();
+  items.forEach(item => listEl.appendChild(buildLibraryRow(item)));
+  updateLibraryBadge();
+  updateLibrarySelectionUI();
+}
+
+// The selects are rebuilt from the folder contents, so the account list follows
+// what is actually on disk instead of a stored history of accounts.
+function renderLibraryFilters() {
+  const accountSelect = document.getElementById('library-account-filter');
+  const osSelect = document.getElementById('library-os-filter');
+  const items = libraryState.items;
+
+  if (accountSelect) {
+    const accounts = Array.from(new Set(items.map(item => String(item.account || '')).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    const hasUnknown = items.some(item => !item.account);
+
+    // A saved account whose only package was deleted must not hide everything.
+    if (libraryState.account && libraryState.account !== LIBRARY_NO_ACCOUNT && accounts.indexOf(libraryState.account) < 0) {
+      libraryState.account = '';
+      localStorage.removeItem('ipatool_library_account');
+    }
+    if (libraryState.account === LIBRARY_NO_ACCOUNT && !hasUnknown) {
+      libraryState.account = '';
+      localStorage.removeItem('ipatool_library_account');
+    }
+
+    accountSelect.innerHTML = '';
+    accountSelect.appendChild(libraryFilterOption(batchText('library_filter_account_all'), ''));
+    accounts.forEach(account => accountSelect.appendChild(libraryFilterOption(account, account)));
+    if (hasUnknown) {
+      accountSelect.appendChild(libraryFilterOption(batchText('library_filter_account_none'), LIBRARY_NO_ACCOUNT));
+    }
+    accountSelect.value = libraryState.account;
+  }
+
+  if (osSelect) {
+    const families = LIBRARY_OS_FAMILIES.filter(family => items.some(item => libraryOSFamily(item) === family));
+
+    if (libraryState.os && families.indexOf(libraryState.os) < 0) {
+      libraryState.os = '';
+      localStorage.removeItem('ipatool_library_os');
+    }
+
+    osSelect.innerHTML = '';
+    osSelect.appendChild(libraryFilterOption(batchText('library_filter_os_all'), ''));
+    families.forEach(family => osSelect.appendChild(libraryFilterOption(libraryOSLabel(family), family)));
+    osSelect.value = libraryState.os;
+  }
+}
+
+function libraryFilterOption(label, value) {
+  const option = document.createElement('option');
+  option.value = value;
+  option.textContent = label;
+  return option;
+}
+
+// Items after the filters and in the sort order, i.e. what the list shows now.
+function libraryVisibleItems() {
+  return sortLibraryItems(libraryState.items.filter(libraryMatchesFilters));
+}
+
+function libraryInstallableItems(items = libraryVisibleItems()) {
+  return items.filter(item => (item.extension || '').toLowerCase() === '.ipa');
+}
+
+function buildLibraryRow(item) {
+  const fileName = item.fileName || '';
+  const name = libraryItemName(item) || batchText('library_unknown_app');
+  const extension = (item.extension || '').toLowerCase();
+  const canInstall = extension === '.ipa';
+  const meta = [];
+  if (item.version) meta.push(`v${item.version}`);
+  if (item.minimumOSVersion) meta.push(`${item.platform || 'iOS'} ${item.minimumOSVersion}+`);
+  else if (item.platform) meta.push(item.platform);
+  if (item.account) meta.push(item.account);
+  meta.push(formatBytes(item.sizeBytes || 0));
+  meta.push(formatLibraryDate(item.modifiedAt));
+
+  const selected = libraryState.selected.has(fileName);
+  const accountBadge = item.account
+    ? `<span class="badge badge-outline" title="${batchEscapeHtml(batchText(item.accountSource === 'package' ? 'library_account_from_package' : 'library_account_from_filename'))}">👤 ${batchEscapeHtml(item.account)}</span>`
+    : '';
+
+  const row = document.createElement('div');
+  row.className = 'library-row';
+  row.setAttribute('data-file-name', fileName);
+
+  const installButton = canInstall
+    ? `<button type="button" class="btn btn-primary btn-sm" data-library-action="install" data-file-name="${batchEscapeHtml(fileName)}">📲 ${batchEscapeHtml(batchText('library_install'))}</button>`
+    : `<button type="button" class="btn btn-outline btn-sm" disabled title="${batchEscapeHtml(batchText('library_pkg_hint'))}">📲 ${batchEscapeHtml(batchText('library_install'))}</button>`;
+
+  row.innerHTML = `
+    <label class="library-check" title="${batchEscapeHtml(batchText('library_select_row'))}">
+      <input type="checkbox" data-library-select="${batchEscapeHtml(fileName)}"${selected ? ' checked' : ''}${canInstall ? '' : ' disabled'}>
+    </label>
+    <div class="library-icon">${extension === '.pkg' ? '🗜️' : '📦'}</div>
+    <div class="library-main">
+      <div class="library-title-row">
+        <span class="library-title" title="${batchEscapeHtml(fileName)}">${batchEscapeHtml(name)}</span>
+        ${accountBadge}
+        ${item.metadataSource === 'filename' ? `<span class="badge badge-outline" title="${batchEscapeHtml(batchText('library_metadata_filename_hint'))}">${batchEscapeHtml(batchText('library_metadata_filename'))}</span>` : ''}
+      </div>
+      <div class="library-meta">${meta.map(part => batchEscapeHtml(part)).join(' <span class="library-meta-sep">·</span> ')}</div>
+      <div class="library-file" title="${batchEscapeHtml(fileName)}">${batchEscapeHtml(fileName)}</div>
+    </div>
+    <div class="library-actions">
+      ${installButton}
+      <button type="button" class="btn btn-outline btn-sm btn-danger-outline" data-library-action="delete" data-file-name="${batchEscapeHtml(fileName)}">🗑 ${batchEscapeHtml(batchText('library_delete'))}</button>
+    </div>
+  `;
+
+  // The progress line spans the whole row, so it can be updated in place while
+  // the rest of the row stays untouched.
+  const stateEl = document.createElement('div');
+  stateEl.className = 'library-install-state';
+  row.appendChild(stateEl);
+  libraryRowStateNodes.set(fileName, stateEl);
+
+  return row;
+}
+
+function handleLibraryListClick(event) {
+  const button = event.target.closest('[data-library-action]');
+  if (!button) return;
+  const fileName = button.getAttribute('data-file-name');
+  if (!fileName) return;
+  const action = button.getAttribute('data-library-action');
+  if (action === 'install') {
+    installFromLibrary(fileName);
+    return;
+  }
+  if (action === 'cancel-install') {
+    cancelLibraryInstall(fileName);
+    return;
+  }
+  deleteLibraryItem(fileName);
+}
+
+function setLibrarySort(value) {
+  if (LIBRARY_SORTS.indexOf(value) < 0) return;
+  libraryState.sort = value;
+  localStorage.setItem('ipatool_library_sort', value);
+  renderLibrary();
+}
+
+function toggleLibraryOrder() {
+  libraryState.order = libraryState.order === 'asc' ? 'desc' : 'asc';
+  localStorage.setItem('ipatool_library_order', libraryState.order);
+  renderLibrary();
+}
+
+function setLibraryAccountFilter(account) {
+  libraryState.account = account || '';
+  if (libraryState.account) {
+    localStorage.setItem('ipatool_library_account', libraryState.account);
+  } else {
+    localStorage.removeItem('ipatool_library_account');
+  }
+  renderLibrary();
+}
+
+function setLibraryOSFilter(family) {
+  libraryState.os = family || '';
+  if (libraryState.os) {
+    localStorage.setItem('ipatool_library_os', libraryState.os);
+  } else {
+    localStorage.removeItem('ipatool_library_os');
+  }
+  renderLibrary();
+}
+
+function setLibraryDevice(udid) {
+  libraryState.device = udid || '';
+  localStorage.setItem('ipatool_library_device', libraryState.device);
+}
+
+// Refreshes both sides of the library tab: the folder contents and the device
+// list, so a device plugged in while the tab is open shows up as well.
+async function refreshLibraryTab() {
+  await refreshLibraryDevices();
+  await refreshLibrary(true);
+}
+
+// Fills the device picker with the same device list the install tab uses.
+async function refreshLibraryDevices() {
+  try {
+    const res = await fetch('/api/install/devices');
+    const data = await res.json();
+    if (!data.success) return;
+    installState.devices = data.devices || [];
+    installState.toolsAvailable = !!data.toolsAvailable;
+    installState.tools = data.tools || [];
+    installState.network = data.network || null;
+    renderLibraryDevices();
+  } catch (err) {
+    console.error('Library devices error:', err);
+  }
+}
+
+function renderLibraryDevices() {
+  const select = document.getElementById('library-device');
+  if (!select) return;
+
+  const devices = installState.devices || [];
+  select.innerHTML = '';
+
+  if (!devices.length) {
+    const option = document.createElement('option');
+    option.value = '';
+    option.textContent = batchText('library_no_devices');
+    select.appendChild(option);
+    select.disabled = true;
+    return;
+  }
+
+  select.disabled = false;
+
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = batchText('library_device_none');
+  select.appendChild(placeholder);
+
+  devices.forEach(device => {
+    const option = document.createElement('option');
+    option.value = device.udid;
+    const label = device.modelName || device.name || device.udid;
+    const transport = device.network ? batchText('install_network_badge') : 'USB';
+    option.textContent = `${label} (${transport})`;
+    select.appendChild(option);
+  });
+
+  const known = devices.some(device => device.udid === libraryState.device);
+  if (known) {
+    select.value = libraryState.device;
+  } else {
+    libraryState.device = '';
+    select.value = '';
+  }
+}
+
+function libraryDeviceByUDID(udid) {
+  return (installState.devices || []).find(device => device.udid === udid) || null;
+}
+
+function setLibraryRowState(fileName, text, isError) {
+  const el = libraryRowStateNodes.get(fileName);
+  if (!el) return;
+  el.textContent = text || '';
+  el.classList.toggle('is-error', !!isError);
+}
+
+// The row keeps a cancel button while its packge is waiting or installing.
+function setLibraryRowInstallState(fileName, text, options = {}) {
+  const el = libraryRowStateNodes.get(fileName);
+  if (!el) return;
+
+  el.textContent = text || '';
+  el.classList.toggle('is-error', !!options.error);
+
+  if (!options.cancellable) return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-outline btn-xs';
+  button.textContent = batchText('library_cancel_install');
+  button.setAttribute('data-library-action', 'cancel-install');
+  button.setAttribute('data-file-name', fileName);
+  el.appendChild(button);
+}
+
+// ---------- selection ----------
+
+function librarySelectionInstallable() {
+  return libraryInstallableItems();
+}
+
+function updateLibrarySelectionUI() {
+  const listEl = document.getElementById('library-list');
+  const selectedCount = libraryState.selected.size;
+  const installable = librarySelectionInstallable();
+  const countEl = document.getElementById('library-selected-count');
+  const selectAllEl = document.getElementById('library-select-all');
+  const installSelectedBtn = document.getElementById('library-install-selected');
+  const installAllBtn = document.getElementById('library-install-all');
+
+  if (listEl) {
+    const rows = listEl.querySelectorAll('.library-row');
+    rows.forEach(row => {
+      const fileName = row.getAttribute('data-file-name');
+      const box = row.querySelector('[data-library-select]');
+      if (box) box.checked = libraryState.selected.has(fileName);
+    });
+  }
+
+  if (countEl) countEl.textContent = selectedCount ? batchText('library_selected_count', { count: selectedCount }) : '';
+
+  if (selectAllEl) {
+    const selectedInstallable = installable.filter(item => libraryState.selected.has(item.fileName)).length;
+    selectAllEl.checked = installable.length > 0 && selectedInstallable === installable.length;
+    selectAllEl.indeterminate = selectedInstallable > 0 && selectedInstallable < installable.length;
+  }
+
+  if (installSelectedBtn) installSelectedBtn.disabled = selectedCount === 0;
+  if (installAllBtn) installAllBtn.disabled = installable.length === 0;
+}
+
+function toggleLibrarySelection(fileName, checked) {
+  if (checked) {
+    libraryState.selected.add(fileName);
+  } else {
+    libraryState.selected.delete(fileName);
+  }
+
+  updateLibrarySelectionUI();
+}
+
+function setLibrarySelectAll(checked) {
+  libraryState.selected.clear();
+
+  if (checked) {
+    librarySelectionInstallable().forEach(item => libraryState.selected.add(item.fileName));
+  }
+
+  updateLibrarySelectionUI();
+}
+
+function handleLibraryListChange(event) {
+  const box = event.target && event.target.closest ? event.target.closest('[data-library-select]') : null;
+  if (!box) return;
+
+  toggleLibrarySelection(box.getAttribute('data-library-select'), !!box.checked);
+}
+
+// ---------- installation ----------
+
+// Installs of the library are tracked in one poller: a batch of fifty packages
+// costs one status request per tick instead of fifty.
+const libraryInstallJobs = new Map(); // jobId -> fileName
+const libraryInstallJobIds = new Map(); // fileName -> jobId
+let libraryInstallTimer = null;
+
+function trackLibraryInstalls(entries) {
+  (entries || []).forEach(entry => {
+    if (!entry || !entry.jobId || !entry.fileName) return;
+
+    libraryInstallJobs.set(entry.jobId, entry.fileName);
+    libraryInstallJobIds.set(entry.fileName, entry.jobId);
+
+    const position = Number(entry.queuePosition) || 0;
+    setLibraryRowInstallState(
+      entry.fileName,
+      position > 1 ? batchText('library_install_queued_row', { position }) : batchText('install_status_queued'),
+      { cancellable: true }
+    );
+  });
+
+  startLibraryInstallPolling();
+}
+
+function startLibraryInstallPolling() {
+  if (libraryInstallTimer || libraryInstallJobs.size === 0) return;
+
+  libraryInstallTimer = setInterval(pollLibraryInstalls, 900);
+  pollLibraryInstalls();
+}
+
+function stopLibraryInstallPolling() {
+  if (libraryInstallTimer) {
+    clearInterval(libraryInstallTimer);
+    libraryInstallTimer = null;
+  }
+}
+
+function forgetLibraryInstall(jobId) {
+  const fileName = libraryInstallJobs.get(jobId);
+  libraryInstallJobs.delete(jobId);
+  if (fileName) libraryInstallJobIds.delete(fileName);
+  return fileName;
+}
+
+async function pollLibraryInstalls() {
+  if (libraryInstallJobs.size === 0) {
+    stopLibraryInstallPolling();
+    return;
+  }
+
+  const jobIds = Array.from(libraryInstallJobs.keys());
+
+  try {
+    const res = await fetch(`/api/install/statuses?jobIds=${encodeURIComponent(jobIds.join(','))}`);
+    const data = await res.json();
+    if (!data.success) return;
+
+    const seen = new Set();
+
+    (data.jobs || []).forEach(job => {
+      const fileName = libraryInstallJobs.get(job.id);
+      if (!fileName) return;
+
+      seen.add(job.id);
+
+      if (job.status === 'completed') {
+        forgetLibraryInstall(job.id);
+        setLibraryRowInstallState(fileName, batchText('install_completed'));
+        showToast(`${fileName}: ${batchText('install_completed')}`, 'success');
+        return;
+      }
+
+      if (job.status === 'error' || job.status === 'cancelled') {
+        forgetLibraryInstall(job.id);
+        const message = job.error || batchText(job.status === 'cancelled' ? 'install_cancelled' : 'install_error');
+        setLibraryRowInstallState(fileName, message, { error: job.status === 'error' });
+        if (job.status === 'error') showToast(`${fileName}: ${message}`, 'error');
+        return;
+      }
+
+      const position = Number(job.queuePosition) || 0;
+      const label = job.status === 'queued'
+        ? (position > 1 ? batchText('library_install_queued_row', { position }) : batchText('install_status_queued'))
+        : (job.message || batchText(`install_status_${job.status}`) || job.status);
+      setLibraryRowInstallState(fileName, label, { cancellable: true });
+    });
+
+    // Jobs the server no longer knows about (pruned tracker) stop being polled.
+    jobIds.forEach(jobId => {
+      if (seen.has(jobId)) return;
+      const fileName = forgetLibraryInstall(jobId);
+      if (fileName) setLibraryRowInstallState(fileName, '');
+    });
+
+    if (libraryInstallJobs.size === 0) stopLibraryInstallPolling();
+  } catch (err) {
+    console.error('Library install poll error:', err);
+  }
+}
+
+async function cancelLibraryInstall(fileName) {
+  const jobId = libraryInstallJobIds.get(fileName);
+  if (!jobId) return;
+
+  try {
+    const res = await fetch('/api/install/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || batchText('install_error'), 'error');
+      return;
+    }
+
+    forgetLibraryInstall(jobId);
+    setLibraryRowInstallState(fileName, batchText('install_cancelled'));
+  } catch (err) {
+    showToast(batchText('install_error'), 'error');
+  }
+}
+
+async function installFromLibrary(fileName) {
+  if (!libraryState.device) {
+    showToast(batchText('library_needs_device'), 'error');
+    return;
+  }
+
+  const device = libraryDeviceByUDID(libraryState.device);
+  const deviceName = device ? (device.modelName || device.name || device.udid) : '';
+
+  setLibraryRowState(fileName, batchText('library_install_starting'));
+
+  try {
+    const res = await fetch('/api/library/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName,
+        udid: libraryState.device,
+        deviceName,
+        network: !!(device && device.network)
+      })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      setLibraryRowState(fileName, data.message || batchText('install_error'), true);
+      showToast(data.message || batchText('install_error'), 'error');
+      return;
+    }
+
+    installState.currentJobId = data.jobId;
+    showToast(batchText('library_install_started_toast'), 'success');
+    trackLibraryInstalls([{ fileName, jobId: data.jobId, queuePosition: data.queuePosition }]);
+  } catch (err) {
+    setLibraryRowState(fileName, batchText('install_error'), true);
+    showToast(batchText('install_error'), 'error');
+  }
+}
+
+// Queues several library packages for the selected device. The server installs
+// them one after another, so nothing collides on the device.
+async function installLibraryPackages(fileNames) {
+  const files = (fileNames || []).filter(Boolean);
+
+  if (!files.length) {
+    showToast(batchText('library_install_none_selected'), 'error');
+    return;
+  }
+
+  if (!libraryState.device) {
+    showToast(batchText('library_needs_device'), 'error');
+    return;
+  }
+
+  const device = libraryDeviceByUDID(libraryState.device);
+  const deviceName = device ? (device.modelName || device.name || device.udid) : '';
+
+  files.forEach(fileName => setLibraryRowState(fileName, batchText('library_install_starting')));
+
+  try {
+    const res = await fetch('/api/library/install-batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileNames: files,
+        udid: libraryState.device,
+        deviceName,
+        network: !!(device && device.network)
+      })
+    });
+    const data = await res.json();
+
+    if (!data.success) {
+      files.forEach(fileName => setLibraryRowState(fileName, data.message || batchText('install_error'), true));
+      showToast(data.message || batchText('install_error'), 'error');
+      return;
+    }
+
+    (data.skipped || []).forEach(entry => {
+      setLibraryRowState(entry.fileName, entry.message || batchText('install_error'), true);
+    });
+
+    const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+    trackLibraryInstalls(jobs);
+    showToast(batchText('library_install_queued_toast', { count: jobs.length }), 'success');
+  } catch (err) {
+    files.forEach(fileName => setLibraryRowState(fileName, batchText('install_error'), true));
+    showToast(batchText('install_error'), 'error');
+  }
+}
+
+function installSelectedFromLibrary() {
+  return installLibraryPackages(Array.from(libraryState.selected));
+}
+
+function installAllFromLibrary() {
+  return installLibraryPackages(libraryInstallableItems().map(item => item.fileName));
+}
+
+async function deleteLibraryItem(fileName) {
+  const item = libraryState.items.find(entry => entry.fileName === fileName);
+  const name = item ? libraryItemName(item) : fileName;
+  if (!window.confirm(batchText('library_delete_confirm', { name }))) return;
+
+  try {
+    const res = await fetch('/api/library/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileName })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || batchText('library_delete_failed'), 'error');
+      return;
+    }
+    libraryState.items = libraryState.items.filter(entry => entry.fileName !== fileName);
+    libraryState.selected.delete(fileName);
+    renderLibrary();
+    showToast(batchText('library_deleted_toast'), 'success');
+  } catch (err) {
+    showToast(batchText('library_delete_failed'), 'error');
+  }
+}
+
+function updateLibraryBadge() {
+  const badge = document.getElementById('library-badge');
+  if (!badge) return;
+  const count = libraryState.items.length;
+  if (count > 0) {
+    badge.textContent = count;
+    badge.style.display = 'inline-block';
+  } else {
+    badge.style.display = 'none';
+  }
+}
+
+// ==========================================
 // Batch Mass Download Tab
 // ==========================================
 
@@ -2221,7 +3553,15 @@ const batchState = {
   checkPoll: null,
   downloadPoll: null,
   batchId: null,        // id of the running mass-download job (needed to skip)
-  retryable: [],        // items left over when a batch finished (retry queue)
+  accountId: '',        // account used for the current check and its follow-up downloads
+  accountEmail: '',     // visible identity for that batch context
+  contextId: 0,         // invalidates version-history responses from an older batch
+  downloadContextId: 0, // invalidates status responses from an older download batch
+  downloadAccountId: '',
+  downloadAccountEmail: '',
+  retryAccountId: '',    // keeps retries tied to the account used by the failed batch
+  retryAccountEmail: '',
+  retryable: [],         // items left over when a batch finished (retry queue)
   retrying: false
 };
 
@@ -2282,6 +3622,21 @@ function batchText(key, vars) {
   return t(key, vars);
 }
 
+function updateBatchAccountContextLabels() {
+  const resultsEl = document.getElementById('batch-results-account');
+  const downloadEl = document.getElementById('batch-download-account');
+  if (resultsEl) {
+    resultsEl.textContent = batchState.accountEmail
+      ? batchText('batch_account_label', { email: batchState.accountEmail })
+      : '';
+  }
+  if (downloadEl) {
+    downloadEl.textContent = batchState.downloadAccountEmail
+      ? batchText('batch_download_account_label', { email: batchState.downloadAccountEmail })
+      : '';
+  }
+}
+
 function batchEscapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -2327,12 +3682,15 @@ async function handleBatchCheck(e) {
   const outputEl = document.getElementById('batch-parsed-summary');
   const btn = document.getElementById('batch-check-btn');
   if (btn) btn.disabled = true;
+  const batchAccountId = state.activeAccountId;
+  const batchAccountEmail = state.account?.email || '';
 
   try {
     const res = await fetch('/api/batch/check', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        ...activeAccountField(batchAccountId),
         platform,
         items,
         purchase,
@@ -2346,16 +3704,20 @@ async function handleBatchCheck(e) {
       showToast(data.message || t('batch_check_start_error'), 'error');
       return;
     }
+    const batchContextId = ++batchState.contextId;
     batchState.items = items;
+    batchState.accountId = batchAccountId;
+    batchState.accountEmail = batchAccountEmail;
     batchState.results = null;
     batchState.selected = new Set();
+    batchState.selectedVersions = {};
     batchState.addedToHistory = new Set();
     document.getElementById('batch-results-card').style.display = 'none';
     document.getElementById('batch-download-card').style.display = 'none';
     document.getElementById('batch-check-progress-card').style.display = 'block';
     document.getElementById('batch-check-progress-fill').style.width = '0%';
     document.getElementById('batch-check-progress-percent').textContent = '0%';
-    pollBatchCheck(data.jobId, items);
+    pollBatchCheck(data.jobId, items, batchContextId);
   } catch (err) {
     showToast(t('server_connection_error'), 'error');
   } finally {
@@ -2363,8 +3725,9 @@ async function handleBatchCheck(e) {
   }
 }
 
-function pollBatchCheck(jobId, items) {
+function pollBatchCheck(jobId, items, contextId = batchState.contextId) {
   if (batchState.checkPoll) clearInterval(batchState.checkPoll);
+  batchState.checkPoll = null;
   const fillEl = document.getElementById('batch-check-progress-fill');
   const percentEl = document.getElementById('batch-check-progress-percent');
   const textEl = document.getElementById('batch-check-progress-text');
@@ -2387,14 +3750,25 @@ function pollBatchCheck(jobId, items) {
     });
   }
 
-  batchState.checkPoll = setInterval(async () => {
+  let pollId = null;
+  const stopPolling = () => {
+    if (pollId) clearInterval(pollId);
+    if (batchState.checkPoll === pollId) batchState.checkPoll = null;
+  };
+  pollId = setInterval(async () => {
     try {
       const res = await fetch(`/api/batch/check/status?jobId=${jobId}`);
       const job = await res.json();
-      if (!job.id) {
-        clearInterval(batchState.checkPoll);
+      if (contextId !== batchState.contextId) {
+        stopPolling();
         return;
       }
+      if (!job.id) {
+        stopPolling();
+        return;
+      }
+      if (job.accountId) batchState.accountId = job.accountId;
+      if (job.accountEmail) batchState.accountEmail = job.accountEmail;
 
       const pct = Math.min(100, Math.max(0, job.progress || 0));
       if (fillEl) fillEl.style.width = `${pct}%`;
@@ -2423,7 +3797,7 @@ function pollBatchCheck(jobId, items) {
       });
 
       if (job.status === 'completed') {
-        clearInterval(batchState.checkPoll);
+        stopPolling();
         batchState.results = job;
         renderBatchResults(job);
       }
@@ -2431,9 +3805,12 @@ function pollBatchCheck(jobId, items) {
       console.error('Batch check poll error:', err);
     }
   }, 500);
+  batchState.checkPoll = pollId;
 }
 
 function renderBatchResults(job) {
+  if (job.accountId) batchState.accountId = job.accountId;
+  if (job.accountEmail) batchState.accountEmail = job.accountEmail;
   const resultsCard = document.getElementById('batch-results-card');
   const summaryEl = document.getElementById('batch-results-summary');
   const availableEl = document.getElementById('batch-available-list');
@@ -2452,6 +3829,7 @@ function renderBatchResults(job) {
       filtered: filtered.length
     });
   }
+  updateBatchAccountContextLabels();
 
   if (availableEl) {
     availableEl.innerHTML = '';
@@ -2538,14 +3916,18 @@ async function loadBatchVersions(item, platform, outputPath) {
   const container = document.getElementById(`batch-versions-${item.appId}`);
   if (!container || container.dataset.loaded === '1') return;
   container.dataset.loaded = '1';
+  const contextId = batchState.contextId;
+  const accountId = batchState.accountId || state.activeAccountId;
 
   let ids = item.externalVersionIdentifiers || [];
   if (ids.length === 0) {
     // Fall back to the version-history endpoint when the check response did
     // not carry the build list.
     try {
-      const res = await fetch(`/api/versions?appId=${item.appId}&platform=${encodeURIComponent(platform || 'iphone')}`);
+      const params = new URLSearchParams({ appId: String(item.appId), platform: platform || 'iphone', ...activeAccountField(accountId) });
+      const res = await fetch(`/api/versions?${params}`);
       const data = await res.json();
+      if (contextId !== batchState.contextId) return;
       if (data.success && (data.externalVersionIdentifiers || []).length > 0) {
         ids = data.externalVersionIdentifiers;
       }
@@ -2558,7 +3940,13 @@ async function loadBatchVersions(item, platform, outputPath) {
   }
 
   const reversed = [...ids].reverse();
-  const pageState = { page: 1, renderToken: 0, platform: platform || 'iphone' };
+  const pageState = {
+    page: 1,
+    renderToken: 0,
+    platform: platform || 'iphone',
+    accountId,
+    contextId
+  };
 
   // If a specific build was picked earlier, open the page that contains it.
   const picked = batchState.selectedVersions[item.appId];
@@ -2633,14 +4021,14 @@ function renderBatchVersionsPage(container, item, reversed, pageState) {
 
   fillVersionMetadata(
     info.ids,
-    { appId: Number(item.appId) || 0, platform: pageState.platform || 'iphone' },
+    { appId: Number(item.appId) || 0, platform: pageState.platform || 'iphone', accountId: pageState.accountId },
     (vId, data) => {
       // Only the display version is filled in: unlike the version history on
       // its own tab, the batch table has no release-date column.
       const dispEl = document.getElementById(`batch-disp-${item.appId}-${vId}`);
       if (dispEl) dispEl.innerHTML = data ? renderDisplayVersionCell(data.displayVersion, data.minimumOSVersion, pageState.platform) : '—';
     },
-    () => pageState.renderToken !== token
+    () => pageState.renderToken !== token || pageState.contextId !== batchState.contextId
   );
 }
 
@@ -2740,15 +4128,19 @@ async function startBatchDownload() {
     return;
   }
 
-  await startBatchDownloadFor(selected, 'batch-download-btn');
+  await startBatchDownloadFor(selected, 'batch-download-btn', batchState.accountId || state.activeAccountId);
 }
 
 // Shared entry point for a fresh mass download and for a retry of the items a
 // previous run gave up on.
-async function startBatchDownloadFor(items, btnId) {
+async function startBatchDownloadFor(items, btnId, requestedAccountId = '') {
   const platform = document.getElementById('batch-platform')?.value || 'iphone';
   const outputPath = document.getElementById('batch-output-path')?.value.trim() || '';
   const purchase = document.getElementById('batch-purchase')?.checked !== false;
+  const accountId = requestedAccountId || batchState.accountId || state.activeAccountId;
+  const accountEmail = btnId === 'batch-retry-btn'
+    ? (batchState.retryAccountEmail || batchState.downloadAccountEmail || '')
+    : (batchState.accountEmail || state.account?.email || '');
 
   const btn = btnId ? document.getElementById(btnId) : null;
   if (btn) btn.disabled = true;
@@ -2758,6 +4150,7 @@ async function startBatchDownloadFor(items, btnId) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        ...activeAccountField(accountId),
         platform,
         outputPath,
         purchase,
@@ -2776,15 +4169,21 @@ async function startBatchDownloadFor(items, btnId) {
     }
 
     // A new batch replaces the previous rows, so drop the old retry queue.
+    const downloadContextId = ++batchState.downloadContextId;
     batchState.batchId = data.batchId;
+    batchState.downloadAccountId = accountId;
+    batchState.downloadAccountEmail = accountEmail;
+    updateBatchAccountContextLabels();
     batchState.retryable = [];
+    batchState.retryAccountId = '';
+    batchState.retryAccountEmail = '';
     hideBatchRetry();
 
     const downloadCard = document.getElementById('batch-download-card');
     downloadCard.style.display = 'block';
     document.getElementById('batch-download-progress-fill').style.width = '0%';
     document.getElementById('batch-download-progress-percent').textContent = '0%';
-    pollBatchDownload(data.batchId, items);
+    pollBatchDownload(data.batchId, items, accountId, downloadContextId);
     // The progress card renders at the bottom of the page, so bring it into
     // view right away — otherwise it is not obvious the download has started.
     requestAnimationFrame(() => {
@@ -2851,14 +4250,19 @@ async function retryBatchFailed() {
   batchState.retrying = true;
 
   try {
-    await startBatchDownloadFor(batchState.retryable, 'batch-retry-btn');
+    await startBatchDownloadFor(
+      batchState.retryable,
+      'batch-retry-btn',
+      batchState.retryAccountId || batchState.downloadAccountId || batchState.accountId || state.activeAccountId
+    );
   } finally {
     batchState.retrying = false;
   }
 }
 
-function pollBatchDownload(batchId, items) {
+function pollBatchDownload(batchId, items, accountId = batchState.downloadAccountId, contextId = batchState.downloadContextId) {
   if (batchState.downloadPoll) clearInterval(batchState.downloadPoll);
+  batchState.downloadPoll = null;
   const fillEl = document.getElementById('batch-download-progress-fill');
   const percentEl = document.getElementById('batch-download-progress-percent');
   const textEl = document.getElementById('batch-download-progress-text');
@@ -2890,14 +4294,26 @@ function pollBatchDownload(batchId, items) {
     });
   }
 
-  batchState.downloadPoll = setInterval(async () => {
+  let pollId = null;
+  const stopPolling = () => {
+    if (pollId) clearInterval(pollId);
+    if (batchState.downloadPoll === pollId) batchState.downloadPoll = null;
+  };
+  pollId = setInterval(async () => {
     try {
       const res = await fetch(`/api/batch/download/status?batchId=${batchId}`);
       const job = await res.json();
-      if (!job.id) {
-        clearInterval(batchState.downloadPoll);
+      if (contextId !== batchState.downloadContextId) {
+        stopPolling();
         return;
       }
+      if (!job.id) {
+        stopPolling();
+        return;
+      }
+      if (job.accountId) batchState.downloadAccountId = job.accountId;
+      if (job.accountEmail) batchState.downloadAccountEmail = job.accountEmail;
+      updateBatchAccountContextLabels();
 
       const pct = Math.min(100, Math.max(0, job.progress || 0));
       if (fillEl) fillEl.style.width = `${pct}%`;
@@ -3005,19 +4421,22 @@ function pollBatchDownload(batchId, items) {
       });
 
       if (job.status === 'completed') {
-        clearInterval(batchState.downloadPoll);
+        stopPolling();
         showToast(batchText('batch_download_done_title'), 'success');
 
         // Queue everything that did not make it through so the user can retry
         // just those apps without touching the successful ones.
         batchState.retryable = (job.items || []).filter(isBatchRetryable)
           .map(i => ({ appId: i.appId, name: i.name, versionId: i.versionId || '' }));
+        batchState.retryAccountId = accountId || batchState.downloadAccountId;
+        batchState.retryAccountEmail = job.accountEmail || batchState.downloadAccountEmail || '';
         showBatchRetry(batchState.retryable.length);
       }
     } catch (err) {
       console.error('Batch download poll error:', err);
     }
   }, 500);
+  batchState.downloadPoll = pollId;
 }
 
 // ==========================================
@@ -3026,24 +4445,61 @@ function pollBatchDownload(batchId, items) {
 
 const installState = {
   devices: [],
+  // The chosen device, kept here instead of in the DOM: the cards and the select
+  // are two views of the same choice, and the list repaints every few seconds.
+  selectedUDID: '',
+  // The Wi-Fi switch panel opened from a card, plus the last answer it got.
+  // The cards are rebuilt from the device list every five seconds, so without
+  // this the panel disappeared right after it was opened — sometimes between
+  // the click and the answer.
+  wifiPanel: null,
   toolsAvailable: false,
   tools: [],
-  currentJobId: null
+  network: null,
+  listError: '',
+  currentJobId: null,
+  pairJobId: null,
+  pairModalUDID: '',
+  pairPollTimer: null
 };
 
 let installPollTimer = null;
 
-async function refreshInstallDevices() {
+let installDevicesTimer = null;
+let installDevicesInFlight = false;
+
+// A Wi-Fi device shows up minutes after the tab was opened and can drop off the
+// network at any moment, so the list refreshes itself while the tab is visible.
+function startInstallDevicesPolling() {
+  if (installDevicesTimer) return;
+  installDevicesTimer = setInterval(() => refreshInstallDevices(true), 5000);
+}
+
+function stopInstallDevicesPolling() {
+  if (installDevicesTimer) {
+    clearInterval(installDevicesTimer);
+    installDevicesTimer = null;
+  }
+}
+
+async function refreshInstallDevices(quiet) {
   const loading = document.getElementById('install-devices-loading');
   const empty = document.getElementById('install-devices-empty');
   const list = document.getElementById('install-devices-list');
-  const select = document.getElementById('install-device-select');
-  const warning = document.getElementById('install-tools-warning');
-  const warningText = document.getElementById('install-tools-warning-text');
 
-  if (loading) loading.style.display = 'block';
-  if (empty) empty.style.display = 'none';
-  if (list) list.innerHTML = '';
+  // A background poll must not stack up behind a slow mDNS scan.
+  if (installDevicesInFlight) return;
+
+  // The quiet refresh keeps the current cards on screen: wiping them every five
+  // seconds would make the selected device blink.
+  const first = shouldShowDeviceSpinner(quiet);
+  if (first) {
+    if (loading) loading.style.display = 'block';
+    if (empty) empty.style.display = 'none';
+    if (list) list.innerHTML = '';
+  }
+
+  installDevicesInFlight = true;
 
   try {
     const res = await fetch('/api/install/devices');
@@ -3051,85 +4507,959 @@ async function refreshInstallDevices() {
     if (loading) loading.style.display = 'none';
 
     if (!data.success) {
-      showToast(data.message || batchText('install_devices_refresh_error'), 'error');
-      if (empty) empty.style.display = 'block';
+      if (!quiet) showToast(data.message || batchText('install_devices_refresh_error'), 'error');
+      if (!installState.devices.length && empty) empty.style.display = 'block';
       return;
     }
 
-    const devices = data.devices || [];
-    installState.devices = devices;
+    installState.devices = data.devices || [];
     installState.toolsAvailable = !!data.toolsAvailable;
     installState.tools = data.tools || [];
+    installState.network = data.network || null;
+    installState.listError = data.listError || '';
     renderInstallDriverStatus(data.driver);
-
-    // Refresh the device selector while preserving the prior selection.
-    const previous = select ? select.getAttribute('data-udid') || select.value : '';
-    if (select) {
-      select.innerHTML = '';
-      const placeholder = document.createElement('option');
-      placeholder.value = '';
-      placeholder.textContent = batchText('install_device_select_placeholder');
-      select.appendChild(placeholder);
-      devices.forEach(dev => {
-        const opt = document.createElement('option');
-        opt.value = dev.udid;
-        const label = dev.modelName || dev.name || dev.udid;
-        const desc = `${label}${dev.productVersion ? ` (iOS ${dev.productVersion})` : ''}${dev.name && dev.name !== dev.modelName ? ` — ${dev.name}` : ''}`;
-        opt.textContent = desc;
-        select.appendChild(opt);
-      });
-      if (devices.some(d => d.udid === previous)) {
-        select.value = previous;
-        select.setAttribute('data-udid', previous);
-      }
-    }
-
-    if (list) {
-      devices.forEach(dev => {
-        const card = document.createElement('div');
-        card.className = 'install-device-card' + (select && select.value === dev.udid ? ' selected' : '');
-        const label = dev.modelName || dev.name || batchText('install_device_select_placeholder');
-        const nameSuffix = dev.name && dev.name !== dev.modelName ? dev.name : '';
-        const version = dev.productVersion ? (dev.productVersion || '') : '';
-        card.innerHTML = `
-          <div class="install-device-icon">📱</div>
-          <div class="install-device-meta">
-            <div class="install-device-name">${batchEscapeHtml(label)}${nameSuffix ? ` <span class="install-device-model">${batchEscapeHtml(nameSuffix)}</span>` : ''}</div>
-            <div class="install-device-udid">${batchEscapeHtml(dev.udid)}</div>
-            <div class="install-device-detail">
-              ${version ? `iOS ${batchEscapeHtml(version)}` : ''}
-              ${dev.modelName && dev.modelName !== dev.name ? ` · ${batchEscapeHtml(dev.modelName)}` : ''}
-            </div>
-          </div>
-        `;
-        card.addEventListener('click', () => {
-          if (select) {
-            select.value = dev.udid;
-            select.setAttribute('data-udid', dev.udid);
-          }
-          document.querySelectorAll('.install-device-card').forEach(c => c.classList.remove('selected'));
-          card.classList.add('selected');
-        });
-        list.appendChild(card);
-      });
-    }
-
-    if (devices.length === 0) {
-      if (empty) empty.style.display = 'block';
-    }
-
-    if (warning && warningText) {
-      if (installState.toolsAvailable) {
-        warning.style.display = 'none';
-      } else {
-        warning.style.display = 'flex';
-        warningText.textContent = batchText('install_tools_missing_desc');
-      }
-    }
+    renderInstallDevices();
   } catch (err) {
     if (loading) loading.style.display = 'none';
-    if (empty) empty.style.display = 'block';
-    showToast(batchText('install_devices_refresh_error'), 'error');
+    if (!installState.devices.length && empty) empty.style.display = 'block';
+    if (!quiet) showToast(batchText('install_devices_refresh_error'), 'error');
+  } finally {
+    installDevicesInFlight = false;
+  }
+}
+
+// The spinner is for the first load and for an explicit refresh only.
+function shouldShowDeviceSpinner(quiet) {
+  return !quiet || !(installState.devices && installState.devices.length);
+}
+
+// Device cards, the device selector and the network hints, all drawn from the
+// cached device list so a language switch can repaint them without refetching.
+function renderInstallDevices() {
+  const devices = installState.devices || [];
+  const list = document.getElementById('install-devices-list');
+  const select = document.getElementById('install-device-select');
+  const empty = document.getElementById('install-devices-empty');
+  const warning = document.getElementById('install-tools-warning');
+  const warningText = document.getElementById('install-tools-warning-text');
+  const networkHint = document.getElementById('install-network-hint');
+  const networkMissing = document.getElementById('install-network-missing');
+
+  // The four steps are the whole Wi-Fi setup, so they stay next to the device
+  // list all the time: a short reminder is cheaper than opening the diagnostic
+  // panel every time a phone is added, and it costs one small block.
+  const wifiSteps = document.getElementById('install-wifi-steps');
+  if (wifiSteps) wifiSteps.style.display = 'block';
+
+  const networkTools = installState.network || null;
+  const pairToolMissing = !!(networkTools && networkTools.pairTool && networkTools.pairTool.found === false);
+
+  if (networkHint) networkHint.style.display = 'block';
+  if (networkMissing) networkMissing.style.display = pairToolMissing ? 'flex' : 'none';
+
+  // Refresh the device selector while preserving the prior selection. The choice
+  // lives in installState, not in the select: reading it back from the DOM is
+  // what used to throw away a device picked on the right-hand side.
+  const previous = installState.selectedUDID;
+  if (select) {
+    select.innerHTML = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = batchText('install_device_select_placeholder');
+    select.appendChild(placeholder);
+    devices.forEach(dev => {
+      const opt = document.createElement('option');
+      opt.value = dev.udid;
+      const label = dev.modelName || dev.name || dev.udid;
+      const parts = [label];
+      if (dev.productVersion) parts.push(dev.platform === 'tvos' ? `tvOS ${dev.productVersion}` : `iOS ${dev.productVersion}`);
+      if (dev.name && dev.name !== dev.modelName) parts.push(dev.name);
+      if (dev.network) parts.push(batchText('install_network_badge'));
+      opt.textContent = parts.join(' · ');
+      select.appendChild(opt);
+    });
+    if (previous && devices.some(d => d.udid === previous)) {
+      select.value = previous;
+    } else {
+      // A device that was unplugged or dropped off the network cannot stay
+      // selected, otherwise the form would install to a phone that is gone.
+      select.value = '';
+      installState.selectedUDID = '';
+    }
+    select.setAttribute('data-udid', select.value);
+    // Assigned as a property so a repaint cannot stack duplicate listeners.
+    select.onchange = () => selectInstallDevice(select.value);
+  }
+
+  // A panel belongs to one device: when the phone is unplugged or drops off the
+  // network its panel is dropped with it instead of pointing at nothing.
+  if (installState.wifiPanel && !devices.some(dev => dev.udid === installState.wifiPanel.udid)) {
+    installState.wifiPanel = null;
+  }
+
+  if (list) {
+    list.innerHTML = '';
+    devices.forEach(dev => {
+      const card = document.createElement('div');
+      card.className = 'install-device-card' + (installState.selectedUDID === dev.udid ? ' selected' : '');
+      card.setAttribute('data-udid', dev.udid);
+      const label = dev.modelName || dev.name || batchText('install_device_select_placeholder');
+      const nameSuffix = dev.name && dev.name !== dev.modelName ? dev.name : '';
+      const version = dev.productVersion || '';
+      const versionLabel = version ? (dev.platform === 'tvos' ? `tvOS ${version}` : `iOS ${version}`) : '';
+
+      let badges = `<span class="install-device-badge">${dev.network ? batchText('install_network_badge') : 'USB'}</span>`;
+      if (dev.network || !dev.paired) {
+        badges += `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')}</span>`;
+      }
+
+      // The card is a full-width row now, so the identity stays on the left and
+      // the state (badges, charge) and the buttons sit on the right. Markup follows
+      // that split: wrapping everything in one meta block left half the row empty.
+      card.innerHTML = `
+        <div class="install-device-icon">${dev.platform === 'tvos' ? '📺' : '📱'}</div>
+        <div class="install-device-meta">
+          <div class="install-device-name">${batchEscapeHtml(label)}${nameSuffix ? ` <span class="install-device-model">${batchEscapeHtml(nameSuffix)}</span>` : ''}</div>
+          <div class="install-device-udid">${batchEscapeHtml(dev.udid)}</div>
+          <div class="install-device-detail">
+            ${batchEscapeHtml(versionLabel)}
+            ${dev.modelName && dev.modelName !== dev.name ? ` · ${batchEscapeHtml(dev.modelName)}` : ''}
+          </div>
+          <div class="install-device-actions">
+            ${!dev.paired ? `<button type="button" class="btn btn-outline btn-sm install-pair-btn">🔗 <span>${batchEscapeHtml(batchText('install_pair_btn'))}</span></button>` : ''}
+            <button type="button" class="btn btn-outline btn-sm install-wifi-btn">📶 <span>${batchEscapeHtml(batchText('install_wifi_btn'))}</span></button>
+          </div>
+        </div>
+        <div class="install-device-side">
+          <div class="install-device-badges">${badges}</div>
+          ${installBatteryLine(dev)}
+        </div>
+        ${installBatteryWarning(dev)}
+        ${dev.network ? `<div class="install-device-note">💡 ${batchEscapeHtml(batchText('install_network_keep_awake'))}</div>` : ''}
+      `;
+      const pairButton = card.querySelector('.install-pair-btn');
+      if (pairButton) {
+        pairButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openPairModal(dev.udid);
+        });
+      }
+      const wifiButton = card.querySelector('.install-wifi-btn');
+      if (wifiButton) {
+        wifiButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openWifiSyncing(card, dev.udid);
+        });
+      }
+      card.addEventListener('click', () => selectInstallDevice(dev.udid));
+      list.appendChild(card);
+
+      // The list is repainted every five seconds; a panel the user just opened
+      // has to come back with its card instead of vanishing under the cursor.
+      if (installState.wifiPanel && installState.wifiPanel.udid === dev.udid) {
+        openWifiPanel(card, dev.udid, installState.wifiPanel.data);
+      }
+    });
+  }
+
+  if (empty) empty.style.display = devices.length === 0 ? 'block' : 'none';
+
+  renderInstallNetworkIssue(devices);
+
+  if (warning && warningText) {
+    if (installState.toolsAvailable) {
+      warning.style.display = 'none';
+    } else {
+      warning.style.display = 'flex';
+      warningText.textContent = batchText('install_tools_missing_desc');
+    }
+  }
+}
+
+// The battery line explains why a phone keeps dropping off Wi-Fi: a phone on a
+// charger survives a locked screen, one that is running out of charge does not.
+function installBatteryLine(device) {
+  const percent = Number(device.batteryPercent) || 0;
+  if (percent <= 0) return '';
+
+  const state = batchText(device.onPower ? 'install_battery_on_power' : 'install_battery_on_battery');
+  const low = !device.onPower && percent <= 20;
+
+  return `<div class="install-device-battery${low ? ' is_low' : ''}">🔋 ${percent} % · ${batchEscapeHtml(state)}</div>`;
+}
+
+// A phone on a low battery is minutes away from Low Power Mode, which locks the
+// screen sooner and takes it off the network, so the warning is only for a
+// network device that is not being charged.
+function installBatteryWarning(device) {
+  const percent = Number(device.batteryPercent) || 0;
+  if (!device.network || device.onPower || percent <= 0 || percent > 20) return '';
+
+  return `<div class="install-device-warning">⚠️ ${batchEscapeHtml(batchText('install_battery_low', { percent }))}</div>`;
+}
+
+// selectInstallDevice keeps every view of the choice in step: the cards on the
+// left, the selector on the right and the state the form reads. Both columns
+// write through here, so picking a phone on one side no longer undoes the other.
+function selectInstallDevice(udid) {
+  const known = (installState.devices || []).some(dev => dev.udid === udid);
+  installState.selectedUDID = known ? udid : '';
+
+  const select = document.getElementById('install-device-select');
+  if (select) {
+    select.value = installState.selectedUDID;
+    select.setAttribute('data-udid', installState.selectedUDID);
+  }
+
+  const list = document.getElementById('install-devices-list');
+  const cards = list && list.children ? Array.prototype.slice.call(list.children) : [];
+  cards.forEach(card => {
+    const matches = !!installState.selectedUDID &&
+      card.getAttribute('data-udid') === installState.selectedUDID;
+    card.classList.toggle('selected', matches);
+  });
+}
+
+// renderInstallNetworkIssue explains the most common reason the Wi-Fi list is
+// empty - a build without the network switch or an error from idevice_id - and
+// keeps the diagnostics button reachable in every "no network device" case.
+function renderInstallNetworkIssue(devices) {
+  const issue = document.getElementById('install-network-issue');
+  const issueText = document.getElementById('install-network-issue-text');
+  if (!issue) return;
+
+  const hasNetworkDevice = (devices || []).some(dev => dev.network);
+  const network = installState.network || null;
+  const listSupported = !(network && network.listSupported === false);
+  const listError = installState.listError || (network && network.listError) || '';
+
+  if (hasNetworkDevice) {
+    issue.style.display = 'none';
+    return;
+  }
+
+  issue.style.display = 'flex';
+
+  if (issueText) {
+    if (!listSupported) {
+      issueText.textContent = batchText('install_network_flag_missing');
+    } else if (listError) {
+      issueText.textContent = listError;
+    } else {
+      issueText.textContent = batchText('install_network_none_found_desc');
+    }
+  }
+}
+
+// toggleNetmuxd starts or stops the shim that makes newer iOS devices visible.
+// openWifiSyncing asks the phone for its Wi-Fi switch. The value lives on the
+// device, not in the GUI: iTunes writes it when its checkbox is ticked, and the
+// tools reach the phone over the network only once it is on.
+async function openWifiSyncing(card, udid) {
+  // A second click on the same device closes the panel. It has to be possible:
+  // the panel now survives repaints, so it would otherwise stay open forever.
+  if (installState.wifiPanel && installState.wifiPanel.udid === udid) {
+    installState.wifiPanel = null;
+    const opened = card.querySelector('.install-wifi-panel');
+    if (opened) opened.remove();
+    return;
+  }
+
+  installState.wifiPanel = { udid, data: null };
+  const panel = openWifiPanel(card, udid, null);
+  if (!panel) return;
+
+  try {
+    const res = await fetch('/api/install/wifi-connections?udid=' + encodeURIComponent(udid));
+    const data = await res.json().catch(() => ({}));
+    drawWifiPanel(udid, data, panel);
+  } catch (err) {
+    drawWifiPanel(udid, { error: String((err && err.message) || err) }, panel);
+  }
+}
+
+// openWifiPanel draws the panel inside the card's identity column, or only
+// reports the loading line when there is no answer yet.
+function openWifiPanel(card, udid, data) {
+  const meta = card.querySelector('.install-device-meta');
+  if (!meta) return null;
+
+  let panel = card.querySelector('.install-wifi-panel');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.className = 'install-device-note install-wifi-panel';
+    meta.appendChild(panel);
+  }
+
+  if (data) {
+    renderWifiSyncing(panel, udid, data);
+  } else {
+    panel.textContent = '⏳ ' + batchText('install_wifi_loading');
+  }
+
+  return panel;
+}
+
+// drawWifiPanel stores the answer and paints it on whichever card is on screen
+// now: the fetch can outlive the card it was started from.
+function drawWifiPanel(udid, data, panel) {
+  installState.wifiPanel = { udid, data };
+
+  const card = findInstallCard(udid);
+  if (card) {
+    openWifiPanel(card, udid, data);
+    return;
+  }
+  if (panel) renderWifiSyncing(panel, udid, data);
+}
+
+// findInstallCard looks the device up in the list that is drawn on screen.
+function findInstallCard(udid) {
+  const list = document.getElementById('install-devices-list');
+  if (!list) return null;
+  const cards = list.children || [];
+  for (const card of cards) {
+    if (card.getAttribute && card.getAttribute('data-udid') === udid) return card;
+  }
+  return null;
+}
+
+// renderWifiSyncing draws the state line and the button that flips it.
+function renderWifiSyncing(panel, udid, data) {
+  panel.innerHTML = '';
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'btn btn-outline btn-sm install-wifi-close';
+  close.textContent = '✕';
+  close.title = batchText('close_btn');
+  close.setAttribute('aria-label', batchText('close_btn'));
+  close.addEventListener('click', (event) => {
+    event.stopPropagation();
+    installState.wifiPanel = null;
+    panel.remove();
+  });
+
+  if (data.error) {
+    const state = document.createElement('div');
+    state.textContent = '⚠️ ' + batchText('install_wifi_failed') + ': ' + data.error;
+    panel.appendChild(state);
+    panel.appendChild(close);
+    return;
+  }
+
+  const state = document.createElement('div');
+  state.textContent = (data.enabled ? '✅ ' : '• ')
+    + batchText(data.enabled ? 'install_wifi_state_on' : 'install_wifi_state_off');
+  panel.appendChild(state);
+
+  const hint = document.createElement('div');
+  hint.className = 'install-wifi-hint';
+  hint.textContent = batchText('install_wifi_hint');
+  panel.appendChild(hint);
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-outline btn-sm';
+  button.setAttribute('data-action', data.enabled ? 'wifi-connections-disable' : 'wifi-connections-enable');
+  button.textContent = batchText(data.enabled ? 'install_wifi_disable' : 'install_wifi_enable');
+  button.addEventListener('click', async (event) => {
+    event.stopPropagation();
+    button.disabled = true;
+
+    try {
+      const res = await fetch('/api/install/wifi-connections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ udid, enabled: !data.enabled }),
+      });
+      const answer = await res.json().catch(() => ({}));
+      // Stored as well: the cards may be rebuilt before the next repaint and the
+      // panel has to come back with the new state, not with the old one.
+      installState.wifiPanel = { udid, data: answer };
+      renderWifiSyncing(panel, udid, answer);
+
+      if (answer.error) {
+        showToast(batchText('install_wifi_failed') + ': ' + answer.error, 'error');
+      } else {
+        showToast(batchText(answer.enabled ? 'install_wifi_state_on' : 'install_wifi_state_off'), 'success');
+      }
+    } catch (err) {
+      showToast(batchText('install_wifi_failed'), 'error');
+      button.disabled = false;
+    }
+  });
+
+  panel.appendChild(button);
+  panel.appendChild(close);
+}
+
+async function toggleNetmuxd(button, start) {
+  const original = button ? button.textContent : '';
+
+  if (button) {
+    button.disabled = true;
+    button.textContent = '⏳ ' + batchText(start ? 'install_netmuxd_starting' : 'install_netmuxd_stopping');
+  }
+
+  try {
+    const res = await fetch(`/api/install/netmuxd/${start ? 'start' : 'stop'}`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+
+    if (data.error) {
+      showToast(batchText('install_netmuxd_failed') + ': ' + data.error, 'error');
+    } else {
+      showToast(batchText(start ? 'install_netmuxd_started' : 'install_netmuxd_stopped'), 'success');
+    }
+  } catch (err) {
+    showToast(batchText('install_netmuxd_failed'), 'error');
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+
+  await runWifiDebug();
+  await refreshInstallDevices(true);
+}
+
+// restartWifiService asks the backend to stop and start Apple's mux service. The
+// elevation prompt comes from Windows itself, so the button is only a trigger.
+async function restartWifiService(button) {
+  const original = button ? button.textContent : '';
+
+  if (button) {
+    button.disabled = true;
+    button.textContent = '⏳ ' + batchText('install_wifi_service_restart_running');
+  }
+
+  try {
+    const res = await fetch('/api/install/wifi-service/restart', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+
+    if (data.success) {
+      showToast(batchText('install_wifi_service_restart_ok'), 'success');
+    } else {
+      showToast(batchText('install_wifi_service_restart_fail'), 'error');
+    }
+  } catch (err) {
+    showToast(batchText('install_wifi_service_restart_fail'), 'error');
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+
+  await runWifiDebug();
+  await refreshInstallDevices(true);
+}
+
+// ---------- Wi-Fi diagnostics ----------
+
+async function toggleWifiDebug() {
+  const panel = document.getElementById('install-wifi-debug');
+  if (!panel) return;
+
+  const visible = panel.style.display === 'block';
+  panel.style.display = visible ? 'none' : 'block';
+
+  if (!visible) await runWifiDebug();
+}
+
+async function runWifiDebug() {
+  const body = document.getElementById('install-wifi-debug-body');
+  if (!body) return;
+
+  body.textContent = batchText('install_wifi_debug_loading');
+
+  try {
+    const res = await fetch('/api/install/wifi-debug');
+    const report = await res.json();
+    renderWifiDebug(report);
+  } catch (err) {
+    body.textContent = batchText('install_wifi_debug_failed');
+  }
+}
+
+// renderWifiDebug paints the server report: the five checks with their result,
+// the raw idevice_id output and the per-device pairing answers, plus the steps
+// worth trying on this operating system.
+function renderWifiDebug(report) {
+  const body = document.getElementById('install-wifi-debug-body');
+  if (!body) return;
+
+  body.innerHTML = '';
+
+  // netmuxd: Apple's service ignores the "-supportsRP" form newer iPhones
+  // advertise, the bundled shim discovers those devices itself and proxies
+  // everything else to Apple, so iTunes keeps working.
+  const netmuxd = report.netmuxd || null;
+  if (netmuxd && !netmuxd.available && !netmuxd.running && (report.hostOS || '') === 'windows') {
+    // Shipped in the Windows archive; a missing binary is worth mentioning once.
+    const missing = document.createElement('div');
+    missing.className = 'install-device-note';
+    missing.textContent = batchText('install_netmuxd_missing');
+    body.appendChild(missing);
+  }
+
+  if (netmuxd && (netmuxd.available || netmuxd.running)) {
+    const row = document.createElement('div');
+    row.className = 'wifi-debug-service';
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-outline btn-sm';
+    button.setAttribute('data-action', netmuxd.running ? 'netmuxd-stop' : 'netmuxd-start');
+    button.textContent = (netmuxd.running ? '⏹ ' : '▶ ') + batchText(netmuxd.running ? 'install_netmuxd_stop' : 'install_netmuxd_start');
+    button.addEventListener('click', () => toggleNetmuxd(button, !netmuxd.running));
+    row.appendChild(button);
+
+    const hint = document.createElement('span');
+    hint.className = 'wifi-debug-service-hint';
+    hint.textContent = netmuxd.running
+      ? `${batchText('install_netmuxd_running')} ${netmuxd.port}. ${batchText('install_netmuxd_hint')}`
+      : batchText('install_netmuxd_hint');
+    row.appendChild(hint);
+
+    body.appendChild(row);
+
+    if (netmuxd.log) {
+      const log = document.createElement('pre');
+      log.className = 'wifi-debug-raw';
+      log.textContent = `${batchText('wifi_debug_netmuxd_log')}:\n${netmuxd.log}`;
+      body.appendChild(log);
+    }
+  }
+
+  // The service that does the discovery sometimes forgets an unlocked phone; a
+  // restart brings it back without a trip to services.msc.
+  if ((report.hostOS || '') === 'windows') {
+    const tools = document.createElement('div');
+    tools.className = 'wifi-debug-service';
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-outline btn-sm';
+    button.setAttribute('data-action', 'wifi-service-restart');
+    button.textContent = '🔄 ' + batchText('install_wifi_service_restart');
+    button.addEventListener('click', () => restartWifiService(button));
+    tools.appendChild(button);
+
+    const hint = document.createElement('span');
+    hint.className = 'wifi-debug-service-hint';
+    hint.textContent = batchText('install_wifi_service_restart_hint');
+    tools.appendChild(hint);
+
+    body.appendChild(tools);
+  }
+
+  // The verdict comes first: the checklist below explains the state, this line
+  // says what to do about it.
+  const verdict = report.verdict || null;
+  if (verdict && verdict.id) {
+    const box = document.createElement('div');
+    box.className = 'wifi-debug-verdict is_' + (verdict.id === 'wifi_verdict_ok' ? 'ok' : 'warn');
+    box.textContent = batchText(verdict.id);
+    if (verdict.detail) {
+      const detail = document.createElement('code');
+      detail.className = 'wifi-debug-detail';
+      detail.textContent = String(verdict.detail);
+      box.appendChild(detail);
+    }
+    body.appendChild(box);
+  }
+
+  const checks = Array.isArray(report.checks) ? report.checks : [];
+  checks.forEach(check => {
+    const row = document.createElement('div');
+    row.className = 'wifi-debug-check ' + (check.ok ? 'is_ok' : 'is_warn');
+
+    const icon = document.createElement('span');
+    icon.className = 'wifi-debug-icon';
+    icon.textContent = check.ok ? '✅' : '⚠️';
+    row.appendChild(icon);
+
+    const text = document.createElement('div');
+    const title = document.createElement('div');
+    title.className = 'wifi-debug-title';
+    title.textContent = batchText(check.labelKey || check.id);
+    text.appendChild(title);
+
+    if (check.detail) {
+      const detail = document.createElement('code');
+      detail.className = 'wifi-debug-detail';
+      detail.textContent = String(check.detail);
+      text.appendChild(detail);
+    }
+
+    row.appendChild(text);
+    body.appendChild(row);
+  });
+
+  const raw = [];
+  if (report.listCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.listCommand}`);
+  if (report.browseCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.browseCommand}`);
+  if (report.browseOutput) raw.push(`${batchText('wifi_debug_browse')}:\n${report.browseOutput}`);
+  if (Array.isArray(report.advertisements) && report.advertisements.length) {
+    const lines = report.advertisements.map(advert => {
+      const instance = advert.instance || String(advert);
+      // The UDID is what the pairing record here says this phone is; without it
+      // the phone announces itself to a computer that cannot answer.
+      const paired = advert.udid ? ` → ${advert.udid}` : ` → ${batchText('wifi_debug_advert_unpaired')}`;
+      if (advert.remotePairing) {
+        const version = advert.protocolVersion ? ' ' + advert.protocolVersion : '';
+        return `${instance} — ${batchText('wifi_debug_advert_rp')}${version}${paired}`;
+      }
+      return `${instance} — ${batchText('wifi_debug_advert_classic')}${paired}`;
+    });
+    raw.push(`${batchText('wifi_debug_advertisements')}:\n${lines.join('\n')}`);
+  }
+  if (report.lookupCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.lookupCommand}`);
+  if (report.lookupOutput) raw.push(`${batchText('wifi_debug_resolve')}:\n${report.lookupOutput}`);
+  if (report.addressCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.addressCommand}`);
+  if (report.addressOutput) raw.push(`${batchText('wifi_debug_address')}:\n${report.addressOutput}`);
+  if (report.toolDebug) raw.push(`${batchText('wifi_debug_tool_log')}:\n${report.toolDebug}`);
+  if (report.localList) raw.push(`${batchText('wifi_debug_local_list')}:\n${report.localList}`);
+  if (Array.isArray(report.attempts) && report.attempts.length) raw.push(`${batchText('wifi_debug_attempts')}: ${report.attempts.join(', ')}`);
+  if (report.listOutput) raw.push(`${batchText('wifi_debug_output')}:
+${report.listOutput}`);
+  if (report.listError) raw.push(`${batchText('wifi_debug_error')}:
+${report.listError}`);
+
+  (report.devices || []).forEach(device => {
+    raw.push(`\n${device.udid} (${device.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')})`);
+    if (device.pairOutput) raw.push(device.pairOutput);
+    if (device.infoOutput) raw.push(device.infoOutput);
+  });
+
+  const tools = report.tools || {};
+  const toolLines = Object.keys(tools).map(name => `${name}: ${tools[name] || batchText('wifi_debug_tool_missing')}`);
+  if (toolLines.length) raw.push(`\n${batchText('wifi_debug_tools')}:\n${toolLines.join('\n')}`);
+
+  if (raw.length) {
+    const pre = document.createElement('pre');
+    pre.className = 'wifi-debug-raw';
+    pre.textContent = raw.join('\n');
+    body.appendChild(pre);
+  }
+
+  // The checklist follows the chain that has to work: the tooling and the
+  // network, the phone's screen and power, then its own Wi-Fi switch.
+  const hints = [
+    'wifi_hint_unlock',
+    'wifi_hint_ios',
+    'wifi_hint_network',
+    'wifi_hint_service',
+    `wifi_hint_${report.hostOS || 'linux'}`,
+  ];
+  const list = document.createElement('ul');
+  list.className = 'wifi-debug-hints';
+  hints.forEach(key => {
+    const text = batchText(key);
+    if (!text || text === key) return;
+
+    const item = document.createElement('li');
+    item.textContent = text;
+    list.appendChild(item);
+  });
+
+  if (list.children.length) body.appendChild(list);
+}
+
+// ---------- Wi-Fi pairing (Apple TV / network devices) ----------
+
+function installDeviceByUDID(udid) {
+  return (installState.devices || []).find(d => d.udid === udid) || null;
+}
+
+function setPairModalStatus(text, isError) {
+  const status = document.getElementById('pair-modal-status');
+  if (!status) return;
+  status.textContent = text || '';
+  status.classList.toggle('is_error', !!isError);
+}
+
+function setPairLog(text) {
+  const log = document.getElementById('pair-modal-log');
+  const details = document.getElementById('pair-modal-log-details');
+  if (log) log.textContent = text || '';
+  if (details) details.style.display = text ? 'block' : 'none';
+}
+
+function setPairBusy(busy) {
+  const startBtn = document.getElementById('pair-start-btn');
+  const closeBtn = document.getElementById('pair-modal-close');
+  if (startBtn) startBtn.disabled = !!busy;
+  if (closeBtn) closeBtn.disabled = false;
+}
+
+function openPairModal(udid) {
+  const device = installDeviceByUDID(udid);
+  if (!device) return;
+
+  installState.pairModalUDID = udid;
+  installState.pairJobId = null;
+  installState.pairConsoleJob = false;
+
+  const modal = document.getElementById('pair-modal');
+  const deviceLabel = document.getElementById('pair-modal-device');
+  const manualBlock = document.getElementById('pair-modal-manual');
+  const manualCommand = document.getElementById('pair-modal-command');
+  const pinForm = document.getElementById('pair-pin-form');
+  const pinInput = document.getElementById('pair-pin-input');
+  const startBtn = document.getElementById('pair-start-btn');
+  const steps = document.getElementById('pair-modal-steps');
+  const toolsMissing = document.getElementById('pair-modal-tools-missing');
+
+  const support = installState.network || null;
+  const manual = (support && support.manualCommand) || '';
+  const pairTool = support && support.pairTool ? support.pairTool : null;
+  const pairToolFound = !pairTool || pairTool.found !== false;
+  const manualOnly = !!manual && (!support || support.wirelessPairing === false);
+
+  if (deviceLabel) {
+    const label = device.modelName || device.name || device.udid;
+    // A device whose record was just deleted has no name yet, so the label and
+    // the UDID are the same string - showing it twice reads like a bug.
+    deviceLabel.textContent = label === device.udid ? device.udid : `${label} · ${device.udid}`;
+  }
+
+  // Apple TV pairing has its own instructions; for anything else (an iPhone or an
+  // Apple TV that answers no properties yet) the generic Wi-Fi note fits better.
+  const desc = document.getElementById('pair-modal-desc');
+  if (desc) {
+    desc.textContent = batchText(device.platform === 'tvos'
+      ? 'install_pair_desc'
+      : (device.network ? 'install_network_hint' : 'install_pair_desc_usb'));
+  }
+  if (steps) steps.style.display = manualOnly ? 'none' : 'flex';
+  if (toolsMissing) toolsMissing.style.display = pairToolFound ? 'none' : 'flex';
+  if (manualBlock) manualBlock.style.display = manualOnly ? 'flex' : 'none';
+  if (manualCommand) manualCommand.textContent = manual || '—';
+  if (pinForm) pinForm.style.display = 'none';
+  if (pinInput) pinInput.value = '';
+  if (startBtn) {
+    // On Windows the button opens the console window the PIN has to be typed
+    // into, so it stays available even when the browser cannot take the PIN.
+    startBtn.style.display = pairToolFound ? 'inline-flex' : 'none';
+    startBtn.disabled = false;
+  }
+
+  setPairModalStatus(batchText('install_pair_ready'), false);
+  setPairLog('');
+
+  if (modal) modal.style.display = 'flex';
+}
+
+function closePairModal(silent) {
+  const wasRunning = !!installState.pairJobId && !silent;
+  const jobId = installState.pairJobId;
+  // A Windows pairing lives in its own console window, so closing the dialog must
+  // neither kill it nor stop watching: the list is refreshed when that window
+  // closes, even if the user is already looking at the Apple TV.
+  const keepWatching = !!installState.pairConsoleJob && !silent;
+
+  if (installState.pairPollTimer && !keepWatching) {
+    clearInterval(installState.pairPollTimer);
+    installState.pairPollTimer = null;
+  }
+  if (!keepWatching) {
+    installState.pairJobId = null;
+    installState.pairConsoleJob = false;
+  }
+  installState.pairModalUDID = '';
+
+  const modal = document.getElementById('pair-modal');
+  if (modal) modal.style.display = 'none';
+
+  if (wasRunning && jobId && !installState.pairConsoleJob) {
+    fetch('/api/install/pair/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId })
+    }).catch(() => {});
+  }
+}
+
+async function startPairing() {
+  const udid = installState.pairModalUDID;
+  if (!udid) return;
+  const device = installDeviceByUDID(udid);
+  // A phone on a cable is paired over USB; only a network device needs the
+  // wireless flow with its PIN.
+  const wireless = !!(device && device.network && !device.paired);
+
+  setPairBusy(true);
+  setPairModalStatus(batchText('install_pair_waiting'), false);
+  setPairLog('');
+
+  try {
+    const res = await fetch('/api/install/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        udid,
+        deviceName: device ? (device.modelName || device.name || '') : '',
+        wireless
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!data.success) {
+      if (data.manualCommand) {
+        const manualBlock = document.getElementById('pair-modal-manual');
+        const manualCommand = document.getElementById('pair-modal-command');
+        const startBtn = document.getElementById('pair-start-btn');
+        if (manualCommand) manualCommand.textContent = data.manualCommand;
+        if (manualBlock) manualBlock.style.display = 'flex';
+        if (startBtn) startBtn.style.display = 'none';
+        setPairModalStatus(data.message || batchText('install_pair_manual_title'), true);
+        return;
+      }
+      setPairModalStatus(data.message || batchText('install_pair_failed'), true);
+      return;
+    }
+
+    installState.pairJobId = data.jobId;
+    pollPairJob();
+  } catch (err) {
+    setPairModalStatus(batchText('install_pair_failed'), true);
+  } finally {
+    setPairBusy(false);
+  }
+}
+
+function pollPairJob() {
+  if (installState.pairPollTimer) clearInterval(installState.pairPollTimer);
+
+  installState.pairPollTimer = setInterval(async () => {
+    const jobId = installState.pairJobId;
+    if (!jobId) return;
+
+    try {
+      const res = await fetch(`/api/install/pair/status?jobId=${encodeURIComponent(jobId)}`);
+      if (!res.ok) {
+        // The job may have been evicted from the bounded list.
+        clearInterval(installState.pairPollTimer);
+        installState.pairPollTimer = null;
+        setPairModalStatus(batchText('install_pair_failed'), true);
+        return;
+      }
+      const job = await res.json();
+      setPairLog(job.log || '');
+      installState.pairConsoleJob = job.console === true;
+
+      if (job.status === 'console') {
+        // Windows: idevicepair owns a console window, the PIN is typed there.
+        const pinForm = document.getElementById('pair-pin-form');
+        if (pinForm) pinForm.style.display = 'none';
+        setPairModalStatus(job.message || batchText('install_pair_waiting'), false);
+        return;
+      }
+
+      if (job.status === 'pin_required') {
+        const pinForm = document.getElementById('pair-pin-form');
+        const pinInput = document.getElementById('pair-pin-input');
+        if (pinForm) pinForm.style.display = 'block';
+        setPairModalStatus(batchText('install_pair_pin_hint'), false);
+        if (pinInput && document.activeElement !== pinInput) pinInput.focus();
+        return;
+      }
+
+      if (job.status === 'completed') {
+        clearInterval(installState.pairPollTimer);
+        installState.pairPollTimer = null;
+        setPairModalStatus(batchText('install_pair_success'), false);
+        showToast(batchText('install_pair_success'), 'success');
+        closePairModal(true);
+        refreshInstallDevices();
+        return;
+      }
+
+      if (job.status === 'error' || job.status === 'cancelled') {
+        clearInterval(installState.pairPollTimer);
+        installState.pairPollTimer = null;
+        setPairModalStatus(job.error || batchText('install_pair_failed'), true);
+        return;
+      }
+
+      if (job.message) setPairModalStatus(job.message, false);
+    } catch (err) {
+      // Keep polling on a transient network error.
+    }
+  }, 1000);
+}
+
+async function submitPairPin(event) {
+  event.preventDefault();
+  const input = document.getElementById('pair-pin-input');
+  const jobId = installState.pairJobId;
+  const pin = input ? input.value.replace(/\D/g, '') : '';
+
+  if (!jobId) return;
+  if (!pin) {
+    setPairModalStatus(batchText('install_pair_pin_required'), true);
+    return;
+  }
+
+  const form = document.getElementById('pair-pin-form');
+  if (form) form.style.display = 'none';
+  setPairModalStatus(batchText('install_pair_pin_sent'), false);
+
+  try {
+    const res = await fetch('/api/install/pair/pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId, pin })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!data.success) {
+      if (form) form.style.display = 'block';
+      setPairModalStatus(data.message || batchText('install_pair_failed'), true);
+      return;
+    }
+    if (input) input.value = '';
+  } catch (err) {
+    if (form) form.style.display = 'block';
+    setPairModalStatus(batchText('install_pair_failed'), true);
+  }
+}
+
+async function cancelPairing() {
+  const jobId = installState.pairJobId;
+  if (jobId) {
+    fetch('/api/install/pair/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId })
+    }).catch(() => {});
+  }
+  closePairModal(true);
+}
+
+async function copyPairCommand() {
+  const command = document.getElementById('pair-modal-command');
+  const text = command ? command.textContent : '';
+  if (!text || text === '—') return;
+
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(batchText('copied_toast'), 'success');
+  } catch (err) {
+    // Fallback for browsers without the async clipboard API.
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+      showToast(batchText('copied_toast'), 'success');
+    } catch (err2) {
+      showToast(batchText('copy_failed'), 'error');
+    }
   }
 }
 
@@ -3218,9 +5548,12 @@ async function handleInstallSubmit(e) {
     btn.textContent = '⏳ ...';
   }
 
+  const device = installDeviceByUDID(udid);
   const formData = new FormData();
   formData.append('udid', udid);
   formData.append('deviceName', deviceName);
+  // Devices reached over Wi-Fi need ideviceinstaller -n on the server side.
+  if (device && device.network) formData.append('network', '1');
   formData.append('file', file, file.name);
 
   try {
@@ -3312,13 +5645,25 @@ function pollInstallJob(jobId) {
         if (percent) percent.textContent = '—';
         if (message) message.textContent = job.error || batchText('install_error');
         showToast(job.error || batchText('install_error'), 'error');
+      } else if (job.status === 'cancelled') {
+        clearInterval(installPollTimer);
+        installPollTimer = null;
+        if (fill) {
+          fill.classList.remove('installing');
+          fill.style.width = '0%';
+        }
+        if (percent) percent.textContent = '—';
+        if (message) message.textContent = batchText('install_cancelled');
       } else {
         if (fill) {
           fill.classList.add('installing');
           fill.style.width = '100%';
         }
         if (percent) percent.textContent = '…';
-        const label = batchText(`install_status_${job.status}`) || job.status;
+        const position = Number(job.queuePosition) || 0;
+        const label = job.status === 'queued' && position > 1
+          ? batchText('install_status_queued_position', { position })
+          : (batchText(`install_status_${job.status}`) || job.status);
         if (message) message.textContent = job.message || label;
       }
     } catch (err) {
@@ -3328,6 +5673,371 @@ function pollInstallJob(jobId) {
 }
 
 // ==========================================
+// Developer mode: server response log
+// ==========================================
+// Everything the interface learns from the backend arrives as a request to
+// /api/…, so one wrapper around fetch sees all of it. Recording is off until
+// the user turns it on: responses can carry account data, and an always-on
+// buffer would quietly grow in the background for every user.
+
+const DEVLOG_LIMIT = 200;
+const DEVLOG_BODY_LIMIT = 512 * 1024;
+
+const devlog = {
+  enabled: false,
+  paused: false,
+  originalFetch: null,
+  entries: [],
+  seq: 0,
+  selectedId: null,
+};
+
+// A request that belongs to the log: same-origin API calls only, so locale
+// files and the release check do not push the real answers out of the buffer.
+function devlogPath(url) {
+  if (!url) return '';
+  try {
+    const parsed = new URL(url, window.location.href);
+    if (parsed.origin !== window.location.origin) return '';
+    if (!parsed.pathname.startsWith('/api/')) return '';
+    return parsed.pathname + parsed.search;
+  } catch (err) {
+    return '';
+  }
+}
+
+function describeDevlogRequest(input, init) {
+  let url = '';
+  let method = 'GET';
+
+  if (typeof input === 'string') {
+    url = input;
+  } else if (input && typeof input.url === 'string') {
+    url = input.url;
+    method = input.method || method;
+  }
+
+  if (init && init.method) method = String(init.method);
+
+  let body = '';
+  if (init && typeof init.body === 'string') body = init.body;
+
+  return { url, method: method.toUpperCase(), body };
+}
+
+function devlogByteLength(text) {
+  if (!text) return 0;
+  try {
+    return new TextEncoder().encode(text).length;
+  } catch (err) {
+    return text.length;
+  }
+}
+
+// Pretty-print JSON when the body is JSON, otherwise keep it as it arrived.
+function devlogPretty(text) {
+  if (!text) return '';
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch (err) {
+    return text;
+  }
+}
+
+function devlogTime(at) {
+  try {
+    return at.toLocaleTimeString(undefined, { hour12: false });
+  } catch (err) {
+    return at.toISOString().slice(11, 19);
+  }
+}
+
+function installDevlogRecorder() {
+  if (devlog.originalFetch || typeof window.fetch !== 'function') return;
+
+  devlog.originalFetch = window.fetch.bind(window);
+
+  window.fetch = async function devlogFetch(input, init) {
+    const started = performance.now();
+    const request = describeDevlogRequest(input, init);
+    // The decision is made when the request starts, so a response that lands
+    // after the mode was switched off is not recorded.
+    const capture = devlog.enabled && !devlog.paused && devlogPath(request.url) !== '';
+
+    let response;
+    try {
+      response = await devlog.originalFetch(input, init);
+    } catch (err) {
+      if (capture) {
+        devlogRecord({
+          request,
+          status: 0,
+          ok: false,
+          ms: performance.now() - started,
+          body: '',
+          error: String((err && err.message) || err),
+        });
+      }
+      throw err;
+    }
+
+    if (capture) {
+      const ms = performance.now() - started;
+      // A copy is read, so the caller still owns the original body.
+      response.clone().text()
+        .then(body => devlogRecord({ request, status: response.status, ok: response.ok, ms, body, error: '' }))
+        .catch(() => devlogRecord({
+          request,
+          status: response.status,
+          ok: response.ok,
+          ms,
+          body: '',
+          error: t('devmode_body_unreadable'),
+        }));
+    }
+
+    return response;
+  };
+}
+
+function devlogRecord(result) {
+  if (!devlog.enabled || devlog.paused) return;
+
+  const body = typeof result.body === 'string' ? result.body : '';
+  const truncated = body.length > DEVLOG_BODY_LIMIT;
+
+  devlog.entries.push({
+    id: ++devlog.seq,
+    at: new Date(),
+    method: result.request.method,
+    url: result.request.url,
+    path: devlogPath(result.request.url),
+    status: result.status,
+    ok: !!result.ok,
+    ms: Math.round(result.ms),
+    bytes: devlogByteLength(body),
+    body: truncated ? body.slice(0, DEVLOG_BODY_LIMIT) : body,
+    truncated,
+    requestBody: result.request.body,
+    error: result.error || '',
+  });
+
+  if (devlog.entries.length > DEVLOG_LIMIT) {
+    devlog.entries.splice(0, devlog.entries.length - DEVLOG_LIMIT);
+  }
+
+  if (state.activeTab === 'devmode') {
+    renderDevmode();
+  } else {
+    const count = document.getElementById('devmode-count');
+    if (count) count.textContent = String(devlog.entries.length);
+  }
+}
+
+function devlogVisibleEntries() {
+  const filterEl = document.getElementById('devmode-filter');
+  const errorsEl = document.getElementById('devmode-errors-only');
+  const needle = ((filterEl && filterEl.value) || '').trim().toLowerCase();
+  const errorsOnly = !!(errorsEl && errorsEl.checked);
+
+  return devlog.entries.filter(entry => {
+    if (errorsOnly && entry.ok && !entry.error) return false;
+    if (!needle) return true;
+    const haystack = `${entry.path} ${entry.requestBody} ${entry.body}`.toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
+function devlogEntryText(entry) {
+  const lines = [];
+  lines.push(`### ${entry.method} ${entry.path}`);
+  lines.push(`# ${t('devmode_col_time')}: ${entry.at.toISOString()}`);
+  lines.push(`# ${t('devmode_col_status')}: ${entry.error ? `error — ${entry.error}` : entry.status}`);
+  lines.push(`# ${entry.ms} ${t('devmode_col_ms')} · ${entry.bytes} ${t('devmode_col_size')}`);
+  lines.push(`# URL: ${entry.url}`);
+  if (entry.truncated) lines.push(`# ${t('devmode_truncated')}`);
+
+  if (entry.requestBody) {
+    lines.push('', '# request:', devlogPretty(entry.requestBody));
+  }
+
+  lines.push('', '# response:', devlogPretty(entry.body) || '(empty)');
+
+  return lines.join('\n');
+}
+
+function devlogRow(entry) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'devmode-row';
+  if (entry.id === devlog.selectedId) row.classList.add('is_selected');
+  if (entry.error || entry.status >= 400 || entry.status === 0) row.classList.add('is_error');
+  row.addEventListener('click', () => {
+    devlog.selectedId = entry.id;
+    renderDevmode();
+  });
+
+  const cells = [
+    ['devmode-cell devmode-cell-time', devlogTime(entry.at)],
+    ['devmode-cell devmode-cell-request', `${entry.method} ${entry.path}`],
+    ['devmode-cell devmode-cell-status', entry.error ? 'ERR' : String(entry.status)],
+    ['devmode-cell devmode-cell-num', String(entry.ms)],
+    ['devmode-cell devmode-cell-num', String(entry.bytes)],
+  ];
+
+  cells.forEach(([className, text]) => {
+    const cell = document.createElement('span');
+    cell.className = className;
+    cell.textContent = text;
+    row.appendChild(cell);
+  });
+
+  return row;
+}
+
+function renderDevmode() {
+  const list = document.getElementById('devmode-list');
+  if (!list) return;
+
+  const entries = devlogVisibleEntries();
+  const empty = document.getElementById('devmode-empty');
+  const count = document.getElementById('devmode-count');
+
+  if (count) count.textContent = String(devlog.entries.length);
+  if (empty) empty.hidden = entries.length > 0;
+
+  list.textContent = '';
+  // Newest first, like the network panel of the developer tools.
+  entries.slice().reverse().forEach(entry => list.appendChild(devlogRow(entry)));
+
+  const selected = devlog.entries.find(entry => entry.id === devlog.selectedId);
+  devlogShowDetail(selected || null);
+}
+
+function devlogShowDetail(entry) {
+  const title = document.getElementById('devmode-detail-title');
+  const body = document.getElementById('devmode-detail-body');
+  if (!title || !body) return;
+
+  if (!entry) {
+    title.textContent = t('devmode_no_selection');
+    title.removeAttribute('title');
+    body.textContent = '';
+    return;
+  }
+
+  const status = entry.error ? `ERR · ${entry.error}` : String(entry.status);
+  title.textContent = `${entry.method} ${entry.path} · ${status} · ${entry.ms} ${t('devmode_col_ms')}`;
+  title.setAttribute('title', entry.url);
+  body.textContent = devlogEntryText(entry);
+}
+
+function setDevmodeEnabled(enabled) {
+  devlog.enabled = !!enabled;
+  try {
+    localStorage.setItem('ipatool_devmode', devlog.enabled ? '1' : '0');
+  } catch (err) {
+    // A blocked storage only costs the preference, not the log itself.
+  }
+
+  if (!devlog.enabled) {
+    devlog.entries = [];
+    devlog.selectedId = null;
+    devlog.paused = false;
+
+    ['devmode-pause', 'devmode-errors-only'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.checked = false;
+    });
+    const filter = document.getElementById('devmode-filter');
+    if (filter) filter.value = '';
+  }
+
+  applyDevmodeVisibility();
+  renderDevmode();
+}
+
+function applyDevmodeVisibility() {
+  const toggle = document.getElementById('devmode-enabled');
+  if (toggle) toggle.checked = devlog.enabled;
+  const panel = document.getElementById('devmode-panel');
+  if (panel) panel.hidden = !devlog.enabled;
+  const hint = document.getElementById('devmode-offhint');
+  if (hint) hint.hidden = devlog.enabled;
+}
+
+function setDevmodePaused(paused) {
+  devlog.paused = !!paused;
+}
+
+function clearDevmodeLog() {
+  devlog.entries = [];
+  devlog.selectedId = null;
+  renderDevmode();
+}
+
+function devlogFileName() {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
+  return `ipatool-devmode-${stamp}.txt`;
+}
+
+function downloadTextFile(filename, text) {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Writes the log (or the one selected answer) as a plain text file, so a slow
+// lookup can be handed over without screenshots.
+function saveDevmodeLog(scope) {
+  if (!devlog.entries.length) {
+    showToast(t('devmode_nothing_to_save'), 'warning');
+    return;
+  }
+
+  let entries = devlog.entries;
+  if (scope === 'selected') {
+    const entry = devlog.entries.find(item => item.id === devlog.selectedId);
+    if (!entry) {
+      showToast(t('devmode_select_first'), 'warning');
+      return;
+    }
+    entries = [entry];
+  }
+
+  const header = [
+    `# ipatool webGUI — ${t('tab_devmode')}`,
+    `# ${new Date().toISOString()}`,
+    `# ${entries.length} / ${devlog.entries.length}`,
+    '',
+  ];
+
+  downloadTextFile(devlogFileName(), header.join('\n') + entries.map(devlogEntryText).join('\n\n'));
+  showToast(t('devmode_saved'), 'success');
+}
+
+function initDevmode() {
+  try {
+    devlog.enabled = localStorage.getItem('ipatool_devmode') === '1';
+  } catch (err) {
+    devlog.enabled = false;
+  }
+
+  applyDevmodeVisibility();
+  renderDevmode();
+}
+
+// Installed at load time: the wrapper has to be in place before the first
+// request of the page, otherwise the startup answers are missing from the log.
+installDevlogRecorder();
+
+// ==========================================
 // Initialization
 // ==========================================
 
@@ -3335,6 +6045,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   await initLocalization();
   applyTheme();
   applyLanguage();
+  initLanguageMenu();
+  initDevmode();
   fetchStatus();
   checkICloudStatus();
   renderDownloadsTab();
@@ -3356,4 +6068,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (batchFileInput) batchFileInput.addEventListener('change', handleBatchFileChange);
   const batchPasteArea = document.getElementById('batch-paste-area');
   if (batchPasteArea) batchPasteArea.addEventListener('input', updateBatchParsedSummary);
+
+  // Queue and library rows are re-rendered on every poll, so their buttons are
+  // handled by one delegated listener per list.
+  const queueList = document.getElementById('queue-list');
+  if (queueList) queueList.addEventListener('click', handleQueueListClick);
+  const libraryList = document.getElementById('library-list');
+  if (libraryList) {
+    libraryList.addEventListener('click', handleLibraryListClick);
+    libraryList.addEventListener('change', handleLibraryListChange);
+  }
+
+  // The library badge shows how many packages are waiting in the folder.
+  refreshLibrary(false);
+  renderLibraryDevices();
 });

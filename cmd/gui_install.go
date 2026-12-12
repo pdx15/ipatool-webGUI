@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,18 @@ type installDevice struct {
 	ModelName      string `json:"modelName,omitempty"`
 	ProductVersion string `json:"productVersion,omitempty"`
 	SerialNumber   string `json:"serialNumber,omitempty"`
+	// Network marks a device reached over Wi-Fi instead of USB (Apple TV, or an
+	// iPhone/iPad with Wi-Fi sync enabled). Paired is only meaningful there: a
+	// network device cannot be talked to before idevicepair has paired it.
+	Network  bool   `json:"network,omitempty"`
+	Paired   bool   `json:"paired,omitempty"`
+	Platform string `json:"platform,omitempty"` // "ios" or "tvos"
+	// BatteryPercent and OnPower come from the phone itself. Visibility over
+	// Wi-Fi depends on power, so the card can explain a phone that keeps dropping
+	// off instead of leaving the user guessing. A device that does not answer
+	// (locked, unpaired) reports nothing and the card simply omits the line.
+	BatteryPercent int  `json:"batteryPercent,omitempty"`
+	OnPower        bool `json:"onPower,omitempty"`
 }
 
 // installTool describes one command required for device listing/installation.
@@ -36,17 +49,24 @@ type installTool struct {
 
 // installJob tracks an asynchronous .ipa installation on a connected device.
 type installJob struct {
-	ID         string  `json:"id"`
-	UDID       string  `json:"udid"`
-	DeviceName string  `json:"deviceName,omitempty"`
-	FileName   string  `json:"fileName,omitempty"`
-	FilePath   string  `json:"-"`
-	Status     string  `json:"status"` // "queued", "installing", "completed", "error"
-	Progress   float64 `json:"progress"`
-	Message    string  `json:"message,omitempty"`
-	Log        string  `json:"log,omitempty"`
-	Error      string  `json:"error,omitempty"`
-	CreatedAt  int64   `json:"createdAt"`
+	ID         string `json:"id"`
+	UDID       string `json:"udid"`
+	DeviceName string `json:"deviceName,omitempty"`
+	Network    bool   `json:"network,omitempty"`
+	FileName   string `json:"fileName,omitempty"`
+	FilePath   string `json:"-"`
+	// KeepFile marks a package that belongs to the user's library instead of a
+	// temporary upload, so it is not deleted after a successful install.
+	KeepFile bool `json:"-"`
+	// QueuePosition is the 1-based place in the per-device install queue; 0
+	// means the job is running or already finished.
+	QueuePosition int     `json:"queuePosition,omitempty"`
+	Status        string  `json:"status"` // "queued", "installing", "completed", "cancelled", "error"
+	Progress      float64 `json:"progress"`
+	Message       string  `json:"message,omitempty"`
+	Log           string  `json:"log,omitempty"`
+	Error         string  `json:"error,omitempty"`
+	CreatedAt     int64   `json:"createdAt"`
 }
 
 type installJobTracker struct {
@@ -186,47 +206,69 @@ func findInstallTool() string {
 	return ""
 }
 
-func findDeviceListTool() string {
-	if path := os.Getenv("IPATOOL_IDEVICE_ID"); path != "" {
-		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
-			return path
+// deviceListToolCandidates returns every idevice_id this host can use, best
+// first. Wi-Fi discovery needs the network switch (-n), which older builds of
+// the bundled tool lack, so the network list falls back to the next candidate.
+func deviceListToolCandidates() []string {
+	candidates := []string{}
+
+	add := func(path string) {
+		if path == "" {
+			return
 		}
+
+		if fi, err := os.Stat(path); err != nil || fi.IsDir() {
+			return
+		}
+
+		for _, seen := range candidates {
+			if seen == path {
+				return
+			}
+		}
+
+		candidates = append(candidates, path)
 	}
 
-	if path := findToolInAppBundle("idevice_id"); path != "" {
-		return path
-	}
+	add(os.Getenv("IPATOOL_IDEVICE_ID"))
+	add(findToolInAppBundle("idevice_id"))
 
 	for _, name := range []string{"idevice_id", "idevice_id.exe"} {
 		if path, err := exec.LookPath(name); err == nil && path != "" {
-			return path
+			add(path)
 		}
 	}
 
-	var candidates []string
 	if runtime.GOOS == "windows" {
-		candidates = []string{
+		for _, path := range []string{
 			`C:\Program Files\idevice\idevice_id.exe`,
 			`C:\Program Files (x86)\idevice\idevice_id.exe`,
 			`C:\Program Files\libimobiledevice\idevice_id.exe`,
 			`C:\Program Files (x86)\libimobiledevice\idevice_id.exe`,
+		} {
+			add(path)
 		}
 	} else {
-		candidates = []string{
+		for _, path := range []string{
 			"/opt/homebrew/bin/idevice_id",
 			"/usr/local/bin/idevice_id",
 			"/opt/local/bin/idevice_id",
 			"/usr/bin/idevice_id",
+		} {
+			add(path)
 		}
 	}
 
-	for _, path := range candidates {
-		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
-			return path
-		}
+	return candidates
+}
+
+func findDeviceListTool() string {
+	candidates := deviceListToolCandidates()
+	if len(candidates) == 0 {
+		return ""
 	}
 
-	return ""
+	return candidates[0]
 }
 
 func findDeviceInfoTool() string {
@@ -289,6 +331,12 @@ func runInstallCommand(timeout time.Duration, name string, args ...string) (stri
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, name, args...)
+	// Every tool call goes through netmuxd while its shim is up, which is the only
+	// way the newer iOS devices appear in the list at all.
+	cmd.Env = append(os.Environ(), toolEnv()...)
+	// A tool that hangs (or keeps a helper process alive) must not stall the GUI
+	// after its timeout: the pipes are closed instead of waited on forever.
+	cmd.WaitDelay = 2 * time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -319,8 +367,37 @@ func listInstallDevices() ([]installDevice, string, string, string) {
 		}
 
 		device := installDevice{UDID: udid}
+
+		// Whether this computer may talk to the phone at all, and what the phone
+		// is. An unpaired phone still shows up in this list, so both probes run
+		// together: a locked phone answers nothing and must not double the delay.
+		var (
+			wg     sync.WaitGroup
+			info   map[string]string
+			paired bool
+		)
+		wg.Add(1)
+
+		go func(udid string) {
+			defer wg.Done()
+
+			paired = validateUSBPairing(findPairTool(), udid)
+		}(udid)
+
 		if infoTool != "" {
-			info := readInstallDeviceInfo(infoTool, udid)
+			wg.Add(1)
+
+			go func(udid string) {
+				defer wg.Done()
+
+				info = readInstallDeviceInfo(infoTool, udid)
+			}(udid)
+		}
+
+		wg.Wait()
+
+		device.Paired = paired
+		if info != nil {
 			device.Name = firstNonEmpty(
 				info["DeviceName"],
 				info["ProductName"],
@@ -331,11 +408,25 @@ func listInstallDevices() ([]installDevice, string, string, string) {
 			device.ProductVersion = info["ProductVersion"]
 			device.SerialNumber = info["SerialNumber"]
 			device.ModelName = deviceModelName(info["ProductType"], info["ProductName"], device.Name)
+			applyBatteryInfo(&device, info)
 		}
+		device.Platform = installDevicePlatform(device.ProductType, device.ProductName)
 		devices = append(devices, device)
 	}
 
 	return devices, "", infoTool, installTool
+}
+
+// validateUSBPairing asks idevicepair whether the phone on the cable already
+// trusts this computer.
+func validateUSBPairing(pairTool, udid string) bool {
+	if pairTool == "" {
+		return false
+	}
+
+	out, err := runInstallCommand(3*time.Second, pairTool, "-u", udid, "validate")
+
+	return err == nil && strings.Contains(out, "SUCCESS")
 }
 
 func readInstallDeviceInfo(tool, udid string) map[string]string {
@@ -344,15 +435,7 @@ func readInstallDeviceInfo(tool, udid string) map[string]string {
 	// Most builds use "-u UDID"; some only accept "-u UDID" as the only
 	// argument or "-o" for pairing. Try the full output first.
 	raw, _ := runInstallCommand(5*time.Second, tool, "-u", udid)
-	for _, line := range strings.Split(raw, "\n") {
-		if idx := strings.Index(line, ":"); idx > 0 {
-			key := strings.TrimSpace(line[:idx])
-			value := strings.TrimSpace(line[idx+1:])
-			if key != "" && value != "" {
-				info[key] = value
-			}
-		}
-	}
+	mergeKeyValueLines(info, raw)
 
 	// Some builds return empty unless "-k" is supplied per key.
 	for _, key := range []string{"DeviceName", "ProductName", "ProductType", "ProductVersion", "SerialNumber"} {
@@ -364,7 +447,68 @@ func readInstallDeviceInfo(tool, udid string) map[string]string {
 		}
 	}
 
+	// The battery lives in its own domain, and one call answers the whole domain.
+	// A build that does not know -q just returns nothing.
+	if info["BatteryCurrentCapacity"] == "" {
+		if raw, err := runInstallCommand(3*time.Second, tool, "-u", udid, "-q", batteryDomain); err == nil {
+			mergeKeyValueLines(info, raw)
+		}
+	}
+
 	return info
+}
+
+// mergeKeyValueLines adds the "Key: Value" lines of an ideviceinfo dump to the
+// map, so every probe can share the same parser.
+func mergeKeyValueLines(info map[string]string, raw string) {
+	for _, line := range strings.Split(raw, "\n") {
+		if idx := strings.Index(line, ":"); idx > 0 {
+			key := strings.TrimSpace(line[:idx])
+			value := strings.TrimSpace(line[idx+1:])
+			if key != "" && value != "" {
+				info[key] = value
+			}
+		}
+	}
+}
+
+// batteryDomain is where iOS keeps the power state of the device.
+const batteryDomain = "com.apple.mobile.battery"
+
+// parseBatteryInfo reads the charge in percent and whether the phone is on
+// external power. BatteryIsCharging is true only while the charge is rising, so
+// ExternalConnected is what decides "on a charger" - a full phone on a cable
+// stops charging but stays connected.
+func parseBatteryInfo(info map[string]string) (percent int, onPower bool) {
+	if value := strings.TrimSpace(info["BatteryCurrentCapacity"]); value != "" {
+		if parsed, err := strconv.Atoi(value); err == nil && parsed >= 0 && parsed <= 100 {
+			percent = parsed
+		}
+	}
+
+	for _, key := range []string{"ExternalConnected", "BatteryIsCharging"} {
+		if strings.EqualFold(strings.TrimSpace(info[key]), "true") {
+			onPower = true
+		}
+	}
+
+	return percent, onPower
+}
+
+// applyBatteryInfo copies the power state onto the device. Nothing is written
+// when the phone stayed silent, so an unknown charge is not shown as 0 %.
+func applyBatteryInfo(device *installDevice, info map[string]string) {
+	if device == nil || info == nil {
+		return
+	}
+
+	percent, onPower := parseBatteryInfo(info)
+	if percent <= 0 {
+		return
+	}
+
+	device.BatteryPercent = percent
+	device.OnPower = onPower
 }
 
 func firstNonEmpty(values ...string) string {
@@ -384,10 +528,10 @@ func deviceModelName(productType, productName, name string) string {
 	name = strings.TrimSpace(name)
 
 	byProductType := map[string]string{
-		"iphone9,1": "iPhone 7",
-		"iphone9,2": "iPhone 7 Plus",
-		"iphone9,3": "iPhone 7",
-		"iphone9,4": "iPhone 7 Plus",
+		"iphone9,1":  "iPhone 7",
+		"iphone9,2":  "iPhone 7 Plus",
+		"iphone9,3":  "iPhone 7",
+		"iphone9,4":  "iPhone 7 Plus",
 		"iphone10,1": "iPhone 8",
 		"iphone10,2": "iPhone 8 Plus",
 		"iphone10,3": "iPhone X",
@@ -424,24 +568,24 @@ func deviceModelName(productType, productName, name string) string {
 		"iphone17,3": "iPhone 16",
 		"iphone17,4": "iPhone 16 Plus",
 		"iphone17,5": "iPhone 16e",
-		"iphone1,1": "iPhone",
-		"iphone1,2": "iPhone 3G",
-		"iphone2,1": "iPhone 3GS",
-		"iphone3,1": "iPhone 4",
-		"iphone3,2": "iPhone 4",
-		"iphone3,3": "iPhone 4 CDMA",
-		"iphone4,1": "iPhone 4S",
-		"iphone5,1": "iPhone 5",
-		"iphone5,2": "iPhone 5",
-		"iphone5,3": "iPhone 5c",
-		"iphone5,4": "iPhone 5c",
-		"iphone6,1": "iPhone 5s",
-		"iphone6,2": "iPhone 5s",
-		"iphone7,1": "iPhone 6 Plus",
-		"iphone7,2": "iPhone 6",
-		"iphone8,1": "iPhone 6s",
-		"iphone8,2": "iPhone 6s Plus",
-		"iphone8,4": "iPhone SE (1st generation)",
+		"iphone1,1":  "iPhone",
+		"iphone1,2":  "iPhone 3G",
+		"iphone2,1":  "iPhone 3GS",
+		"iphone3,1":  "iPhone 4",
+		"iphone3,2":  "iPhone 4",
+		"iphone3,3":  "iPhone 4 CDMA",
+		"iphone4,1":  "iPhone 4S",
+		"iphone5,1":  "iPhone 5",
+		"iphone5,2":  "iPhone 5",
+		"iphone5,3":  "iPhone 5c",
+		"iphone5,4":  "iPhone 5c",
+		"iphone6,1":  "iPhone 5s",
+		"iphone6,2":  "iPhone 5s",
+		"iphone7,1":  "iPhone 6 Plus",
+		"iphone7,2":  "iPhone 6",
+		"iphone8,1":  "iPhone 6s",
+		"iphone8,2":  "iPhone 6s Plus",
+		"iphone8,4":  "iPhone SE (1st generation)",
 	}
 
 	if product != "" {
@@ -473,9 +617,9 @@ func deviceModelName(productType, productName, name string) string {
 func checkAppleMobileDeviceSupport() map[string]interface{} {
 	if runtime.GOOS != "windows" {
 		return map[string]interface{}{
-			"installed":  true,
-			"required":   false,
-			"message":    "Проверка драйвера Apple Mobile Device Support требуется только на Windows.",
+			"installed":   true,
+			"required":    false,
+			"message":     "Проверка драйвера Apple Mobile Device Support требуется только на Windows.",
 			"downloadUrl": "",
 		}
 	}
@@ -527,11 +671,11 @@ func checkAppleMobileDeviceSupport() map[string]interface{} {
 	installed := foundPath != "" || serviceInstalled
 
 	return map[string]interface{}{
-		"installed": installed,
-		"required":  true,
-		"path":      foundPath,
-		"service":   serviceInstalled,
-		"message":   "Драйвер и служба Apple Mobile Device Support не найдены. Установите iTunes (встроенный Apple Mobile Device Support) или обновите драйвер USB.",
+		"installed":   installed,
+		"required":    true,
+		"path":        foundPath,
+		"service":     serviceInstalled,
+		"message":     "Драйвер и служба Apple Mobile Device Support не найдены. Установите iTunes (встроенный Apple Mobile Device Support) или обновите драйвер USB.",
 		"downloadUrl": "https://support.apple.com/en-us/HT210384",
 		"itunesUrl":   "https://www.apple.com/itunes/",
 	}
@@ -554,13 +698,25 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 
 	devices, listErr, infoTool, installerTool := listInstallDevices()
 
+	listTool := findDeviceListTool()
+	pairTool := findPairTool()
+
+	// Network devices are appended after the USB ones. When network discovery is
+	// unavailable (old idevice_id, no usbmuxd) the list simply stays as it was and
+	// the hint in the response explains why.
+	networkDevices, networkListErr := detectNetworkDevices(listTool, infoTool, pairTool)
+	devices = append(devices, networkDevices...)
+
+	networkSupport := networkSupportTools(networkListErr)
+
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"devices": devices,
 		"tools": []installTool{
-			{Name: "idevice_id", Path: findDeviceListTool(), Found: findDeviceListTool() != "", Kind: "list"},
+			{Name: "idevice_id", Path: listTool, Found: listTool != "", Kind: "list"},
 			{Name: "idevicedeviceinfo", Path: findDeviceInfoTool(), Found: findDeviceInfoTool() != "", Kind: "info"},
-			{Name: "ideviceinstaller", Path: findInstallTool(), Found: findInstallTool() != "", Kind: "install"},
+			{Name: "ideviceinstaller", Path: installerTool, Found: installerTool != "", Kind: "install"},
+			{Name: "idevicepair", Path: pairTool, Found: pairTool != "", Kind: "pair"},
 		},
 		"driver":         checkAppleMobileDeviceSupport(),
 		"listError":      listErr,
@@ -568,6 +724,7 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 		"infoTool":       infoTool,
 		"installTool":    installerTool,
 		"toolsAvailable": installerTool != "",
+		"network":        networkSupport,
 	})
 }
 
@@ -591,6 +748,8 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 
 	udid := strings.TrimSpace(r.FormValue("udid"))
 	deviceName := strings.TrimSpace(r.FormValue("deviceName"))
+	// A device reached over Wi-Fi needs ideviceinstaller -n; USB is the default.
+	network := isTruthyFormValue(r.FormValue("network"))
 	if udid == "" {
 		jsonError(w, http.StatusBadRequest, "device UDID is required")
 		return
@@ -644,6 +803,7 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 		ID:         fmt.Sprintf("install_%d", time.Now().UnixNano()),
 		UDID:       udid,
 		DeviceName: deviceName,
+		Network:    network,
 		FileName:   filepath.Base(header.Filename),
 		FilePath:   finalPath,
 		Status:     "queued",
@@ -651,21 +811,35 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	installJobs.add(job)
 
-	go executeInstallJob(job, installer, udid)
+	// The queue runs one install per device, so a second upload waits instead of
+	// fighting the first one for lockdownd.
+	enqueueInstall(job, installer, udid, network)
 
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"success": true,
-		"jobId":   job.ID,
+		"success":       true,
+		"jobId":         job.ID,
+		"queuePosition": installQueuePosition(job.ID),
 	})
 }
 
-func executeInstallJob(job *installJob, installer, udid string) {
+// executeInstallJobContext runs ideviceinstaller for one job. Cancelling ctx
+// kills the process, which is what the install queue does when the user drops a
+// job that is already running.
+func executeInstallJobContext(ctx context.Context, job *installJob, installer, udid string, network bool) {
+	message := "Подключение и установка .IPA на устройство..."
+	if network {
+		message = "Подключение по Wi-Fi и установка .IPA..."
+	}
 	installJobs.update(job.ID, func(j *installJob) {
 		j.Status = "installing"
-		j.Message = "Подключение и установка .IPA на устройство..."
+		j.Message = message
 	})
 
-	cmd := exec.Command(installer, "-u", udid, "install", job.FilePath)
+	cmd := exec.CommandContext(ctx, installer, buildInstallArgs(udid, network, job.FilePath)...)
+	cmd.Env = append(os.Environ(), toolEnv()...)
+	// A cancelled install kills the process; without a limit Run could block on
+	// the pipes of a child that refuses to die.
+	cmd.WaitDelay = 5 * time.Second
 
 	writer := &installLogWriter{
 		jobID: job.ID,
@@ -675,7 +849,9 @@ func executeInstallJob(job *installJob, installer, udid string) {
 
 	err := cmd.Run()
 
-	_ = os.Remove(job.FilePath)
+	if !job.KeepFile {
+		_ = os.Remove(job.FilePath)
+	}
 
 	// Read the full log before acquiring the tracker lock to avoid holding two
 	// locks at once while the writer may still be emitting data.
@@ -751,7 +927,7 @@ func handleAPIInstallStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	job.QueuePosition = installQueuePosition(job.ID)
+
 	jsonResponse(w, http.StatusOK, job)
 }
-
-

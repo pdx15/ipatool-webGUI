@@ -56,6 +56,9 @@ type DownloadJob struct {
 	Warning      string  `json:"warning,omitempty"` // non-fatal issue, job still completed
 	OutputPath   string  `json:"outputPath,omitempty"`
 	CreatedAt    int64   `json:"createdAt"`
+	// QueuePosition is filled in when the job is serialised for a status
+	// response: 1 is the next job to start, 0 means it is running or finished.
+	QueuePosition int `json:"queuePosition,omitempty"`
 	// progress is the ipatool progress bar feeding this job. It is sampled
 	// whenever the job is serialized for a status response and never exposed.
 	progress *downloadProgress `json:"-"`
@@ -397,6 +400,23 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	mux.HandleFunc("/api/download/status", handleAPIDownloadStatus)
 	mux.HandleFunc("/api/icloud/status", handleAPIICloudStatus)
 	mux.HandleFunc("/api/downloads/active", handleAPIActiveDownloads)
+	mux.HandleFunc("/api/queue", handleAPIQueue)
+	mux.HandleFunc("/api/queue/pause", handleAPIQueuePause)
+	mux.HandleFunc("/api/queue/resume", handleAPIQueueResume)
+	mux.HandleFunc("/api/queue/cancel", handleAPIQueueCancel)
+	mux.HandleFunc("/api/queue/move", handleAPIQueueMove)
+	mux.HandleFunc("/api/queue/pause-all", handleAPIQueuePauseAll)
+	mux.HandleFunc("/api/queue/resume-all", handleAPIQueueResumeAll)
+	mux.HandleFunc("/api/library", handleAPILibrary)
+	mux.HandleFunc("/api/library/install", handleAPILibraryInstall)
+	mux.HandleFunc("/api/library/install-batch", handleAPILibraryInstallBatch)
+	mux.HandleFunc("/api/library/delete", handleAPILibraryDelete)
+	mux.HandleFunc("/api/install/cancel", handleAPIInstallCancel)
+	mux.HandleFunc("/api/install/statuses", handleAPIInstallStatuses)
+	mux.HandleFunc("/api/install/wifi-debug", handleAPIWifiDebug)
+	mux.HandleFunc("/api/install/wifi-service/restart", handleAPIWifiServiceRestart)
+	mux.HandleFunc("/api/install/netmuxd/start", handleAPINetmuxdStart)
+	mux.HandleFunc("/api/install/netmuxd/stop", handleAPINetmuxdStop)
 	mux.HandleFunc("/api/versions", handleAPIVersions)
 	mux.HandleFunc("/api/version-metadata", handleAPIVersionMetadata)
 	mux.HandleFunc("/api/version-metadata/batch", handleAPIVersionMetadataBatch)
@@ -410,6 +430,11 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	mux.HandleFunc("/api/install/devices", handleAPIInstallDevices)
 	mux.HandleFunc("/api/install/upload", handleAPIInstallUpload)
 	mux.HandleFunc("/api/install/status", handleAPIInstallStatus)
+	mux.HandleFunc("/api/install/pair", handleAPIInstallPair)
+	mux.HandleFunc("/api/install/pair/pin", handleAPIInstallPairPin)
+	mux.HandleFunc("/api/install/pair/status", handleAPIInstallPairStatus)
+	mux.HandleFunc("/api/install/pair/cancel", handleAPIInstallPairCancel)
+	mux.HandleFunc("/api/install/wifi-connections", handleAPIInstallWifiConnections)
 	mux.HandleFunc("/api/open-folder", handleAPIOpenFolder)
 
 	// Wrap mux with CORS headers for local/preview access
@@ -442,6 +467,9 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	fmt.Printf("   Press Ctrl+C to stop the GUI server.\n")
 	fmt.Printf("=======================================================\n\n")
 
+	// The shim that finds phones Apple's service ignores starts with the window.
+	startNetmuxdOnLaunch()
+
 	if !noBrowser {
 		go openBrowser(serverURL)
 	}
@@ -449,6 +477,9 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	server := &http.Server{
 		Handler: handler,
 	}
+
+	// The netmuxd shim keeps the port busy for the next run if it outlives us.
+	defer stopNetmuxdOnExit()
 
 	return server.Serve(listener)
 }
@@ -1424,18 +1455,29 @@ func handleAPIDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	go func() {
-		defer release()
-		executeDownloadJob(job, req, account, profile)
-	}()
+	// The queue takes over from here: the account lease is released and the
+	// worker re-acquires it when the job actually starts, so a job waiting in
+	// line or paused does not block the account.
+	release()
+
+	req.AccountID = profile.ID
+	enqueueDownload(job, req, "")
 
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"jobId":   jobID,
+		"queued":  true,
 	})
 }
 
 func executeDownloadJob(job *DownloadJob, req downloadRequestPayload, acc appstore.Account, profile *guiAccountProfile) appstore.Account {
+	return executeDownloadJobContext(context.Background(), job, req, acc, profile)
+}
+
+// executeDownloadJobContext runs one download. Cancelling ctx (a pause or a
+// cancel from the queue) makes ipatool stop the transfer and leave the bytes it
+// already wrote in "<destination>.tmp", which is what resume continues from.
+func executeDownloadJobContext(ctx context.Context, job *DownloadJob, req downloadRequestPayload, acc appstore.Account, profile *guiAccountProfile) appstore.Account {
 	platform, _ := appstore.ParsePlatform(req.Platform)
 	job.Platform = string(platform)
 	app := appstore.App{ID: req.AppID}
@@ -1494,6 +1536,7 @@ func executeDownloadJob(job *DownloadJob, req downloadRequestPayload, acc appsto
 	activeJobs.set(job)
 
 	refreshed, out, _, err := downloadWithRetry(downloadTaskInput{
+		Context:           ctx,
 		Profile:           profile,
 		Account:           acc,
 		App:               app,
@@ -1594,6 +1637,8 @@ func handleAPIDownloadStatus(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusNotFound, "job not found")
 		return
 	}
+
+	job.QueuePosition = downloadQueue.queuePosition(job.ID)
 
 	jsonResponse(w, http.StatusOK, job)
 }

@@ -141,7 +141,7 @@ jobs:
             exit 1
           fi
           GOOS=windows go build ./...
-          go test ./cmd/ -run 'TestRenameDownloaded|TestMacOSSupportsSystemTrust|TestMetadata|TestIsTransientAppleError|TestVersionMetadataCache|TestPersistVersionMetadataCache|TestRememberVersionMetadata|TestEmbeddedLocalesAreValid|TestDocsLocalesAreValid|TestHandleLocaleAsset' -count=1
+          go test ./cmd/ -run 'TestRenameDownloaded|TestMacOSSupportsSystemTrust|TestMetadata|TestIsTransientAppleError|TestVersionMetadataCache|TestPersistVersionMetadataCache|TestRememberVersionMetadata|TestEmbeddedLocalesAreValid|TestDocsLocalesAreValid|TestHandleLocaleAsset|TestParsePairToolHelp|TestParseDeviceUDIDList|TestBuildPairArgs|TestBuildInstallArgs|TestInstallDevicePlatform|TestIsTruthyFormValue|TestPairLogWriter|TestPairJobTracker|TestConsolePairJob|TestSummarizePairError|TestManualPairCommand|TestLastLogLine|TestNetworkDeviceFieldsAreSerialised|TestPairingJobLifecycle|TestNetworkDeviceDetection|TestSortLibraryItems|TestParseLibraryFileName|TestListLibraryItems' -count=1
 
       - name: Verify package range reads stay off the Store emulator
         run: |
@@ -181,7 +181,58 @@ jobs:
           tar -xf suite.tar.xz -C libimobile-suite/
 
           find libimobile-suite/ -type f \( -name "*.exe" -o -name "*.dll" \) -exec cp {} tools/ \;
+
+          # netmuxd: Apple's service ignores the "-supportsRP" form newer iPhones
+          # advertise, this shim discovers those devices itself while proxying
+          # everything else to Apple. Pinned, with its licence next to it (LGPL-2.1).
+          curl -fsSL -o netmuxd.zip \
+            https://github.com/jkcoxson/netmuxd/releases/download/v0.4.4/netmuxd-x86_64-pc-windows-msvc.zip
+          unzip -j -o netmuxd.zip netmuxd.exe -d tools/
+          curl -fsSL -o "tools/netmuxd.LICENSE.txt" \
+            https://raw.githubusercontent.com/jkcoxson/netmuxd/v0.4.4/LICENSE
           ls -la tools/
+
+      - name: Verify the Wi-Fi capable device tools are bundled
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
+            if [ ! -f "tools/$tool.exe" ]; then
+              echo "::error::tools/$tool.exe is missing from the libimobiledevice suite"
+              exit 1
+            fi
+          done
+
+          # Wireless pairing (Apple TV) and Wi-Fi installs are build-time options of
+          # the suite. They are reported in the run summary instead of failing the
+          # build for an older drop; running the binary also proves its DLLs resolve,
+          # and the help text is grepped inside the file as a fallback.
+          check_feature() {
+            tool="$1"
+            switch="$2"
+            label="$3"
+            if ./tools/$tool.exe --help 2>&1 | grep -q -- "$switch" || grep -aq -- "$switch" tools/$tool.exe; then
+              echo "$tool supports $switch ($label): yes" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::$tool was built without $switch; $label will be unavailable in this build"
+            fi
+          }
+
+          check_feature idevicepair --wireless "Apple TV pairing"
+          check_feature ideviceinstaller --network "Wi-Fi installs"
+
+          # The shim is what makes iPhones invisible to Apple's service reachable,
+          # so a silently skipped download would ship a half-working Wi-Fi path.
+          if [ ! -f tools/netmuxd.exe ]; then
+            echo "::error::tools/netmuxd.exe was not extracted from the netmuxd release"
+            exit 1
+          fi
+
+          if [ ! -f tools/netmuxd.LICENSE.txt ]; then
+            echo "::error::netmuxd is bundled without its LGPL licence"
+            exit 1
+          fi
 
       - name: Assemble Windows distribution
         run: |

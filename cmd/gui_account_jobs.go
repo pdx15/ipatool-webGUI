@@ -28,7 +28,7 @@ func registerGUIAccountJob(profile *guiAccountProfile, register func()) error {
 func guiAccountHasActiveJobs(accountID string) error {
 	activeJobs.RLock()
 	for _, job := range activeJobs.jobs {
-		if job.AccountID == accountID && (job.Status == "queued" || job.Status == "purchasing" || job.Status == "downloading" || job.Status == "patching") {
+		if job.AccountID == accountID && (job.Status == "queued" || job.Status == "paused" || job.Status == "purchasing" || job.Status == "downloading" || job.Status == "patching") {
 			activeJobs.RUnlock()
 			return fmt.Errorf("this Apple ID has active downloads; wait for them to finish before removing the account")
 		}

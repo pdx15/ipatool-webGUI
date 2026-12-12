@@ -20,35 +20,32 @@ upstream `ipatool` maintainers.
 
 ## Features
 
-- **App search** across the official App Store **and** a bundled catalog of apps
-  that were removed from the App Store but can still be downloaded by their App
-  ID (`Apps_ID_List.txt`, compiled into the binary). The two result groups are
-  shown separately, with the removed apps listed first (`/api/search/all`
-  answers with both groups in that order, best matches on top).
-- **One-click download** of encrypted `.ipa` packages tied to your Apple ID. When
-  the GUI chooses the filename, it reads the app name, marketing version, minimum
-  OS and platform from the downloaded IPA, then appends the Apple ID name before
-  `@` (for example `Pinterest_14.39_iOS16.0_spdx15.ipa`).
-- **Mass check & download** from a `.txt` list (`Name: AppID` format). Apps your
-  account never owned are filtered out, and the remaining list can be saved back
-  to a text file.
-- **Version history** for downloading older builds of an app.
-- **Install to device** through `libimobiledevice` (`ideviceinstaller`).
-- Built-in **Apple ID login** with 2FA support.
-- The GUI automatically creates and reuses ipatool's local keychain passphrase,
-  so file-backed storage does not prompt in the terminal. The passphrase stays
-  in the per-user ipatool state directory and is never sent to Apple or the
-  browser; its at-rest protection relies on the operating system's file
-  permissions. A file-backed session encrypted earlier with a different,
-  manually entered passphrase may need one new Apple ID login.
-- **Developer mode** tab (off by default) that logs the browser/server
-  exchange like a network panel: method, path, status, response time and
-  body size, with a click-through preview of the response body. The log is
-  kept in memory only and can be saved to a text file (whole log or a single
-  entry) from the tab.
-- Multilanguage interface (English, Russian, German, Spanish, Japanese,
-  Vietnamese, Hindi, Chinese) with a language drop-down in the header, dark and
-  light themes.
+- **Search** the App Store and the bundled list of apps that were removed from
+  it, with iPhone, iPad and Apple TV filters.
+- **One-click download** of `.ipa` and `.pkg` packages, with readable file names
+  such as `Pinterest_14.39_iOS16.0_spdx15.ipa`.
+- **Mass check and download** from a text list, with apps your account does not
+  own filtered out and the remaining list saved back to a file.
+- **Download queue** with pause, resume, cancel and reordering — a paused
+  transfer continues from where it stopped.
+- **Purchase history** and **version history**: every app owned by the account
+  and every older build of an app.
+- **Local library** of every package in the download folder, with sorting,
+  account and OS filters, multi-select, one-click install and deletion.
+- **Install queue per device**: one package at a time on a phone, several
+  devices in parallel.
+- **Installs over the cable or over Wi-Fi**, including **Apple TV without a
+  cable** — paired by the PIN shown on the TV.
+- **Charge on the device card**, with a warning when a phone on the network is
+  about to drop off.
+- **Wi-Fi diagnostics** that name the reason a device is missing instead of
+  showing an empty list.
+- **Apple ID login** with two-factor support.
+- **Developer mode** tab that records what the browser and the server exchange.
+- **8 interface languages**, dark and light themes.
+
+Step-by-step walkthroughs of every tab: [WINDOWS_GUI_GUIDE.md](WINDOWS_GUI_GUIDE.md)
+(English) and [ИНСТРУКЦИЯ_GUI.md](ИНСТРУКЦИЯ_GUI.md) (Russian).
 
 ## Install
 

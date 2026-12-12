@@ -204,7 +204,7 @@ jobs:
           TOOLS="$GITHUB_WORKSPACE/tools"
           mkdir -p "$TOOLS"
 
-          for tool in idevice_id ideviceinfo ideviceinstaller; do
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
             if [ ! -x "$PREFIX/bin/$tool" ]; then
               echo "::error::$PREFIX/bin/$tool is missing; the macOS bundle needs it."
               exit 1
@@ -252,7 +252,7 @@ jobs:
             install_name_tool -id "@executable_path/$(basename "$library")" "$library"
           done
 
-          chmod +x "$TOOLS"/idevice_id "$TOOLS"/ideviceinfo "$TOOLS"/ideviceinstaller
+          chmod +x "$TOOLS"/idevice_id "$TOOLS"/ideviceinfo "$TOOLS"/ideviceinstaller "$TOOLS"/idevicepair
 
           # install_name_tool invalidates the signature, and arm64 refuses to
           # run unsigned binaries, so re-sign the bundle ad-hoc.
@@ -270,6 +270,15 @@ jobs:
 
           # Prove that dyld resolves the whole chain without Homebrew present.
           env -i "$TOOLS/ideviceinstaller" --help > /dev/null
+          env -i "$TOOLS/idevicepair" --help > /dev/null
+
+          # Wireless pairing (Apple TV) is a build-time option: surface it in
+          # the summary instead of failing the build for an older bottle.
+          if env -i "$TOOLS/idevicepair" --help | grep -q -- "--wireless"; then
+            echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable"
+          fi
 
           echo "Bundled $(ls "$TOOLS" | wc -l | tr -d ' ') files for ${runner_arch}:" >> $GITHUB_STEP_SUMMARY
           ls "$TOOLS" >> $GITHUB_STEP_SUMMARY
@@ -288,7 +297,7 @@ jobs:
           rm -rf "$PACKAGE/tools"
           cp -R tools "$PACKAGE/tools"
 
-          for tool in idevice_id ideviceinfo ideviceinstaller; do
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
             if [ ! -x "$PACKAGE/tools/$tool" ]; then
               echo "::error::$PACKAGE/tools/$tool is missing after copying the tools"
               exit 1
@@ -406,9 +415,35 @@ jobs:
           curl -fsSL -o suite.tar.xz "$SUITE_URL"
           tar -xf suite.tar.xz -C libimobile-suite/
 
-          # Copy ideviceinstaller, idevice_id and all accompanying DLLs
+          # Copy ideviceinstaller, idevice_id, idevicepair and all accompanying DLLs
           find libimobile-suite/ -type f \( -name "*.exe" -o -name "*.dll" \) -exec cp {} tools/ \;
           ls -la tools/
+
+      - name: Verify the Wi-Fi capable device tools are bundled
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for tool in idevice_id ideviceinfo ideviceinstaller idevicepair; do
+            if [ ! -f "tools/$tool.exe" ]; then
+              echo "::error::tools/$tool.exe is missing from the libimobiledevice suite"
+              exit 1
+            fi
+          done
+
+          # This job runs on Linux and cannot execute the Windows binaries, so the
+          # help text is grepped inside them instead: the --wireless / --network
+          # switches are compiled in only when the features were built.
+          if grep -aq -- "--wireless" tools/idevicepair.exe; then
+            echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable in this build"
+          fi
+          if grep -aq -- "--network" tools/ideviceinstaller.exe; then
+            echo "ideviceinstaller supports --network (Wi-Fi installs): yes" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "::warning::ideviceinstaller was built without --network; Wi-Fi installs will be unavailable"
+          fi
 
       - name: Assemble Windows distribution
         run: |
@@ -418,7 +453,7 @@ jobs:
           # 1. Compiled ipatool executable with WebGUI
           cp ipatool.exe "$DIST/ipatool.exe"
 
-          # 2. Tools directory (ideviceinstaller, idevice_id, dlls)
+          # 2. Tools directory (ideviceinstaller, idevice_id, idevicepair, dlls)
           cp -r tools "$DIST/"
 
           # 3. WebGUI files and scripts

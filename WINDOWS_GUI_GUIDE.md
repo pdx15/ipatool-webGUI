@@ -32,20 +32,136 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
    - Optional version ID targeting.
    - Automatic free license acquisition (`--purchase`).
 
-4. **Version History & Archive Downloader:**
+4. **Mass Check & Download:**
+   - Paste a list or pick a `.txt` file where every line is a name and a numeric
+     App ID (`1Password 7: 568903335`); App Store links are understood too.
+   - Choose the platform, the output folder and whether licences should be
+     acquired automatically, then press **Check with Apple ID**: every ID is
+     checked through Direct Download, so the result shows what can really be
+     downloaded.
+   - Apps that this account does not own are listed separately as filtered out;
+     the rest can be ticked (**Select all** / **Select none**) and downloaded
+     with **Download selected**, through the same download queue.
+   - An app that stops answering longer than the configured limit is marked as
+     stuck and can be retried with **Retry failed**. The remaining list can be
+     saved back to a `.txt` file.
+
+5. **Version History & Archive Downloader:**
    - Look up all historic version IDs from Apple servers.
    - Download any previously released build with one click.
 
-5. **Download Manager & Windows Explorer Integration:**
+6. **Purchase History:**
+   - Every app owned by the active Apple ID, with its Bundle ID, App ID and
+     purchase date. The list is fetched once after sign-in and refreshed with
+     **Refresh** (the request to Apple takes a while).
+   - Filter by OS and switch on **hidden only** with its counter - apps hidden
+     from the App Store are often found here and nowhere else.
+   - Each row has **Download**, which goes through the download queue, and
+     **Versions** for the version history of that app.
+   - **Save list (.txt)** exports the history, which makes a ready-made input
+     for mass download.
+
+7. **Download Manager & Windows Explorer Integration:**
    - Live download percentage, speed, and status.
    - "Show in Explorer" button opens the downloaded `.ipa` location immediately.
    - Automatically named files use the app name, version, minimum OS and Apple ID name before `@` from the downloaded IPA/session (for example `Pinterest_14.39_iOS16.0_spdx15.ipa`). A filename entered explicitly is preserved.
 
-6. **Install `.IPA` on a connected iOS device:**
+8. **Download Queue with Pause & Resume:**
+   - Every download — a single app, an older version or an item of a mass dump — is queued and listed in one place with its place in the queue.
+   - Per-file **Pause / Resume / Cancel** and ↑/↓ to reorder the waiting files, plus **Pause all** and **Resume all**.
+   - Pausing keeps what was already downloaded: ipatool writes into `<name>.ipa.tmp` and resumes with a range request from the last byte, so a large game is not downloaded again from zero.
+   - One download runs at a time by default because Apple throttles parallel Store transfers; `IPATOOL_GUI_DOWNLOAD_CONCURRENCY=2` (up to 4) raises the limit.
+
+9. **Local `.IPA` Library:**
+   - A dedicated tab lists every `.ipa`/`.pkg` of the download folder with the app name, version, minimum OS, size and date read from the package itself.
+   - The **account** of a package comes from `iTunesMetadata.plist` inside the `.ipa` (the `apple-id` ipatool writes when downloading), so it stays correct after a rename; a package without that file falls back to the account suffix of its name and says so. Each row shows the account as a 👤 badge.
+   - Sort by name, date, size or version; the direction is toggled with ↑/↓ and remembered between launches.
+   - Filter by **account** (including "no account") and by **OS** (iOS/iPadOS, tvOS, macOS, other) next to the sort select. Both filters only hide rows; the summary says how many of the packages are shown, and the filters are remembered between launches.
+   - **Multi-select:** tick the packages (or use "Select all") and press **Install selected**, or press **Install all** to queue the whole library — handy after a mass dump.
+   - **One-click install** to the selected device: the package is already on disk, so nothing is uploaded to the browser again and the file is kept after the install.
+   - Remove a package from the folder with confirmation. A `.pkg` (a macOS app) is listed but cannot be installed on an iPhone/iPad.
+
+10. **Install `.IPA` on a connected iOS device:**
    - Automatically detects connected iPhone/iPad devices with `libimobiledevice`.
    - Upload (or reuse) a downloaded `.IPA` and install it with `ideviceinstaller`.
+   - **Install queue:** every install goes through a per-device queue, so one device installs one package at a time (two parallel `ideviceinstaller` runs collide in `lockdownd`) while different devices work in parallel. Waiting installs show their place in line and can be cancelled — a waiting one leaves the queue, a running one has its process killed.
+   - **Wireless install:** devices on the same Wi-Fi network are listed next to
+     the USB ones (enable Wi-Fi sync on the iPhone/iPad once and it can stay
+     unplugged). The install then runs with `ideviceinstaller -n`. The list
+     refreshes itself every five seconds while the tab is open.
+   - **When no Wi-Fi device shows up**, the tab says why it could be (a build of
+     `idevice_id` without `-n`, or the raw error from the tool) and the
+     **"Why is my device not listed over Wi-Fi?"** button opens the diagnostics:
+     which tools were found, whether they support `-n`, whether the mDNS/
+     Bonjour service is running (it comes with iTunes on Windows), what
+     `idevice_id -n` answered and whether this PC is paired with the device over
+     Wi-Fi, plus the steps to try on this system.
+   - **Wi-Fi discovery on Windows: netmuxd in front, Apple's service behind it.**
+     The GUI starts the bundled `netmuxd` together with the window. It does its own
+     mDNS discovery of `_apple-mobdev2._tcp` (it needs no Bonjour) and forwards
+     everything else to `Apple Mobile Device Service` on `127.0.0.1:27015`; only the
+     tool processes the GUI spawns get `USBMUXD_SOCKET_ADDRESS` pointing at it, so
+     iTunes keeps working as before. `idevice_id -n` therefore sees whatever
+     netmuxd found, and `libimobiledevice` having no mDNS code of its own is normal,
+     not broken. If a phone resolves (`dns-sd -L` gives `iPhone-Name.local.:32498`)
+     but `idevice_id -n` stays empty, check that netmuxd is running in the
+     diagnostics panel. Without it the list depends on AMDS and Bonjour - that is
+     the case where restarting **Apple Mobile Device Service** helps.
+     Plain `idevice_id -l` hides network devices by design, so the diagnostics
+     ask for `-l -n`.
+   - **Pairing starts by itself.** Connect the cable and unlock the screen: the
+     phone asks *Trust This Computer?* on its own, because the device is probed as
+     soon as it appears in the list. Tap **Trust** there — the **Pair** button on
+     the card is only the fallback for a prompt that never showed up (a locked
+     screen, a phone that was plugged in while the list was busy).
+   - **A phone can drop off Wi-Fi by itself.** Visibility follows power, not the
+     lock screen: on a charger the phone usually keeps answering even with the
+     screen locked, while on battery it often leaves the list once the screen
+     locks — and in Low Power Mode almost immediately, because auto-lock drops to
+     30 seconds. Unlock it or plug it in and it is back within seconds; the
+     install then continues with `ideviceinstaller -n` as usual. If a phone that
+     is unlocked and on a charger stays invisible, restart **Apple Mobile Device
+     Service** (`services.msc`, or
+     `net stop "Apple Mobile Device Service" && net start "Apple Mobile Device
+     Service"` from an administrator prompt) - this is the usual fix, and the
+     install then works with `ideviceinstaller -n` as usual. The diagnostics panel
+     has a **Restart Apple's service** button for exactly this: it asks Windows for
+     administrator rights once, stops and starts the service, and refreshes the
+     device list; the manual command is shown as a hint underneath.
+   - **Several phones:** every device is paired and Wi-Fi-enabled on its own, so a
+     pairing record for one phone never blocks another (records are per-UDID files
+     in `C:\ProgramData\Apple\Lockdown`). A second phone shows up once it has the
+     same checkbox applied on this computer and its screen is unlocked; the
+     diagnostics list every `_apple-mobdev2._tcp` instance it hears and mark each
+     one as **classic (Wi-Fi sync)** or **RemotePairing**: iOS 17+ devices publish a
+     `-supportsRP-<n>` variant for Remote Pairing, and Apple's service only connects
+     to the classic form, so a phone that shows up only as RemotePairing needs the
+     checkbox applied before it can be installed to. `idevicepair hostid`
+     changes only if the Windows installation is cloned or reinstalled - that is
+     the one case where all pairings break at once and every device must be paired
+     again.
+   - **The card shows the charge.** Each device lists «🔋 82 % · on a charger» /
+     «on battery», read from the phone's `com.apple.mobile.battery` domain in the
+     same probe that reads its name; a phone that never answered simply has no
+     battery line.
+   - **Wi-Fi visibility depends on power.** On a charger the phone usually keeps
+     answering with the screen locked; on battery it usually drops off the network
+     once the screen locks (it can vanish within ~15 seconds), and the network
+     install aborts - the device card says so as well. In Low Power Mode the drop
+     comes almost immediately, because auto-lock is shortened to 30 seconds. This
+     is also why Apple's own Wi-Fi sync is written to run while the device is
+     charging: a phone on a cable stays reachable far more reliably than one
+     running on battery.
+   - **Apple TV / tvOS:** the TV has no USB port, so it is paired over the
+     network. On the Apple TV open Settings → Remotes and Devices → Remote App
+     and Devices, press **Pair** next to the device in the GUI. On Windows
+     `idevicepair` reads the PIN straight from a console keyboard, so the button
+     opens a console window with `idevicepair -w pair` already running - type the
+     PIN shown on the TV in that window. The exact command is listed in the dialog
+     too, for running it by hand in the `tools` folder. After that the TV can be
+     installed to over Wi-Fi like any other device.
 
-7. **Developer Mode (server response log):**
+11. **Developer Mode (server response log):**
    - Disabled by default; nothing is recorded until you switch it on, and the
      preference is remembered between launches.
    - Lists every browser/server exchange: method, path, HTTP status, response
@@ -54,3 +170,10 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      whole log / the selected entry to a text file.
    - The log lives in the browser tab's memory only (last 200 calls) and is
      never uploaded anywhere.
+
+12. **Language and Theme:**
+   - The button in the header switches between English, Russian, German,
+     Spanish, Japanese, Vietnamese, Hindi and Chinese; the choice is remembered,
+     and until one is made the interface follows the browser language.
+   - The sun/moon button next to it switches the dark and light themes, and that
+     choice is remembered between launches.
