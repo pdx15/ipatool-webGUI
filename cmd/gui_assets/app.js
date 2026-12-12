@@ -3118,6 +3118,20 @@ function applyLibraryInstallResult(fileName) {
   if (details) details.hidden = log.trim() === '';
 }
 
+// deviceTransports says how a phone can be reached: a phone on a cable and in
+// the same Wi-Fi is listed by both sides, and the server merges the two entries
+// into one card. Older answers have no usb/wireless fields, hence the fallback.
+function deviceTransports(device) {
+  const usb = device.usb !== undefined ? !!device.usb : !device.network;
+  const wireless = device.wireless !== undefined ? !!device.wireless : !!device.network;
+
+  const list = [];
+  if (usb) list.push('USB');
+  if (wireless) list.push(batchText('install_network_badge'));
+
+  return list;
+}
+
 function handleLibraryListClick(event) {
   const button = event.target.closest('[data-library-action]');
   if (!button) return;
@@ -3223,7 +3237,7 @@ function renderLibraryDevices() {
     const option = document.createElement('option');
     option.value = device.udid;
     const label = device.modelName || device.name || device.udid;
-    const transport = device.network ? batchText('install_network_badge') : 'USB';
+    const transport = deviceTransports(device).join(' · ');
     option.textContent = `${label} (${transport})`;
     select.appendChild(option);
   });
@@ -4638,7 +4652,7 @@ function renderInstallDevices() {
       const parts = [label];
       if (dev.productVersion) parts.push(dev.platform === 'tvos' ? `tvOS ${dev.productVersion}` : `iOS ${dev.productVersion}`);
       if (dev.name && dev.name !== dev.modelName) parts.push(dev.name);
-      if (dev.network) parts.push(batchText('install_network_badge'));
+      parts.push(...deviceTransports(dev));
       opt.textContent = parts.join(' · ');
       select.appendChild(opt);
     });
@@ -4672,9 +4686,15 @@ function renderInstallDevices() {
       const version = dev.productVersion || '';
       const versionLabel = version ? (dev.platform === 'tvos' ? `tvOS ${version}` : `iOS ${version}`) : '';
 
-      let badges = `<span class="install-device-badge">${dev.network ? batchText('install_network_badge') : 'USB'}</span>`;
-      if (dev.network || !dev.paired) {
-        badges += `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')}</span>`;
+      // The transports sit side by side - a phone on a cable and in the same
+      // Wi-Fi carries both badges - while the pairing state keeps its own line.
+      const transportBadges = deviceTransports(dev)
+        .map(transport => `<span class="install-device-badge">${batchEscapeHtml(transport)}</span>`)
+        .join('');
+      const wireless = dev.wireless !== undefined ? !!dev.wireless : !!dev.network;
+      let statusBadges = '';
+      if (wireless || !dev.paired) {
+        statusBadges = `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')}</span>`;
       }
 
       // The card is a full-width row now, so the identity stays on the left and
@@ -4695,11 +4715,14 @@ function renderInstallDevices() {
           </div>
         </div>
         <div class="install-device-side">
-          <div class="install-device-badges">${badges}</div>
+          <div class="install-device-badges">
+            <div class="install-device-transports">${transportBadges}</div>
+            ${statusBadges}
+          </div>
           ${installBatteryLine(dev)}
         </div>
         ${installBatteryWarning(dev)}
-        ${dev.network ? `<div class="install-device-note">💡 ${batchEscapeHtml(batchText('install_network_keep_awake'))}</div>` : ''}
+        ${wireless ? `<div class="install-device-note">💡 ${batchEscapeHtml(batchText('install_network_keep_awake'))}</div>` : ''}
       `;
       const pairButton = card.querySelector('.install-pair-btn');
       if (pairButton) {

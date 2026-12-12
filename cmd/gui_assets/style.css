@@ -1825,6 +1825,15 @@ body {
   margin-left: 0;
 }
 
+/* USB and Wi-Fi are two answers to the same question, so they share one line
+   even though the time-to-own badges stack. */
+.install-device-transports {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
 .install-device-side .install-device-battery {
   margin-top: 0;
 }

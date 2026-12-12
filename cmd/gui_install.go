@@ -31,6 +31,13 @@ type installDevice struct {
 	Network  bool   `json:"network,omitempty"`
 	Paired   bool   `json:"paired,omitempty"`
 	Platform string `json:"platform,omitempty"` // "ios" or "tvos"
+	// USB and Wireless say how the phone can be reached right now. A phone on a
+	// cable and in the same Wi-Fi is listed by both sides - the mux sees it and
+	// idevice_id -n sees it - and the two entries used to sit in the list as if
+	// they were two devices. They are merged into one card that shows both
+	// badges; Network still decides which command installs to it.
+	USB      bool `json:"usb,omitempty"`
+	Wireless bool `json:"wireless,omitempty"`
 	// BatteryPercent and OnPower come from the phone itself. Visibility over
 	// Wi-Fi depends on power, so the card can explain a phone that keeps dropping
 	// off instead of leaving the user guessing. A device that does not answer
@@ -706,6 +713,7 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 	// the hint in the response explains why.
 	networkDevices, networkListErr := detectNetworkDevices(listTool, infoTool, pairTool)
 	devices = append(devices, networkDevices...)
+	devices = mergeInstallDevices(devices)
 
 	networkSupport := networkSupportTools(networkListErr)
 
@@ -726,6 +734,67 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 		"toolsAvailable": installerTool != "",
 		"network":        networkSupport,
 	})
+}
+
+// mergeInstallDevices collapses the same phone listed twice - once by the mux,
+// once over the network - into a single card that carries both badges. The
+// fields the copies disagree on are filled from whichever copy knows them.
+func mergeInstallDevices(devices []installDevice) []installDevice {
+	merged := make([]installDevice, 0, len(devices))
+	seen := make(map[string]int, len(devices))
+
+	for _, device := range devices {
+		device.USB = !device.Network
+		device.Wireless = device.Network
+
+		at, found := seen[device.UDID]
+		if !found {
+			seen[device.UDID] = len(merged)
+			merged = append(merged, device)
+
+			continue
+		}
+
+		base := &merged[at]
+		base.USB = base.USB || device.USB
+		base.Wireless = base.Wireless || device.Wireless
+		base.Paired = base.Paired || device.Paired
+		base.OnPower = base.OnPower || device.OnPower
+
+		if base.Name == "" {
+			base.Name = device.Name
+		}
+
+		if base.ProductType == "" {
+			base.ProductType = device.ProductType
+		}
+
+		if base.ProductName == "" {
+			base.ProductName = device.ProductName
+		}
+
+		if base.ModelName == "" {
+			base.ModelName = device.ModelName
+		}
+
+		if base.ProductVersion == "" {
+			base.ProductVersion = device.ProductVersion
+		}
+
+		if base.SerialNumber == "" {
+			base.SerialNumber = device.SerialNumber
+		}
+
+		if base.Platform == "" {
+			base.Platform = device.Platform
+		}
+
+		if base.BatteryPercent == 0 {
+			base.BatteryPercent = device.BatteryPercent
+		}
+	}
+
+	return merged
 }
 
 // installUploadMemory limits the amount of an IPA kept in RAM before it is
