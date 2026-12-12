@@ -4934,6 +4934,7 @@ function openPairModal(udid) {
 
   installState.pairModalUDID = udid;
   installState.pairJobId = null;
+  installState.pairConsoleJob = false;
 
   const modal = document.getElementById('pair-modal');
   const deviceLabel = document.getElementById('pair-modal-device');
@@ -4953,7 +4954,9 @@ function openPairModal(udid) {
 
   if (deviceLabel) {
     const label = device.modelName || device.name || device.udid;
-    deviceLabel.textContent = `${label} · ${device.udid}`;
+    // A device whose record was just deleted has no name yet, so the label and
+    // the UDID are the same string - showing it twice reads like a bug.
+    deviceLabel.textContent = label === device.udid ? device.udid : `${label} · ${device.udid}`;
   }
 
   // Apple TV pairing has its own instructions; for anything else (an iPhone or an
@@ -4971,7 +4974,9 @@ function openPairModal(udid) {
   if (pinForm) pinForm.style.display = 'none';
   if (pinInput) pinInput.value = '';
   if (startBtn) {
-    startBtn.style.display = (manualOnly || !pairToolFound) ? 'none' : 'inline-flex';
+    // On Windows the button opens the console window the PIN has to be typed
+    // into, so it stays available even when the browser cannot take the PIN.
+    startBtn.style.display = pairToolFound ? 'inline-flex' : 'none';
     startBtn.disabled = false;
   }
 
@@ -4984,18 +4989,25 @@ function openPairModal(udid) {
 function closePairModal(silent) {
   const wasRunning = !!installState.pairJobId && !silent;
   const jobId = installState.pairJobId;
+  // A Windows pairing lives in its own console window, so closing the dialog must
+  // neither kill it nor stop watching: the list is refreshed when that window
+  // closes, even if the user is already looking at the Apple TV.
+  const keepWatching = !!installState.pairConsoleJob && !silent;
 
-  if (installState.pairPollTimer) {
+  if (installState.pairPollTimer && !keepWatching) {
     clearInterval(installState.pairPollTimer);
     installState.pairPollTimer = null;
   }
-  installState.pairJobId = null;
+  if (!keepWatching) {
+    installState.pairJobId = null;
+    installState.pairConsoleJob = false;
+  }
   installState.pairModalUDID = '';
 
   const modal = document.getElementById('pair-modal');
   if (modal) modal.style.display = 'none';
 
-  if (wasRunning && jobId) {
+  if (wasRunning && jobId && !installState.pairConsoleJob) {
     fetch('/api/install/pair/cancel', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -5070,6 +5082,15 @@ function pollPairJob() {
       }
       const job = await res.json();
       setPairLog(job.log || '');
+      installState.pairConsoleJob = job.console === true;
+
+      if (job.status === 'console') {
+        // Windows: idevicepair owns a console window, the PIN is typed there.
+        const pinForm = document.getElementById('pair-pin-form');
+        if (pinForm) pinForm.style.display = 'none';
+        setPairModalStatus(job.message || batchText('install_pair_waiting'), false);
+        return;
+      }
 
       if (job.status === 'pin_required') {
         const pinForm = document.getElementById('pair-pin-form');

@@ -184,7 +184,7 @@
     "install_pair_success": "配对完成 — 现在可以通过 Wi-Fi 安装 .ipa。",
     "install_pair_failed": "配对失败",
     "install_pair_manual_title": "在 Windows 上配对 Apple TV",
-    "install_pair_manual_desc": "在 Windows 上，idevicepair 直接从控制台键盘读取 PIN 码，因此需要手动启动配对。请在 tools 文件夹中执行以下命令，并输入 Apple TV 屏幕上的 PIN 码：",
+    "install_pair_manual_desc": "在 Windows 上，idevicepair 从控制台键盘读取 PIN 码，无法在浏览器中输入。点击“开始配对”会打开一个已运行该命令的控制台窗口，请在那里输入 PIN。也可以手动执行命令：",
     "install_pair_copy": "复制命令",
     "install_pair_tools_missing": "未找到 idevicepair — 无法通过 Wi-Fi 配对。",
     "search_title": "在 Apple App Store 中搜索应用",

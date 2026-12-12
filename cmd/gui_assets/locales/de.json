@@ -184,7 +184,7 @@
     "install_pair_success": "Gekoppelt — .ipa-Dateien können jetzt über WLAN installiert werden.",
     "install_pair_failed": "Kopplung fehlgeschlagen",
     "install_pair_manual_title": "Apple TV unter Windows koppeln",
-    "install_pair_manual_desc": "Unter Windows liest idevicepair die PIN direkt von der Konsolentastatur, daher muss die Kopplung manuell gestartet werden. Führen Sie diesen Befehl im Ordner tools aus und tippen Sie die PIN vom Apple-TV-Bildschirm ein:",
+    "install_pair_manual_desc": "Unter Windows liest idevicepair die PIN von der Konsolentastatur und kann sie nicht aus dem Browser bekommen. Die Schaltfläche „Kopplung starten“ öffnet ein Konsolenfenster mit dem bereits laufenden Befehl — tippen Sie die PIN dort ein. Der Befehl lässt sich auch von Hand ausführen:",
     "install_pair_copy": "Befehl kopieren",
     "install_pair_tools_missing": "idevicepair nicht gefunden — Kopplung über WLAN ist nicht verfügbar.",
     "search_title": "Apps im Apple App Store suchen",

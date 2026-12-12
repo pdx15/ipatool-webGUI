@@ -184,7 +184,7 @@
     "install_pair_success": "Đã ghép nối — giờ có thể cài .ipa qua Wi-Fi.",
     "install_pair_failed": "Ghép nối thất bại",
     "install_pair_manual_title": "Ghép nối Apple TV trên Windows",
-    "install_pair_manual_desc": "Trên Windows, idevicepair đọc PIN trực tiếp từ bàn phím của cửa sổ lệnh, nên phải bắt đầu ghép nối thủ công. Hãy chạy lệnh này trong thư mục tools và nhập PIN trên màn hình Apple TV:",
+    "install_pair_manual_desc": "Trên Windows, idevicepair đọc PIN từ bàn phím của cửa sổ lệnh nên không thể nhập từ trình duyệt. Nút “Bắt đầu ghép nối” sẽ mở cửa sổ lệnh với lệnh đã chạy sẵn — hãy nhập PIN tại đó. Bạn cũng có thể chạy lệnh thủ công:",
     "install_pair_copy": "Sao chép lệnh",
     "install_pair_tools_missing": "Không tìm thấy idevicepair — không thể ghép nối qua Wi-Fi.",
     "search_title": "Tìm kiếm trên Apple App Store",

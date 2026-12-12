@@ -184,7 +184,7 @@
     "install_pair_success": "पेयरिंग पूरी — अब .ipa को Wi-Fi से इंस्टॉल किया जा सकता है।",
     "install_pair_failed": "पेयरिंग विफल",
     "install_pair_manual_title": "Windows पर Apple TV की पेयरिंग",
-    "install_pair_manual_desc": "Windows पर idevicepair कंसोल के कीबोर्ड से PIN पढ़ता है, इसलिए पेयरिंग मैन्युअल रूप से शुरू करनी होती है। tools फ़ोल्डर में यह कमांड चलाएँ और Apple TV स्क्रीन का PIN दर्ज करें:",
+    "install_pair_manual_desc": "Windows पर idevicepair कंसोल के कीबोर्ड से PIN पढ़ता है, इसलिए इसे ब्राउज़र में नहीं भेजा जा सकता। «पेयरिंग शुरू करें» बटन पहले से चल रहे कमांड के साथ कंसोल विंडो खोलता है — PIN वहीं दर्ज करें। कमांड मैन्युअल रूप से भी चलाया जा सकता है:",
     "install_pair_copy": "कमांड कॉपी करें",
     "install_pair_tools_missing": "idevicepair नहीं मिला — Wi-Fi से पेयरिंग उपलब्ध नहीं है।",
     "search_title": "Apple App Store में ऐप खोजें",

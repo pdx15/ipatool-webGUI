@@ -390,11 +390,15 @@ type pairJob struct {
 	UDID       string `json:"udid"`
 	DeviceName string `json:"deviceName,omitempty"`
 	Wireless   bool   `json:"wireless"`
-	Status     string `json:"status"` // "pairing", "pin_required", "completed", "error", "cancelled"
-	Message    string `json:"message,omitempty"`
-	Log        string `json:"log,omitempty"`
-	Error      string `json:"error,omitempty"`
-	CreatedAt  int64  `json:"createdAt"`
+	// Console marks a Windows job whose PIN is typed into a console window: the
+	// browser cannot feed idevicepair there, so the GUI only follows the window.
+	Console   bool   `json:"console,omitempty"`
+	Command   string `json:"command,omitempty"`
+	Status    string `json:"status"` // "pairing", "pin_required", "console", "completed", "error", "cancelled"
+	Message   string `json:"message,omitempty"`
+	Log       string `json:"log,omitempty"`
+	Error     string `json:"error,omitempty"`
+	CreatedAt int64  `json:"createdAt"`
 
 	stdin  io.WriteCloser
 	cancel context.CancelFunc
@@ -576,7 +580,22 @@ func startPairJob(udid, deviceName string, wireless bool) (*pairJob, error) {
 	if !caps.Found {
 		return nil, errors.New("idevicepair was not found")
 	}
+
+	return startPairJobWithTool(caps, udid, deviceName, wireless)
+}
+
+// startPairJobWithTool runs the pairing with the capabilities that were already
+// probed, so the tests can exercise both the browser flow and the console flow
+// without a tool on the host.
+func startPairJobWithTool(caps pairToolInfo, udid, deviceName string, wireless bool) (*pairJob, error) {
 	if wireless && !caps.WirelessUsable {
+		job, err := startConsolePairJob(caps, udid, deviceName)
+		if err == nil {
+			return job, nil
+		}
+
+		// A console could not be opened (or this is not Windows): the modal then
+		// shows the command to run by hand.
 		return nil, errWirelessPairingUnsupported{command: manualPairCommand(caps.Path, udid)}
 	}
 
@@ -652,6 +671,58 @@ func startPairJob(udid, deviceName string, wireless bool) (*pairJob, error) {
 		// phone over the network, and it reads them when it starts. The restart
 		// waits for a port, so it runs outside the job lock.
 		if paired {
+			restartNetmuxdAfterPairing()
+		}
+	}()
+
+	return job, nil
+}
+
+// startConsolePairJob runs idevicepair in a console window. On Windows the PIN
+// prompt is read with getch(), which only sees keystrokes from a real console, so
+// a pipe is useless there and the window is the working equivalent of running the
+// command by hand - with the process followed by the GUI.
+func startConsolePairJob(caps pairToolInfo, udid, deviceName string) (*pairJob, error) {
+	args := buildPairArgs(udid, true)
+	process, err := startPairConsoleProcess(caps.Path, args)
+	if err != nil {
+		return nil, err
+	}
+
+	job := &pairJob{
+		ID:         fmt.Sprintf("pair_%d", time.Now().UnixNano()),
+		UDID:       udid,
+		DeviceName: deviceName,
+		Wireless:   true,
+		Console:    true,
+		Command:    manualPairCommand(caps.Path, udid),
+		Status:     "console",
+		Message:    "Введите PIN с экрана Apple TV в открывшемся окне консоли",
+		CreatedAt:  time.Now().Unix(),
+		cancel:     func() { _ = process.Kill() },
+	}
+	pairJobs.add(job)
+
+	go func() {
+		runErr := process.Wait()
+
+		pairJobs.update(job.ID, func(j *pairJob) {
+			j.cancel = nil
+			switch {
+			case runErr == nil:
+				j.Status = "completed"
+				j.Message = "Сопряжение выполнено"
+				j.Error = ""
+			case errors.Is(runErr, errPairConsoleStopped):
+				j.Status = "cancelled"
+				j.Message = "Сопряжение отменено"
+			default:
+				j.Status = "error"
+				j.Error = "Окно idevicepair закрылось: " + runErr.Error() + ". Если PIN не подошёл, запустите сопряжение ещё раз."
+			}
+		})
+
+		if runErr == nil {
 			restartNetmuxdAfterPairing()
 		}
 	}()

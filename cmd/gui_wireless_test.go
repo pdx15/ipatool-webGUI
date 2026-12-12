@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -431,5 +432,154 @@ esac
 	unpaired := devices[1]
 	if !unpaired.Network || unpaired.Paired {
 		t.Fatalf("the unpaired device should be marked as not paired: %+v", unpaired)
+	}
+}
+
+// fakeConsoleProcess stands in for idevicepair running in a console window.
+type fakeConsoleProcess struct {
+	done     chan error
+	killed   int
+	killOnce chan struct{}
+}
+
+func newFakeConsoleProcess() *fakeConsoleProcess {
+	return &fakeConsoleProcess{done: make(chan error, 1), killOnce: make(chan struct{}, 1)}
+}
+
+func (p *fakeConsoleProcess) Pid() int { return 4242 }
+
+func (p *fakeConsoleProcess) Wait() error { return <-p.done }
+
+func (p *fakeConsoleProcess) Kill() error {
+	p.killed++
+	select {
+	case p.killOnce <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+// TestConsolePairJobFollowsTheWindow checks the Windows path: the GUI starts
+// idevicepair in a console window, reports it as a console job (no stdin, no PIN
+// form in the browser) and completes when the window closes with success.
+func TestConsolePairJobFollowsTheWindow(t *testing.T) {
+	process := newFakeConsoleProcess()
+
+	previous := startPairConsoleProcess
+	startPairConsoleProcess = func(pairTool string, args []string) (pairConsoleProcess, error) {
+		if pairTool != `C:\tools\idevicepair.exe` {
+			t.Fatalf("pair tool = %q", pairTool)
+		}
+		if strings.Join(args, " ") != "-w -u 00008110-001A2C3E0E91802E pair" {
+			t.Fatalf("args = %v, want the wireless pairing command", args)
+		}
+		return process, nil
+	}
+	defer func() { startPairConsoleProcess = previous }()
+
+	caps := pairToolInfo{Path: `C:\tools\idevicepair.exe`, Found: true, Network: true, Wireless: true, WirelessUsable: false}
+
+	job, err := startPairJobWithTool(caps, "00008110-001A2C3E0E91802E", "Apple TV 4K", true)
+	if err != nil {
+		t.Fatalf("startPairJobWithTool failed: %v", err)
+	}
+	defer pairJobs.deleteJob(job.ID)
+
+	if !job.Console {
+		t.Fatal("job is not marked as a console job")
+	}
+	if job.Status != "console" {
+		t.Fatalf("status = %q, want console", job.Status)
+	}
+	if !strings.Contains(job.Message, "окне консоли") {
+		t.Fatalf("message = %q, want the console hint", job.Message)
+	}
+	if !strings.Contains(job.Command, "-w -u 00008110-001A2C3E0E91802E pair") {
+		t.Fatalf("command = %q", job.Command)
+	}
+
+	// The browser cannot type the PIN for a console job.
+	if err := pairJobs.writePin(job.ID, "4821"); err == nil {
+		t.Fatal("writePin accepted a PIN for a console job")
+	}
+
+	process.done <- nil
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		current, ok := pairJobs.get(job.ID)
+		if ok && current.Status == "completed" {
+			if current.Error != "" {
+				t.Fatalf("completed job kept an error: %q", current.Error)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("job did not complete: %+v", current)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestConsolePairJobReportsAFailedWindow checks that a window closed with an
+// error (a wrong PIN, a TV that never answered) ends the job as an error with a
+// readable hint instead of claiming success.
+func TestConsolePairJobReportsAFailedWindow(t *testing.T) {
+	process := newFakeConsoleProcess()
+
+	previous := startPairConsoleProcess
+	startPairConsoleProcess = func(pairTool string, args []string) (pairConsoleProcess, error) {
+		return process, nil
+	}
+	defer func() { startPairConsoleProcess = previous }()
+
+	caps := pairToolInfo{Path: `C:\tools\idevicepair.exe`, Found: true, Wireless: true, WirelessUsable: false}
+
+	job, err := startPairJobWithTool(caps, "00008110-001A2C3E0E91802E", "Apple TV 4K", true)
+	if err != nil {
+		t.Fatalf("startPairJobWithTool failed: %v", err)
+	}
+	defer pairJobs.deleteJob(job.ID)
+
+	process.done <- fmt.Errorf("idevicepair exited with code 1")
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		current, ok := pairJobs.get(job.ID)
+		if ok && current.Status == "error" {
+			if !strings.Contains(current.Error, "exited with code 1") {
+				t.Fatalf("error = %q, want the exit code", current.Error)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("job did not fail: %+v", current)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestConsolePairJobFallsBackToTheCommandCopy checks that a platform without the
+// console helper still gets the copyable command instead of a dead end.
+func TestConsolePairJobFallsBackToTheCommandCopy(t *testing.T) {
+	previous := startPairConsoleProcess
+	startPairConsoleProcess = func(pairTool string, args []string) (pairConsoleProcess, error) {
+		return nil, errPairConsoleUnavailable
+	}
+	defer func() { startPairConsoleProcess = previous }()
+
+	caps := pairToolInfo{Path: `C:\Program Files\idevice\idevicepair.exe`, Found: true, Wireless: true, WirelessUsable: false}
+
+	_, err := startPairJobWithTool(caps, "", "", true)
+	if err == nil {
+		t.Fatal("expected the manual command fallback")
+	}
+
+	var unsupported errWirelessPairingUnsupported
+	if !errors.As(err, &unsupported) {
+		t.Fatalf("err = %v, want errWirelessPairingUnsupported", err)
+	}
+	if !strings.Contains(unsupported.command, "idevicepair.exe") {
+		t.Fatalf("command = %q", unsupported.command)
 	}
 }

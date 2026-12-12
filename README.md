@@ -90,8 +90,10 @@ upstream `ipatool` maintainers.
 - **Apple TV (tvOS) support without a cable** — the Apple TV has no USB port, so
   it is paired from the GUI with the PIN it shows on screen (`idevicepair -w`,
   Settings → Remotes and Devices → Remote App and Devices) and installed over
-  the network. All device tools, `idevicepair` included, ship in the release
-  archive.
+  the network. On Windows the PIN is typed into a console window that the
+  pairing button opens with the command already running, because `idevicepair`
+  reads it with `getch()` and a pipe cannot feed it. All device tools,
+  `idevicepair` included, ship in the release archive.
 - Built-in **Apple ID login** with 2FA support.
 - The GUI automatically creates and reuses ipatool's local keychain passphrase,
   so file-backed storage does not prompt in the terminal. The passphrase stays

@@ -184,7 +184,7 @@
     "install_pair_success": "ペアリング完了 — Wi-Fi 経由で .ipa をインストールできます。",
     "install_pair_failed": "ペアリングに失敗しました",
     "install_pair_manual_title": "Windows での Apple TV ペアリング",
-    "install_pair_manual_desc": "Windows では idevicepair がコンソールのキーボードから PIN を読み取るため、ペアリングは手動で開始する必要があります。tools フォルダーで次のコマンドを実行し、Apple TV の画面に表示された PIN を入力してください:",
+    "install_pair_manual_desc": "Windows では idevicepair がコンソールのキーボードから PIN を読み取るため、ブラウザからは入力できません。「ペアリングを開始」ボタンがコマンドを実行済みのコンソールウィンドウを開きますので、そこで PIN を入力してください。手動で実行することもできます:",
     "install_pair_copy": "コマンドをコピー",
     "install_pair_tools_missing": "idevicepair が見つかりません — Wi-Fi でのペアリングは利用できません。",
     "search_title": "Apple App Store でアプリを検索",

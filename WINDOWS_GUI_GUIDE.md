@@ -108,11 +108,12 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      install aborts - the device card says so as well.
    - **Apple TV / tvOS:** the TV has no USB port, so it is paired over the
      network. On the Apple TV open Settings → Remotes and Devices → Remote App
-     and Devices, press **Pair** next to the device in the GUI and type the PIN
-     shown on the TV. On Windows `idevicepair` reads the PIN straight from a
-     console keyboard, so the GUI shows the exact command to run in the `tools`
-     folder instead; after that the TV can be installed to over Wi-Fi like any
-     other device.
+     and Devices, press **Pair** next to the device in the GUI. On Windows
+     `idevicepair` reads the PIN straight from a console keyboard, so the button
+     opens a console window with `idevicepair -w pair` already running - type the
+     PIN shown on the TV in that window. The exact command is listed in the dialog
+     too, for running it by hand in the `tools` folder. After that the TV can be
+     installed to over Wi-Fi like any other device.
 
 9. **Developer Mode (server response log):**
    - Disabled by default; nothing is recorded until you switch it on, and the

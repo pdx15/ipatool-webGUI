@@ -184,7 +184,7 @@
     "install_pair_success": "Emparejado: ya puedes instalar .ipa por Wi-Fi.",
     "install_pair_failed": "No se pudo emparejar",
     "install_pair_manual_title": "Emparejar el Apple TV en Windows",
-    "install_pair_manual_desc": "En Windows, idevicepair lee el PIN directamente del teclado de la consola, así que el emparejamiento debe iniciarse a mano. Ejecuta este comando en la carpeta tools y escribe el PIN que muestra el Apple TV:",
+    "install_pair_manual_desc": "En Windows, idevicepair lee el PIN del teclado de la consola, así que no se puede escribir en el navegador. El botón «Emparejar» abre una ventana de consola con el comando ya en marcha: escribe el PIN allí. También puedes ejecutar el comando a mano:",
     "install_pair_copy": "Copiar comando",
     "install_pair_tools_missing": "No se encontró idevicepair: el emparejamiento por Wi-Fi no está disponible.",
     "search_title": "Buscar app en Apple App Store",

@@ -184,7 +184,7 @@
     "install_pair_success": "Сопряжение выполнено — теперь .ipa можно устанавливать по Wi-Fi.",
     "install_pair_failed": "Сопряжение не удалось",
     "install_pair_manual_title": "Сопряжение Apple TV на Windows",
-    "install_pair_manual_desc": "На Windows idevicepair читает PIN с клавиатуры консоли, поэтому сопряжение запускается вручную. Выполните команду в папке tools и введите PIN с экрана Apple TV:",
+    "install_pair_manual_desc": "На Windows idevicepair читает PIN с клавиатуры консоли, поэтому в браузер его ввести нельзя. Кнопка «Начать сопряжение» откроет окно консоли с уже запущенной командой — введите PIN в этом окне. Команду можно выполнить и вручную:",
     "install_pair_copy": "Скопировать команду",
     "install_pair_tools_missing": "idevicepair не найден — сопряжение по Wi-Fi недоступно.",
     "search_title": "Поиск приложений в App Store",
