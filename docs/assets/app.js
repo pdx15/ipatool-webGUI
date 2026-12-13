@@ -23,6 +23,7 @@ const state = {
   versionsPage: null,   // current version-history page state: { ids, page, ctx }
   versionsRequestId: 0, // ignores version-history responses from a prior account/request
   isDownloading: false, // prevent double-click on download buttons
+  permissionReport: null, // last /api/permissions answer, re-rendered on language change
   completedJobIds: new Set(), // prevent duplicate toasts/handlers for same job
   purchases: {
     apps: [],            // purchase history items from /api/purchases
@@ -339,6 +340,7 @@ function applyLanguage() {
   // Re-render purchase history so table buttons/meta follow the language.
   if (typeof renderPurchases === 'function') renderPurchases();
   if (typeof renderDevmode === 'function') renderDevmode();
+  if (typeof renderPermissions === 'function' && state.permissionReport) renderPermissions(state.permissionReport, false);
   if (typeof renderInstallDevices === 'function' && (installState.devices || []).length) renderInstallDevices();
   if (typeof renderVersionsPage === 'function' && state.versionsPage) renderVersionsPage();
 
@@ -6229,6 +6231,158 @@ function initDevmode() {
 installDevlogRecorder();
 
 // ==========================================
+// First-run permission check
+// ==========================================
+// The GUI executes the helpers shipped in the tools folder and writes downloads
+// next to itself, so a missing executable bit or a macOS quarantine attribute
+// surfaces much later as "permission denied" in the middle of a download. The
+// check runs as soon as the page opens; the modal only comes up when there is
+// something to repair, and the button in the navbar reopens it on demand.
+
+async function checkPermissions(auto) {
+  const verdict = document.getElementById('permissions-verdict');
+
+  if (verdict) verdict.textContent = t('permissions_checking');
+
+  try {
+    const res = await fetch('/api/permissions', { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const report = await res.json();
+    state.permissionReport = report;
+    renderPermissions(report, auto);
+
+    // The first launch is the only moment the user is guaranteed to look: speak
+    // up when something is broken, stay quiet when it is not.
+    if (auto && report && report.needsFix) openPermissionsModal();
+
+    return report;
+  } catch (err) {
+    if (verdict) verdict.textContent = String(err.message || err);
+    if (!auto) openPermissionsModal();
+    return null;
+  }
+}
+
+function renderPermissions(report, auto) {
+  const body = document.getElementById('permissions-checks');
+  const verdict = document.getElementById('permissions-verdict');
+  const fixBtn = document.getElementById('permissions-fix-btn');
+  const commandsBox = document.getElementById('permissions-commands-box');
+  const commandsEl = document.getElementById('permissions-commands');
+  const navBtn = document.getElementById('permissions-btn');
+
+  if (!body) return;
+
+  const checks = Array.isArray(report.checks) ? report.checks : [];
+  const failing = checks.filter(check => !check.ok);
+
+  body.textContent = '';
+
+  checks.forEach(check => {
+    const row = document.createElement('div');
+    row.className = 'wifi-debug-check ' + (check.ok ? 'is_ok' : 'is_warn');
+
+    const icon = document.createElement('span');
+    icon.className = 'wifi-debug-icon';
+    icon.textContent = check.ok ? '✅' : (check.fixed ? '🔧' : '⚠️');
+    row.appendChild(icon);
+
+    const text = document.createElement('div');
+
+    const title = document.createElement('div');
+    title.className = 'wifi-debug-title';
+    title.textContent = t(check.labelKey || check.id);
+    text.appendChild(title);
+
+    if (check.detail) {
+      const detail = document.createElement('code');
+      detail.className = 'wifi-debug-detail';
+      detail.textContent = String(check.detail);
+      text.appendChild(detail);
+    }
+
+    if (check.fixed) {
+      const badge = document.createElement('span');
+      badge.className = 'permissions-badge is_fixed';
+      badge.textContent = t('permissions_fixed_badge');
+      text.appendChild(badge);
+    } else if (!check.ok && check.fixError) {
+      const badge = document.createElement('span');
+      badge.className = 'permissions-badge is_failed';
+      badge.textContent = `${t('permissions_failed_badge')}: ${check.fixError}`;
+      text.appendChild(badge);
+    }
+
+    row.appendChild(text);
+    body.appendChild(row);
+  });
+
+  if (verdict) {
+    verdict.className = 'wifi-debug-verdict ' + (failing.length ? '' : 'is_ok');
+    if (!failing.length && !(report.fixed > 0)) {
+      verdict.textContent = t('permissions_all_ok');
+    } else if (!failing.length) {
+      verdict.textContent = t('permissions_fixed_count', { count: report.fixed });
+    } else {
+      verdict.textContent = t('permissions_needs_fix', { count: failing.length });
+    }
+  }
+
+  const commands = Array.isArray(report.commands) ? report.commands : [];
+  if (commandsBox && commandsEl) {
+    commandsBox.style.display = commands.length ? '' : 'none';
+    commandsEl.textContent = commands.join('\n');
+  }
+
+  if (fixBtn) fixBtn.style.display = report.canFix ? '' : 'none';
+  if (navBtn) navBtn.style.display = report.needsFix ? '' : 'none';
+}
+
+function openPermissionsModal() {
+  const modal = document.getElementById('permissions-modal');
+  if (!modal) return;
+
+  modal.style.display = 'flex';
+
+  // Opening by hand runs a fresh check: the files may have been repaired in a
+  // terminal since the page loaded.
+  if (!state.permissionReport) checkPermissions(false);
+}
+
+function closePermissionsModal() {
+  const modal = document.getElementById('permissions-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+async function fixPermissions(btn) {
+  const verdict = document.getElementById('permissions-verdict');
+
+  if (btn) btn.disabled = true;
+  if (verdict) verdict.textContent = t('permissions_fixing');
+
+  try {
+    const res = await fetch('/api/permissions/fix', { method: 'POST' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const report = await res.json();
+    state.permissionReport = report;
+    renderPermissions(report, false);
+
+    if (report.needsFix) {
+      showToast(t('permissions_fix_incomplete'), 'error');
+    } else {
+      showToast(t('permissions_fixed_count', { count: report.fixed || 0 }), 'success');
+    }
+  } catch (err) {
+    if (verdict) verdict.textContent = String(err.message || err);
+    showToast(String(err.message || err), 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+// ==========================================
 // Initialization
 // ==========================================
 
@@ -6240,6 +6394,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   initDevmode();
   fetchStatus();
   checkICloudStatus();
+  // The first screen is the only one where a broken install is cheap to repair.
+  checkPermissions(true);
   renderDownloadsTab();
   refreshActiveDownloads();
 

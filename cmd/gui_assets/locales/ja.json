@@ -559,6 +559,23 @@
     "library_filter_os_label": "OS",
     "library_filter_os_all": "すべての OS",
     "library_filter_os_other": "その他",
-    "library_empty_filtered": "フィルターに一致するパッケージがありません"
+    "library_empty_filtered": "フィルターに一致するパッケージがありません",
+    "permissions_title": "権限の確認",
+    "permissions_subtitle": "同梱ツールが起動でき、プログラムのフォルダーに書き込めるかを確認します。",
+    "permissions_checking": "権限を確認しています…",
+    "permissions_fixing": "権限を修復しています…",
+    "permissions_all_ok": "問題ありません。ツールは起動でき、フォルダーにも書き込めます。",
+    "permissions_needs_fix": "権限が足りません: {count}。このままだと一部の機能が動きません。",
+    "permissions_fix": "権限を修復",
+    "permissions_recheck": "もう一度確認",
+    "permissions_commands_hint": "ボタンは次のコマンドと同じことを、プログラムのファイルだけに対して実行します:",
+    "permissions_fixed_badge": "修復済み",
+    "permissions_failed_badge": "未修復",
+    "permissions_fixed_count": "修復した確認項目: {count}。",
+    "permissions_fix_incomplete": "一部の権限は修復できませんでした。一覧を確認してください。",
+    "permissions_check_tools_present": "ツールが揃っている",
+    "permissions_check_tools_exec": "ツールに実行権限がある",
+    "permissions_check_quarantine": "macOS の隔離属性がない",
+    "permissions_check_workdir": "プログラムのフォルダーに書き込める"
   }
 }
