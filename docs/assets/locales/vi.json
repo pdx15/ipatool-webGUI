@@ -93,7 +93,9 @@
     "install_netmuxd_starting": "Đang bật tìm kiếm qua Wi-Fi…",
     "install_netmuxd_stopping": "Đang tắt tìm kiếm qua Wi-Fi…",
     "install_netmuxd_running": "Tìm kiếm qua Wi-Fi đang chạy",
-    "install_netmuxd_off_notice": "Tìm kiếm qua Wi-Fi đang tắt nên iPhone chạy iOS mới không hiển thị qua Wi-Fi",
+    "install_netmuxd_state_stopped": "Tìm kiếm qua Wi-Fi đã dừng",
+    "install_netmuxd_off_notice": "Không thấy thiết bị qua Wi-Fi? Bật netmuxd — nó tìm iPhone và Apple TV trong mạng",
+    "install_netmuxd_notice_start": "Bật netmuxd",
     "install_netmuxd_hint": "Cần cho iPhone dùng iOS mới: dịch vụ của Apple không liệt kê chúng, netmuxd tự tìm và chuyển phần còn lại cho Apple, nên iTunes vẫn hoạt động.",
     "install_netmuxd_started": "Đã bật tìm kiếm qua Wi-Fi - danh sách thiết bị đã được làm mới.",
     "install_netmuxd_stopped": "Đã tắt tìm kiếm qua Wi-Fi.",
@@ -136,6 +138,11 @@
     "wifi_check_mdns": "Dịch vụ mDNS/Bonjour đang chạy",
     "wifi_check_devices": "idevice_id -n đã tìm thấy thiết bị",
     "wifi_check_pairing": "Máy tính đã ghép đôi với thiết bị qua Wi-Fi",
+    "wifi_check_coredevice_tool": "Đã tìm thấy CoreDevice (devicectl)",
+    "wifi_check_coredevice_devices": "CoreDevice thấy Apple TV",
+    "wifi_check_coredevice_tool_classic": "không có devicectl — vẫn có thể thấy Apple TV bằng cách ghép nối cổ điển (idevicepair -w)",
+    "wifi_check_coredevice_devices_empty": "CoreDevice không thấy Apple TV — mở Remotes and Devices → Remote App and Devices trên tivi",
+    "wifi_debug_coredevice_log": "Kết quả của devicectl list devices",
     "wifi_check_advert": "Điện thoại quảng bá chính nó trên mạng (_apple-mobdev2._tcp)",
     "wifi_check_advert_host": "Dịch vụ quảng bá phân giải được (UDID và cổng)",
     "wifi_check_advert_ipv4": "Thiết bị có địa chỉ IPv4 trong mạng này",
@@ -555,7 +562,6 @@
     "library_empty_filtered": "Không có gói nào khớp bộ lọc",
     "demo_banner": "CHẾ ĐỘ DEMO · Chỉ dùng dữ liệu mẫu, ứng dụng thật không được tải xuống ·",
     "demo_github_link": "ipatool webGUI trên GitHub →",
-    "demo_github_title": "ipatool webGUI trên GitHub: mã nguồn, bản dựng và tài liệu",
-    "install_netmuxd_state_stopped": "Tìm kiếm qua Wi-Fi đã dừng"
+    "demo_github_title": "ipatool webGUI trên GitHub: mã nguồn, bản dựng và tài liệu"
   }
 }

@@ -79,8 +79,9 @@ type wifiDebugReport struct {
 	ClassicAdvertisements int `json:"classicAdvertisements"`
 	// CoreDevice is Xcode's device stack: the only route to an Apple TV on
 	// tvOS 26+, whose pairing records macOS keeps behind a protection the local
-	// tools cannot pass.
-	CoreDevice coreDeviceDebug `json:"coreDevice,omitempty"`
+	// tools cannot pass. It is only filled on macOS, where CoreDevice exists at
+	// all; a nil section keeps the block out of the report on Windows.
+	CoreDevice *coreDeviceDebug `json:"coreDevice,omitempty"`
 	// PairingRecordsReadable says the Lockdown directory could be read, so a
 	// mismatch really means "not paired" instead of "could not look it up".
 	PairingRecordsReadable bool `json:"-"`
@@ -368,9 +369,10 @@ func buildWifiDebugReport() wifiDebugReport {
 	// 6. CoreDevice. An Apple TV on tvOS 26 pairs through RemotePairing, so the
 	// Wi-Fi chain above says nothing about it: the panel adds a section of its
 	// own instead of leaving the user with a list that stops at the phones.
-	report.CoreDevice = coreDeviceDebugInfo()
-
-	report.Checks = append(report.Checks, coreDeviceChecks(report.CoreDevice)...)
+	// Windows has no CoreDevice, so there it adds nothing at all.
+	coreChecks, coreSection := coreDeviceSection(runtime.GOOS)
+	report.CoreDevice = coreSection
+	report.Checks = append(report.Checks, coreChecks...)
 
 	report.Verdict = wifiDebugVerdictFor(report)
 

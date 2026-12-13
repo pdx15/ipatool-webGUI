@@ -84,7 +84,10 @@ Giao diện đồ họa (GUI) của **ipatool** cho phép tìm kiếm, lấy gi�
 - **Vì sao không thấy thiết bị qua Wi-Fi?** Tab này nói lý do, còn nút chẩn đoán cho biết đã tìm thấy công cụ nào, chúng có hỗ trợ `-n` không, dịch vụ Bonjour có chạy không và `idevice_id -n` trả lời gì. Trên Windows còn có `netmuxd` chạy kèm: nó tự tìm thiết bị và chuyển phần còn lại cho dịch vụ của Apple, nên iTunes vẫn hoạt động như cũ.
 - **Khả năng hiện diện phụ thuộc nguồn điện.** Khi đang sạc, điện thoại thường vẫn trả lời dù màn hình khóa; khi chạy pin, nó thường biến mất đúng lúc khóa màn hình, và ở chế độ tiết kiệm pin thì gần như ngay lập tức. Mở khóa hoặc cắm sạc là nó trở lại trong vài giây.
 - **Thẻ thiết bị hiện mức pin:** 🔋 với phần trăm và trạng thái đang sạc hay dùng pin; thiết bị chưa từng trả lời thì không có dòng này.
-- **Apple TV / tvOS:** TV không có cổng USB nên được ghép nối qua mạng. Trên Apple TV mở Cài đặt → Thiết bị điều khiển từ xa và thiết bị → Ứng dụng điều khiển từ xa và thiết bị, rồi bấm **Ghép nối** trong GUI. Trên Windows, `idevicepair` đọc PIN từ bàn phím nên nút này mở một cửa sổ console: gõ PIN hiện trên TV vào đó.
+- **Apple TV / tvOS:** TV không có cổng USB nên được ghép nối qua mạng. Trên TV mở Cài đặt → Thiết bị điều khiển từ xa và thiết bị → Ứng dụng điều khiển từ xa và thiết bị và để màn hình đó mở — trên đó sẽ hiện mã.
+  - **macOS có CoreDevice** (các bản mới): TV tự xuất hiện trong danh sách với nhãn «Xcode». Bấm **Ghép nối** và nhập mã trên màn hình TV.
+  - **macOS cũ không có Xcode và Windows:** dùng cách cổ điển — **Ghép nối** chạy `idevicepair -w`, PIN nhập vào ô (trên Windows là cửa sổ console vừa mở; lệnh sẵn sàng cho thư mục `tools` được hiện bên cạnh).
+  - Sau đó cài đặt giống như trên iPhone: chọn thiết bị và bấm **Cài đặt**.
 
 ## 11. Chế độ nhà phát triển
 

@@ -93,7 +93,9 @@
     "install_netmuxd_starting": "Activando la detección por Wi-Fi…",
     "install_netmuxd_stopping": "Desactivando la detección por Wi-Fi…",
     "install_netmuxd_running": "La detección por Wi-Fi está activa",
-    "install_netmuxd_off_notice": "La detección por Wi-Fi está desactivada, por eso los iPhone con iOS más reciente no se ven por Wi-Fi",
+    "install_netmuxd_state_stopped": "La detección por Wi-Fi está detenida",
+    "install_netmuxd_off_notice": "¿No hay dispositivos por Wi-Fi? Activa netmuxd: encuentra iPhone y Apple TV en la red",
+    "install_netmuxd_notice_start": "Activar netmuxd",
     "install_netmuxd_hint": "Necesario para iPhone con iOS nuevos: el servicio de Apple no los lista, netmuxd los descubre y redirige el resto a Apple, así iTunes sigue funcionando.",
     "install_netmuxd_started": "Detección por Wi-Fi activada: la lista de dispositivos se ha actualizado.",
     "install_netmuxd_stopped": "Detección por Wi-Fi desactivada.",
@@ -136,6 +138,11 @@
     "wifi_check_mdns": "El servicio mDNS/Bonjour está en marcha",
     "wifi_check_devices": "idevice_id -n encontró dispositivos",
     "wifi_check_pairing": "El equipo está emparejado con el dispositivo por Wi-Fi",
+    "wifi_check_coredevice_tool": "CoreDevice (devicectl) está instalado",
+    "wifi_check_coredevice_devices": "CoreDevice ve un Apple TV",
+    "wifi_check_coredevice_tool_classic": "no hay devicectl: el Apple TV sigue siendo accesible con el emparejamiento clásico (idevicepair -w)",
+    "wifi_check_coredevice_devices_empty": "CoreDevice no ve ningún Apple TV: abre Mandos y dispositivos → Remote App and Devices en el televisor",
+    "wifi_debug_coredevice_log": "Salida de devicectl list devices",
     "wifi_check_advert": "El teléfono se anuncia en la red (_apple-mobdev2._tcp)",
     "wifi_check_advert_host": "El servicio anunciado se resuelve (UDID y puerto)",
     "wifi_check_advert_ipv4": "El dispositivo tiene dirección IPv4 en esta red",
@@ -555,7 +562,6 @@
     "library_empty_filtered": "Ningún paquete coincide con el filtro",
     "demo_banner": "MODO DEMO · Solo datos de muestra, no se descargan apps reales ·",
     "demo_github_link": "ipatool webGUI en GitHub →",
-    "demo_github_title": "ipatool webGUI en GitHub: código fuente, compilaciones y documentación",
-    "install_netmuxd_state_stopped": "La detección por Wi-Fi está detenida"
+    "demo_github_title": "ipatool webGUI en GitHub: código fuente, compilaciones y documentación"
   }
 }

@@ -93,7 +93,9 @@
     "install_netmuxd_starting": "正在开启 Wi-Fi 发现…",
     "install_netmuxd_stopping": "正在关闭 Wi-Fi 发现…",
     "install_netmuxd_running": "Wi-Fi 发现已运行",
-    "install_netmuxd_off_notice": "Wi-Fi 发现已关闭，因此搭载新版 iOS 的 iPhone 无法通过 Wi-Fi 显示",
+    "install_netmuxd_state_stopped": "Wi-Fi 发现已停止",
+    "install_netmuxd_off_notice": "看不到 Wi-Fi 设备？开启 netmuxd，它会在网络中查找 iPhone 和 Apple TV",
+    "install_netmuxd_notice_start": "开启 netmuxd",
     "install_netmuxd_hint": "新版本 iOS 的 iPhone 需要它：Apple 的服务不会列出这些设备，netmuxd 自行发现并把其余请求转发给 Apple，iTunes 照常工作。",
     "install_netmuxd_started": "已开启 Wi-Fi 发现，设备列表已刷新。",
     "install_netmuxd_stopped": "已关闭 Wi-Fi 发现。",
@@ -136,6 +138,11 @@
     "wifi_check_mdns": "mDNS/Bonjour 服务正在运行",
     "wifi_check_devices": "idevice_id -n 找到了设备",
     "wifi_check_pairing": "电脑已通过 Wi-Fi 与设备配对",
+    "wifi_check_coredevice_tool": "已找到 CoreDevice（devicectl）",
+    "wifi_check_coredevice_devices": "CoreDevice 能看到 Apple TV",
+    "wifi_check_coredevice_tool_classic": "没有 devicectl——仍可通过经典配对（idevicepair -w）找到 Apple TV",
+    "wifi_check_coredevice_devices_empty": "CoreDevice 未看到 Apple TV——请在电视上打开「遥控器与设备 → Remote App and Devices」",
+    "wifi_debug_coredevice_log": "devicectl list devices 的输出",
     "wifi_check_advert": "手机在网络中广播自身（_apple-mobdev2._tcp）",
     "wifi_check_advert_host": "广播服务可解析（UDID 与端口）",
     "wifi_check_advert_ipv4": "设备在本网络中有 IPv4 地址",
@@ -555,7 +562,6 @@
     "library_empty_filtered": "没有符合筛选条件的安装包",
     "demo_banner": "演示模式 · 仅使用示例数据，不会下载真实应用 ·",
     "demo_github_link": "GitHub 上的 ipatool webGUI →",
-    "demo_github_title": "GitHub 上的 ipatool webGUI：源代码、构建与文档",
-    "install_netmuxd_state_stopped": "Wi-Fi 发现已停止"
+    "demo_github_title": "GitHub 上的 ipatool webGUI：源代码、构建与文档"
   }
 }

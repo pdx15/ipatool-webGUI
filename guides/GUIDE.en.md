@@ -155,13 +155,17 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      charging: a phone on a cable stays reachable far more reliably than one
      running on battery.
    - **Apple TV / tvOS:** the TV has no USB port, so it is paired over the
-     network. On the Apple TV open Settings → Remotes and Devices → Remote App
-     and Devices, press **Pair** next to the device in the GUI. On Windows
-     `idevicepair` reads the PIN straight from a console keyboard, so the button
-     opens a console window with `idevicepair -w pair` already running - type the
-     PIN shown on the TV in that window. The exact command is listed in the dialog
-     too, for running it by hand in the `tools` folder. After that the TV can be
-     installed to over Wi-Fi like any other device.
+     network. On the TV open Settings → Remotes and Devices → Remote App and
+     Devices and leave that screen open - the code appears on it.
+     - **macOS with CoreDevice** (newer systems): the TV appears in the list on
+       its own, with an "Xcode" badge. Press **Pair** and enter the code shown on
+       the TV.
+     - **Older macOS without Xcode, and Windows:** this is the classic route -
+       **Pair** runs `idevicepair -w`, and the PIN goes into the input field (on
+       Windows, into the console window that opens; the ready-made command for
+       the `tools` folder is shown next to it).
+     - After that the install works like on an iPhone: pick the device and press
+       **Install**.
 
 11. **Developer Mode (server response log):**
    - Disabled by default; nothing is recorded until you switch it on, and the

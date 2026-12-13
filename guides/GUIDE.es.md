@@ -84,7 +84,10 @@ La interfaz gráfica (GUI) de **ipatool** permite buscar, licenciar y descargar 
 - **¿Por qué no veo el dispositivo por Wi-Fi?** La pestaña indica la causa y el botón de diagnóstico muestra qué herramientas se encontraron, si admiten `-n`, si el servicio Bonjour está activo y qué respondió `idevice_id -n`. En Windows además se ejecuta `netmuxd`: descubre los dispositivos por su cuenta y reenvía el resto al servicio de Apple, de modo que iTunes sigue funcionando igual.
 - **El alcance depende de la alimentación.** Con el cargador puesto el teléfono suele responder aunque la pantalla esté bloqueada; con batería suele desaparecer justo entonces, y en modo de bajo consumo casi de inmediato. Desbloquéalo o cárgalo y vuelve en segundos.
 - **La tarjeta muestra la batería:** 🔋 con el porcentaje y si está enchufado o con batería; un dispositivo que nunca respondió simplemente no tiene esa línea.
-- **Apple TV / tvOS:** el televisor no tiene USB, así que se empareja por red. En el Apple TV: Ajustes → Mandos y dispositivos → App y dispositivos de control remoto, y en la GUI pulsa **Emparejar**. En Windows `idevicepair` lee el PIN del teclado, por eso el botón abre una ventana de consola: escribe allí el PIN que muestra el televisor.
+- **Apple TV / tvOS:** el televisor no tiene USB, así que se empareja por red. En el Apple TV abre Ajustes → Mandos y dispositivos → App y dispositivos de control remoto y deja esa pantalla abierta: en ella aparecerá un código.
+  - **macOS con CoreDevice** (sistemas nuevos): el televisor aparece solo en la lista, con la etiqueta «Xcode». Pulsa **Emparejar** e introduce el código de la pantalla.
+  - **macOS antiguo sin Xcode y Windows:** el camino es el clásico — **Emparejar** ejecuta `idevicepair -w` y el PIN se escribe en el campo (en Windows, en la ventana de consola que se abre; el comando listo para la carpeta `tools` se muestra al lado).
+  - Después la instalación va igual que en un iPhone: elige el dispositivo y pulsa **Instalar**.
 
 ## 11. Modo desarrollador
 

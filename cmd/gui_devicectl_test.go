@@ -330,3 +330,23 @@ func TestCoreDeviceChecksSayNothingExtraWhenATVIsListed(t *testing.T) {
 		t.Fatalf("detail = %q", checks[1].Detail)
 	}
 }
+
+// Windows has no CoreDevice at all, so the panel must not carry a permanent row
+// about a tool that cannot exist there.
+func TestCoreDeviceSectionIsMacOnly(t *testing.T) {
+	for _, host := range []string{"windows", "linux"} {
+		checks, section := coreDeviceSection(host)
+		if len(checks) != 0 || section != nil {
+			t.Fatalf("%s: checks = %v, section = %+v", host, checks, section)
+		}
+	}
+
+	dir := t.TempDir()
+	tool := writeFakeTool(t, dir, "devicectl", "echo 'no devices' >&2\nexit 1\n")
+	t.Setenv(devicectlOverrideEnv, tool)
+
+	checks, section := coreDeviceSection("darwin")
+	if len(checks) != 2 || section == nil {
+		t.Fatalf("darwin: checks = %v, section = %+v", checks, section)
+	}
+}

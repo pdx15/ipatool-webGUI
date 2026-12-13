@@ -93,7 +93,9 @@
     "install_netmuxd_starting": "Включаю поиск по Wi-Fi…",
     "install_netmuxd_stopping": "Выключаю поиск по Wi-Fi…",
     "install_netmuxd_running": "Поиск по Wi-Fi работает",
-    "install_netmuxd_off_notice": "Поиск по Wi-Fi выключен, поэтому iPhone на новых iOS не видны по Wi-Fi",
+    "install_netmuxd_state_stopped": "Поиск по Wi-Fi остановлен",
+    "install_netmuxd_off_notice": "Не видно устройств по Wi-Fi? Включите netmuxd — он находит iPhone и Apple TV в сети",
+    "install_netmuxd_notice_start": "Включить netmuxd",
     "install_netmuxd_hint": "Нужен для iPhone на новых iOS: служба Apple их не показывает, netmuxd находит их сам и проксирует остальное в Apple — iTunes продолжает работать.",
     "install_netmuxd_started": "Поиск по Wi-Fi включён — список устройств обновлён.",
     "install_netmuxd_stopped": "Поиск по Wi-Fi выключен.",
@@ -136,6 +138,11 @@
     "wifi_check_mdns": "Служба mDNS/Bonjour запущена",
     "wifi_check_devices": "idevice_id -n нашёл устройства",
     "wifi_check_pairing": "Компьютер сопряжён с устройством по Wi-Fi",
+    "wifi_check_coredevice_tool": "CoreDevice (devicectl) найден",
+    "wifi_check_coredevice_devices": "CoreDevice видит Apple TV",
+    "wifi_check_coredevice_tool_classic": "devicectl нет — приставку можно увидеть классическим сопряжением (idevicepair -w)",
+    "wifi_check_coredevice_devices_empty": "CoreDevice не видит приставок — включите на Apple TV «Пульты и устройства → Remote App and Devices»",
+    "wifi_debug_coredevice_log": "Вывод devicectl list devices",
     "wifi_check_advert": "Телефон объявляет себя в сети (_apple-mobdev2._tcp)",
     "wifi_check_advert_host": "Служба объявления резолвится (UDID и порт)",
     "wifi_check_advert_ipv4": "У устройства есть IPv4-адрес в этой сети",
@@ -555,7 +562,6 @@
     "library_empty_filtered": "Под фильтр не попал ни один пакет",
     "demo_banner": "ДЕМО-РЕЖИМ · Данные тестовые, реальные приложения не скачиваются ·",
     "demo_github_link": "ipatool webGUI на GitHub →",
-    "demo_github_title": "ipatool webGUI на GitHub: исходный код, сборки и документация",
-    "install_netmuxd_state_stopped": "Поиск по Wi-Fi остановлен"
+    "demo_github_title": "ipatool webGUI на GitHub: исходный код, сборки и документация"
   }
 }

@@ -818,6 +818,20 @@ func coreDeviceDebugDeviceLine(device installDevice) string {
 	return strings.Join(parts, " · ")
 }
 
+// coreDeviceSection is the CoreDevice part of the diagnostics report for a given
+// host. Only macOS has CoreDevice at all: on Windows (and Linux) the Wi-Fi chain
+// above is the whole story, and a permanent "devicectl is not here" row would be
+// noise about a tool that cannot exist there.
+func coreDeviceSection(hostOS string) ([]wifiDebugCheck, *coreDeviceDebug) {
+	if hostOS != "darwin" {
+		return nil, nil
+	}
+
+	info := coreDeviceDebugInfo()
+
+	return coreDeviceChecks(info), &info
+}
+
 // coreDeviceChecks turns the CoreDevice report into diagnostics rows. The rows
 // never say the set-top box is out of reach: without devicectl it is paired the
 // classic way, with idevicepair -w and the PIN from "Remote App and Devices",

@@ -93,7 +93,9 @@
     "install_netmuxd_starting": "Wi-Fi खोज चालू हो रही है…",
     "install_netmuxd_stopping": "Wi-Fi खोज बंद हो रही है…",
     "install_netmuxd_running": "Wi-Fi खोज चल रही है",
-    "install_netmuxd_off_notice": "Wi-Fi खोज बंद है, इसलिए नए iOS वाले iPhone Wi-Fi पर नहीं दिखते",
+    "install_netmuxd_state_stopped": "Wi-Fi खोज बंद है",
+    "install_netmuxd_off_notice": "Wi-Fi पर कोई डिवाइस नहीं दिख रहा? netmuxd चालू करें — यह नेटवर्क में iPhone और Apple TV ढूँढता है",
+    "install_netmuxd_notice_start": "netmuxd चालू करें",
     "install_netmuxd_hint": "नए iOS वाले iPhone के लिए ज़रूरी: Apple की सेवा उन्हें नहीं दिखाती, netmuxd खुद ढूँढता है और बाकी सब Apple को भेजता है, इसलिए iTunes चलता रहता है।",
     "install_netmuxd_started": "Wi-Fi खोज चालू हो गई - डिवाइस सूची अपडेट हुई।",
     "install_netmuxd_stopped": "Wi-Fi खोज बंद कर दी गई।",
@@ -136,6 +138,11 @@
     "wifi_check_mdns": "mDNS/Bonjour सेवा चल रही है",
     "wifi_check_devices": "idevice_id -n ने डिवाइस ढूँढे",
     "wifi_check_pairing": "कंप्यूटर Wi-Fi पर डिवाइस से पेयर है",
+    "wifi_check_coredevice_tool": "CoreDevice (devicectl) मौजूद है",
+    "wifi_check_coredevice_devices": "CoreDevice को Apple TV दिखता है",
+    "wifi_check_coredevice_tool_classic": "devicectl नहीं है — Apple TV क्लासिक पेयरिंग (idevicepair -w) से अब भी मिल सकता है",
+    "wifi_check_coredevice_devices_empty": "CoreDevice को कोई Apple TV नहीं दिख रहा — टीवी पर Remotes and Devices → Remote App and Devices खोलें",
+    "wifi_debug_coredevice_log": "devicectl list devices का आउटपुट",
     "wifi_check_advert": "फ़ोन नेटवर्क पर खुद को घोषित करता है (_apple-mobdev2._tcp)",
     "wifi_check_advert_host": "घोषणा सेवा रिज़ॉल्व होती है (UDID और पोर्ट)",
     "wifi_check_advert_ipv4": "इस नेटवर्क में डिवाइस का IPv4 पता है",
@@ -555,7 +562,6 @@
     "library_empty_filtered": "फ़िल्टर से कोई पैकेज नहीं मिला",
     "demo_banner": "डेमो मोड · केवल नमूना डेटा, कोई असली ऐप डाउनलोड नहीं होता ·",
     "demo_github_link": "GitHub पर ipatool webGUI →",
-    "demo_github_title": "GitHub पर ipatool webGUI: सोर्स कोड, बिल्ड और दस्तावेज़",
-    "install_netmuxd_state_stopped": "Wi-Fi खोज बंद है"
+    "demo_github_title": "GitHub पर ipatool webGUI: सोर्स कोड, बिल्ड और दस्तावेज़"
   }
 }

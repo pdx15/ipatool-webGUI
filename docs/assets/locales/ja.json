@@ -93,7 +93,9 @@
     "install_netmuxd_starting": "Wi-Fi 検出をオンにしています…",
     "install_netmuxd_stopping": "Wi-Fi 検出をオフにしています…",
     "install_netmuxd_running": "Wi-Fi 検出は動作中です",
-    "install_netmuxd_off_notice": "Wi-Fi 検出がオフのため、新しい iOS の iPhone は Wi-Fi で表示されません",
+    "install_netmuxd_state_stopped": "Wi-Fi 検出は停止しています",
+    "install_netmuxd_off_notice": "Wi-Fi でデバイスが見つかりませんか？netmuxd をオンにすると、ネットワーク上の iPhone と Apple TV を検出します",
+    "install_netmuxd_notice_start": "netmuxd をオンにする",
     "install_netmuxd_hint": "新しい iOS の iPhone に必要です。Apple のサービスはそれらを表示しないため、netmuxd が自前で検出し、それ以外は Apple に転送します（iTunes はそのまま動きます）。",
     "install_netmuxd_started": "Wi-Fi 検出をオンにしました。デバイス一覧を更新しました。",
     "install_netmuxd_stopped": "Wi-Fi 検出をオフにしました。",
@@ -136,6 +138,11 @@
     "wifi_check_mdns": "mDNS/Bonjour サービスが動作中",
     "wifi_check_devices": "idevice_id -n がデバイスを検出",
     "wifi_check_pairing": "この PC は Wi-Fi でデバイスとペアリング済み",
+    "wifi_check_coredevice_tool": "CoreDevice（devicectl）が見つかりました",
+    "wifi_check_coredevice_devices": "CoreDevice が Apple TV を検出しています",
+    "wifi_check_coredevice_tool_classic": "devicectl がありません — Apple TV は従来のペアリング（idevicepair -w）で検出できます",
+    "wifi_check_coredevice_devices_empty": "CoreDevice が Apple TV を検出していません — テレビで「リモコンとデバイス → Remote App and Devices」を開いてください",
+    "wifi_debug_coredevice_log": "devicectl list devices の出力",
     "wifi_check_advert": "端末がネットワーク上で自身を告知している（_apple-mobdev2._tcp）",
     "wifi_check_advert_host": "告知サービスが解決できる（UDID とポート）",
     "wifi_check_advert_ipv4": "このネットワークでデバイスに IPv4 アドレスがある",
@@ -555,7 +562,6 @@
     "library_empty_filtered": "フィルターに一致するパッケージがありません",
     "demo_banner": "デモモード · サンプルデータのみ、実際のアプリはダウンロードされません ·",
     "demo_github_link": "GitHub の ipatool webGUI →",
-    "demo_github_title": "GitHub の ipatool webGUI: ソースコード、ビルド、ドキュメント",
-    "install_netmuxd_state_stopped": "Wi-Fi 検出は停止しています"
+    "demo_github_title": "GitHub の ipatool webGUI: ソースコード、ビルド、ドキュメント"
   }
 }
