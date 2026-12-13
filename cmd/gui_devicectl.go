@@ -28,6 +28,12 @@ import (
 // the installation to it instead of to ideviceinstaller. iPhones and iPads keep
 // their existing path: devicectl can see them too, but the mux already lists
 // them and two entries per phone would be worse than none.
+//
+// The pairing side is not ours to install: remoted, the Remote Service Discovery
+// daemon every macOS runs from boot, is what discovers the set-top box, and
+// devicectl only talks to it. On current macOS devicectl is a system tool, so a
+// Mac without Xcode can still pair and install; older systems keep it inside
+// Xcode, which is why the candidates below cover both.
 const (
 	devicectlListTimeout    = 25 * time.Second
 	devicectlInstallTimeout = 15 * time.Minute
@@ -43,7 +49,7 @@ const (
 
 var (
 	errDevicectlUnsupported = errors.New("devicectl is only available on macOS")
-	errDevicectlMissing     = errors.New("Xcode or its command line tools are not installed")
+	errDevicectlMissing     = errors.New("devicectl was not found on this Mac")
 )
 
 // devicectlTool is the argv prefix that runs devicectl plus the environment it
@@ -87,6 +93,17 @@ func devicectlToolCandidates() []devicectlTool {
 
 	if runtime.GOOS != "darwin" {
 		return candidates
+	}
+
+	// Newer macOS ships CoreDevice itself, so devicectl is a system tool and no
+	// Xcode is needed. Older systems only have it inside Xcode, hence the list.
+	for _, system := range []string{
+		"/usr/bin/devicectl",
+		"/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A/Resources/bin/devicectl",
+	} {
+		if fi, err := os.Stat(system); err == nil && !fi.IsDir() {
+			add(devicectlTool{Prefix: []string{system}})
+		}
 	}
 
 	if path, err := exec.LookPath("xcrun"); err == nil && path != "" {
