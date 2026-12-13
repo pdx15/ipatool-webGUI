@@ -179,10 +179,38 @@ type devicectlHardware struct {
 	Serial        string      `json:"serialNumber"`
 }
 
+// devicectlVersion is the version field, which devicectl writes two ways:
+// "27.3" in deviceProperties and an object with a stringValue under properties.
+// Decoding the object into a string failed the whole list, so the Apple TV
+// disappeared from an answer that plainly contained it.
+type devicectlVersion struct {
+	Value string
+}
+
+func (v *devicectlVersion) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err == nil {
+		v.Value = text
+
+		return nil
+	}
+
+	var object struct {
+		StringValue string `json:"stringValue"`
+	}
+
+	// An unknown shape leaves the version empty rather than throwing the whole
+	// device list away: a device without a version is still a device.
+	_ = json.Unmarshal(data, &object)
+	v.Value = object.StringValue
+
+	return nil
+}
+
 type devicectlSoftware struct {
-	Name          string `json:"name"`
-	OSVersion     string `json:"osVersionNumber"`
-	DeveloperMode string `json:"developerModeStatus"`
+	Name          string           `json:"name"`
+	OSVersion     devicectlVersion `json:"osVersionNumber"`
+	DeveloperMode string           `json:"developerModeStatus"`
 }
 
 type devicectlConnection struct {
@@ -218,13 +246,17 @@ func (e devicectlEntry) hardware() devicectlHardware {
 func (e devicectlEntry) software() devicectlSoftware {
 	merged := e.Properties.Software
 
-	fallbacks := []string{e.Software.Name, e.Software.OSVersion, e.Software.DeveloperMode}
-	current := []*string{&merged.Name, &merged.OSVersion, &merged.DeveloperMode}
+	fallbacks := []string{e.Software.Name, e.Software.DeveloperMode}
+	current := []*string{&merged.Name, &merged.DeveloperMode}
 
 	for i, value := range fallbacks {
 		if *current[i] == "" {
 			*current[i] = value
 		}
+	}
+
+	if merged.OSVersion.Value == "" {
+		merged.OSVersion = e.Software.OSVersion
 	}
 
 	return merged
@@ -379,7 +411,7 @@ func coreDevicesFromList(list devicectlDeviceList) []installDevice {
 			Name:           strings.TrimSpace(software.Name),
 			ProductType:    productType,
 			ModelName:      modelName,
-			ProductVersion: strings.TrimSpace(software.OSVersion),
+			ProductVersion: strings.TrimSpace(software.OSVersion.Value),
 			SerialNumber:   strings.TrimSpace(hardware.Serial),
 			Platform:       "tvos",
 			Network:        true,
@@ -975,7 +1007,7 @@ func coreDeviceSeenDevices(raw string) []string {
 			parts = append(parts, model)
 		}
 
-		if version := strings.TrimSpace(entry.software().OSVersion); version != "" {
+		if version := strings.TrimSpace(entry.software().OSVersion.Value); version != "" {
 			parts = append(parts, version)
 		}
 

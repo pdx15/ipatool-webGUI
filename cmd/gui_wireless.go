@@ -384,6 +384,15 @@ func isTruthyFormValue(value string) bool {
 }
 
 // installDevicePlatform reports "tvos" for Apple TV hardware and "ios" otherwise.
+// classicSetTopBoxUDID reports whether the identifier is the one an Apple TV
+// answers with while it sits in the classic "Remote App and Devices" pairing
+// mode: "fffc8:ab:cd:12:34:56fff". No phone or tablet prints colons, and a
+// set-top box on tvOS 26.4+ keeps advertising this form even though the classic
+// pairing it belongs to no longer completes.
+func classicSetTopBoxUDID(udid string) bool {
+	return strings.Contains(udid, ":")
+}
+
 func installDevicePlatform(productType, productName string) string {
 	product := strings.ToLower(strings.TrimSpace(productType))
 	name := strings.ToLower(strings.TrimSpace(productName))
@@ -797,6 +806,14 @@ func detectNetworkDevices(listTool, infoTool, pairTool string) ([]installDevice,
 			wg.Wait()
 
 			device.Paired = paired
+			if info == nil && classicSetTopBoxUDID(udid) {
+				// tvOS 26.4+ refuses the classic pairing this identifier belongs to,
+				// so it answers nothing; naming it keeps the card honest instead of
+				// showing an unknown device with a MAC address for a name.
+				device.Platform = "tvos"
+				device.ModelName = "Apple TV"
+			}
+
 			if info != nil {
 				device.Name = firstNonEmpty(info["DeviceName"], info["ProductName"], info["MarketingName"])
 				device.ProductType = info["ProductType"]

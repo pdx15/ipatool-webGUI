@@ -537,3 +537,131 @@ func TestCoreDeviceChecksListWhatDevicectlFoundInstead(t *testing.T) {
 		t.Fatalf("detail = %q", checks[1].Detail)
 	}
 }
+
+// coreDeviceJsonVersion6Properties is one Apple TV exactly as devicectl 699 wrote
+// it: the legacy blocks plus the "properties" copy, where the version is an
+// object instead of a string. Decoding that object into a string used to fail the
+// whole list, so the panel reported zero set-top boxes for an answer that
+// contained this one.
+const coreDeviceJsonVersion6Properties = `{
+  "info" : { "jsonVersion" : 6, "outcome" : "success", "version" : "699.4" },
+  "result" : {
+    "devices" : [
+      {
+        "connectionProperties" : {
+          "authenticationType" : "manualPairing",
+          "lastConnectionDate" : "2026-12-13T14:36:00.000Z",
+          "pairingState" : "paired",
+          "potentialHostnames" : [
+            "Gostinaa.coredevice.local",
+            "4A67982A-B959-5E7F-8204-09D74B2F3BB5.coredevice.local",
+            "00008150-001405441EF8401C.coredevice.local"
+          ],
+          "transportType" : "localNetwork",
+          "tunnelState" : "disconnected"
+        },
+        "deviceProperties" : {
+          "bootState" : "booted",
+          "developerModeStatus" : "enabled",
+          "name" : "Гостиная",
+          "osBuildUpdate" : "24K311",
+          "osVersionNumber" : "27.3"
+        },
+        "hardwareProperties" : {
+          "cpuType" : { "name" : "arm64e", "subType" : -2147483646, "type" : 16777228 },
+          "deviceType" : "appleTV",
+          "ecid" : 5635289669713948,
+          "marketingName" : "Apple TV 4K (4th generation)",
+          "osPlatform" : "tvOS",
+          "platform" : "tvOS",
+          "productFamily" : "appleTV",
+          "productType" : "AppleTV18,1",
+          "reality" : "physical",
+          "serialNumber" : "D90TVDJQMN",
+          "udid" : "00008150-001405441EF8401C"
+        },
+        "identifier" : "4A67982A-B959-5E7F-8204-09D74B2F3BB5",
+        "properties" : {
+          "connection" : {
+            "lastConnectionDate" : 818865360,
+            "pairingState" : "paired",
+            "state" : "disconnected",
+            "transportType" : "localNetwork"
+          },
+          "hardware" : {
+            "cpuCount" : { "logicalCores" : 5, "packages" : 1, "physicalCores" : 5 },
+            "cpuType" : { "subtype" : 18446744071562068000, "type" : 16777228 },
+            "deviceType" : "appleTV",
+            "ecid" : 5635289669713948,
+            "fidelity" : "physical",
+            "marketingName" : "Apple TV 4K (4th generation)",
+            "osPlatform" : "tvOS",
+            "productFamily" : "appleTV",
+            "productType" : "AppleTV18,1",
+            "reality" : "physical",
+            "serialNumber" : "D90TVDJQMN",
+            "udid" : "00008150-001405441EF8401C"
+          },
+          "software" : {
+            "osBuildUpdate" : { "name" : "24K311", "trainProgram" : "tvOS" },
+            "osBuildVersions" : { "buildVersion" : { "name" : "24K311" } },
+            "osVersionNumber" : {
+              "components" : [27, 3, 0, 0, 0],
+              "originalComponentsCount" : 2,
+              "stringValue" : "27.3"
+            }
+          },
+          "state" : { "bootState" : "booted", "name" : "Гостиная" }
+        },
+        "propertyDisplayNames" : null,
+        "visibilityClass" : "default"
+      }
+    ]
+  }
+}`
+
+func TestParseDevicectlDevicesReadsTheVersionObjectOfJsonVersion6(t *testing.T) {
+	devices, err := parseDevicectlDevices([]byte(coreDeviceJsonVersion6Properties))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+
+	if len(devices) != 1 {
+		t.Fatalf("devices = %+v", devices)
+	}
+
+	device := devices[0]
+
+	if device.UDID != "00008150-001405441EF8401C" {
+		t.Fatalf("udid = %q", device.UDID)
+	}
+
+	if device.ProductVersion != "27.3" {
+		t.Fatalf("version = %q", device.ProductVersion)
+	}
+
+	if device.Name != "Гостиная" || device.ModelName != "Apple TV 4K (4th generation)" {
+		t.Fatalf("device = %+v", device)
+	}
+}
+
+// A version written in a shape nobody expected must not cost the device: an
+// Apple TV with no version is still an Apple TV.
+func TestDevicectlVersionSurvivesAnUnknownShape(t *testing.T) {
+	raw := `{"result":{"devices":[{"connectionProperties":{"pairingState":"paired"},
+		"deviceProperties":{"name":"Гостиная","osVersionNumber":{"unexpected":true}},
+		"hardwareProperties":{"deviceType":"appleTV","udid":"00008150-001405441EF8401C"}}]}}`
+
+	devices, err := parseDevicectlDevices([]byte(raw))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+
+	if len(devices) != 1 || devices[0].UDID != "00008150-001405441EF8401C" {
+		t.Fatalf("devices = %+v", devices)
+	}
+
+	if devices[0].ProductVersion != "" {
+		t.Fatalf("version = %q", devices[0].ProductVersion)
+	}
+}

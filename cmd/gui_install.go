@@ -727,7 +727,7 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 	coreDevices, coreDeviceErr := listCoreDeviceDevices()
 	devices = append(devices, coreDevices...)
 
-	devices = mergeInstallDevices(devices)
+	devices = dropClassicSetTopBoxPhantoms(mergeInstallDevices(devices))
 
 	networkSupport := networkSupportTools(networkListErr)
 	coreDeviceAvailable := len(coreDevices) > 0 || coreDeviceErr == ""
@@ -760,6 +760,39 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 			"error":     coreDeviceErr,
 		},
 	})
+}
+
+// dropClassicSetTopBoxPhantoms removes the identifier a set-top box advertises
+// while it waits in pairing mode, once CoreDevice already lists the box itself.
+// The two entries carry different identifiers, so merging cannot collapse them,
+// and the classic one is a dead end on tvOS 26.4+: clicking it can only produce
+// "Pairing is not possible over this connection", because the pairing it belongs
+// to no longer completes. CoreDevice paired the box already, so the phantom is
+// dropped instead of offered.
+func dropClassicSetTopBoxPhantoms(devices []installDevice) []installDevice {
+	coreDeviceSetTopBox := false
+
+	for _, device := range devices {
+		if device.CoreDevice && strings.EqualFold(strings.TrimSpace(device.Platform), "tvos") {
+			coreDeviceSetTopBox = true
+
+			break
+		}
+	}
+
+	if !coreDeviceSetTopBox {
+		return devices
+	}
+
+	kept := make([]installDevice, 0, len(devices))
+
+	for _, device := range devices {
+		if device.CoreDevice || !classicSetTopBoxUDID(device.UDID) {
+			kept = append(kept, device)
+		}
+	}
+
+	return kept
 }
 
 // mergeInstallDevices collapses the same phone listed twice - once by the mux,
