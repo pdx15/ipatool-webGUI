@@ -163,7 +163,11 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      - **Older macOS without Xcode, and Windows:** this is the classic route -
        **Pair** runs `idevicepair -w`, and the PIN goes into the input field (on
        Windows, into the console window that opens; the ready-made command for
-       the `tools` folder is shown next to it).
+       the `tools` folder is shown next to it). It works on TVs up to **tvOS
+       26.4**: from 26.4 on, Apple dropped both the classic pairing and the old
+       install protocol, so the TV announces itself over RemotePairing only, and
+       only CoreDevice speaks that. A TV on tvOS 26.4 or newer pairs with neither
+       Windows nor an older macOS - that needs a Mac with CoreDevice.
      - After that the install works like on an iPhone: pick the device and press
        **Install**.
 

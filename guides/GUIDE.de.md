@@ -86,7 +86,7 @@ Die grafische Oberfläche (GUI) für **ipatool** erlaubt es, ganz ohne Kommandoz
 - **Ladestand:** Die Gerätekarte zeigt 🔋 mit Prozent und ob das Gerät am Ladegerät hängt; ein Gerät, das nie geantwortet hat, hat einfach keine Akkuzeile.
 - **Apple TV / tvOS:** Der Fernseher hat keinen USB-Anschluss und wird über das Netz gekoppelt. Auf dem Apple TV: Einstellungen → Fernbedienungen und Geräte → Fernbedienungs-App und Geräte öffnen und diesen Bildschirm offen lassen — dort erscheint ein Code.
   - **macOS mit CoreDevice** (neuere Systeme): Der Fernseher erscheint von selbst in der Liste, mit dem Badge „Xcode“. **Koppeln** drücken und den Code vom Bildschirm eingeben.
-  - **Ältere macOS ohne Xcode und Windows:** Hier gilt der klassische Weg — **Koppeln** startet `idevicepair -w`, die PIN wird im Eingabefeld eingegeben (unter Windows im geöffneten Konsolenfenster; der fertige Befehl für den Ordner `tools` steht daneben).
+  - **Ältere macOS ohne Xcode und Windows:** Hier gilt der klassische Weg — **Koppeln** startet `idevicepair -w`, die PIN wird im Eingabefeld eingegeben (unter Windows im geöffneten Konsolenfenster; der fertige Befehl für den Ordner `tools` steht daneben). Das gilt für Fernseher bis **tvOS 26.4**: ab 26.4 hat Apple sowohl das klassische Koppeln als auch das alte Installationsprotokoll entfernt — der Fernseher meldet sich nur noch über RemotePairing, und das beherrscht allein CoreDevice. Ein Fernseher mit tvOS 26.4 oder neuer lässt sich weder von Windows noch von einem älteren macOS koppeln, dafür braucht es einen Mac mit CoreDevice.
   - Danach läuft die Installation wie beim iPhone: Gerät auswählen und **Installieren** drücken.
 
 ## 11. Entwicklermodus

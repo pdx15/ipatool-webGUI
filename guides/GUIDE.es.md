@@ -86,7 +86,7 @@ La interfaz gráfica (GUI) de **ipatool** permite buscar, licenciar y descargar 
 - **La tarjeta muestra la batería:** 🔋 con el porcentaje y si está enchufado o con batería; un dispositivo que nunca respondió simplemente no tiene esa línea.
 - **Apple TV / tvOS:** el televisor no tiene USB, así que se empareja por red. En el Apple TV abre Ajustes → Mandos y dispositivos → App y dispositivos de control remoto y deja esa pantalla abierta: en ella aparecerá un código.
   - **macOS con CoreDevice** (sistemas nuevos): el televisor aparece solo en la lista, con la etiqueta «Xcode». Pulsa **Emparejar** e introduce el código de la pantalla.
-  - **macOS antiguo sin Xcode y Windows:** el camino es el clásico — **Emparejar** ejecuta `idevicepair -w` y el PIN se escribe en el campo (en Windows, en la ventana de consola que se abre; el comando listo para la carpeta `tools` se muestra al lado).
+  - **macOS antiguo sin Xcode y Windows:** el camino es el clásico — **Emparejar** ejecuta `idevicepair -w` y el PIN se escribe en el campo (en Windows, en la ventana de consola que se abre; el comando listo para la carpeta `tools` se muestra al lado). Esto vale para televisores hasta **tvOS 26.4**: desde 26.4 Apple quitó tanto el emparejamiento clásico como el protocolo de instalación antiguo — el televisor solo se anuncia por RemotePairing, y eso solo lo habla CoreDevice. Un televisor con tvOS 26.4 o posterior no se empareja ni desde Windows ni desde un macOS antiguo: hace falta un Mac con CoreDevice.
   - Después la instalación va igual que en un iPhone: elige el dispositivo y pulsa **Instalar**.
 
 ## 11. Modo desarrollador

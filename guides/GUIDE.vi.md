@@ -86,7 +86,7 @@ Giao diện đồ họa (GUI) của **ipatool** cho phép tìm kiếm, lấy gi�
 - **Thẻ thiết bị hiện mức pin:** 🔋 với phần trăm và trạng thái đang sạc hay dùng pin; thiết bị chưa từng trả lời thì không có dòng này.
 - **Apple TV / tvOS:** TV không có cổng USB nên được ghép nối qua mạng. Trên TV mở Cài đặt → Thiết bị điều khiển từ xa và thiết bị → Ứng dụng điều khiển từ xa và thiết bị và để màn hình đó mở — trên đó sẽ hiện mã.
   - **macOS có CoreDevice** (các bản mới): TV tự xuất hiện trong danh sách với nhãn «Xcode». Bấm **Ghép nối** và nhập mã trên màn hình TV.
-  - **macOS cũ không có Xcode và Windows:** dùng cách cổ điển — **Ghép nối** chạy `idevicepair -w`, PIN nhập vào ô (trên Windows là cửa sổ console vừa mở; lệnh sẵn sàng cho thư mục `tools` được hiện bên cạnh).
+  - **macOS cũ không có Xcode và Windows:** dùng cách cổ điển — **Ghép nối** chạy `idevicepair -w`, PIN nhập vào ô (trên Windows là cửa sổ console vừa mở; lệnh sẵn sàng cho thư mục `tools` được hiện bên cạnh). Cách này dùng được với TV tới **tvOS 26.4**: từ 26.4 Apple đã bỏ cả cách ghép nối cổ điển lẫn giao thức cài đặt cũ — TV chỉ tự quảng bá qua RemotePairing, và chỉ CoreDevice hiểu được nó. TV chạy tvOS 26.4 trở lên không ghép nối được từ Windows hay từ macOS cũ: cần một máy Mac có CoreDevice.
   - Sau đó cài đặt giống như trên iPhone: chọn thiết bị và bấm **Cài đặt**.
 
 ## 11. Chế độ nhà phát triển
