@@ -452,13 +452,19 @@ type pairJob struct {
 	Wireless   bool   `json:"wireless"`
 	// Console marks a Windows job whose PIN is typed into a console window: the
 	// browser cannot feed idevicepair there, so the GUI only follows the window.
-	Console   bool   `json:"console,omitempty"`
-	Command   string `json:"command,omitempty"`
-	Status    string `json:"status"` // "pairing", "pin_required", "console", "completed", "error", "cancelled"
-	Message   string `json:"message,omitempty"`
-	Log       string `json:"log,omitempty"`
-	Error     string `json:"error,omitempty"`
-	CreatedAt int64  `json:"createdAt"`
+	Console bool   `json:"console,omitempty"`
+	Command string `json:"command,omitempty"`
+	Status  string `json:"status"` // "pairing", "pin_required", "console", "completed", "error", "cancelled"
+	Message string `json:"message,omitempty"`
+	Log     string `json:"log,omitempty"`
+	Error   string `json:"error,omitempty"`
+	// A failure the table knows is sent twice: as the Russian sentence above,
+	// and as the locale key plus the code, which is what the page translates.
+	ErrorKey       string `json:"errorKey,omitempty"`
+	ErrorCode      int    `json:"errorCode,omitempty"`
+	ErrorName      string `json:"errorName,omitempty"`
+	ErrorAdviceKey string `json:"errorAdviceKey,omitempty"`
+	CreatedAt      int64  `json:"createdAt"`
 
 	stdin  io.WriteCloser
 	cancel context.CancelFunc
@@ -616,28 +622,7 @@ func summarizePairError(log string, runErr error) string {
 // wireless is the classic Apple TV dialog, the one that runs to the end and then
 // stops on a code whose way out is known.
 func summarizePairErrorFor(log string, runErr error, wireless bool) string {
-	for _, line := range strings.Split(log, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "ERROR:") {
-			continue
-		}
-		// The tool prints a sentence for the five codes it knows and a bare
-		// number for the rest. The number still says what happened.
-		if code, ok := pairErrorNumber(line); ok {
-			if text := describeLockdownError(code, wireless); text != "" {
-				return text
-			}
-		}
-
-		return line
-	}
-	if line := lastLogLine(log); line != "" {
-		return line
-	}
-	if runErr != nil {
-		return runErr.Error()
-	}
-	return "pairing failed"
+	return describePairError(log, runErr, wireless).Text
 }
 
 // errWirelessPairingUnsupported is returned when wireless pairing is requested on
@@ -736,8 +721,13 @@ func startPairJobWithTool(caps pairToolInfo, udid, deviceName string, wireless b
 				j.Status = "cancelled"
 				j.Message = "Сопряжение отменено"
 			default:
+				failure := describePairError(log, runErr, wireless)
 				j.Status = "error"
-				j.Error = summarizePairErrorFor(log, runErr, wireless)
+				j.Error = failure.Text
+				j.ErrorKey = failure.Key
+				j.ErrorCode = failure.Code
+				j.ErrorName = failure.Name
+				j.ErrorAdviceKey = failure.AdviceKey
 			}
 
 			paired = j.Status == "completed"

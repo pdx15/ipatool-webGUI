@@ -5368,6 +5368,38 @@ function setPairModalStatus(text, isError) {
   status.classList.toggle('is_error', !!isError);
 }
 
+// A pairing failure the backend recognises arrives twice: as a locale key with
+// the device's error code, and as a finished sentence in job.error. The key is
+// what gets shown, so the message follows the interface language; job.error is
+// the fallback for a page that does not know the key yet.
+function pairJobErrorText(job) {
+  const fallback = (job && job.error) || batchText('install_pair_failed');
+  if (!job || !job.errorKey || !job.errorCode) return fallback;
+
+  const sentence = batchText(job.errorKey);
+  if (sentence === job.errorKey) return fallback;
+
+  const detail = batchText('pair_err_code_detail', {
+    code: job.errorCode,
+    name: job.errorName || ''
+  });
+  // Chinese and Japanese open the parenthetical with a full-width bracket, which
+  // carries its own spacing; a space in front of it reads as a typo.
+  const glue = /^[\u3000-\u303f\uff00-\uffef]/.test(detail) ? '' : ' ';
+
+  let text = sentence + glue + detail;
+
+  if (job.errorAdviceKey) {
+    const advice = batchText(job.errorAdviceKey);
+    // After a full-width stop Chinese and Japanese start the next sentence
+    // without a space, too.
+    const gap = /[\u3002\uff01\uff1f]$/.test(detail) ? '' : ' ';
+    if (advice !== job.errorAdviceKey) text += gap + advice;
+  }
+
+  return text;
+}
+
 function setPairLog(text) {
   const log = document.getElementById('pair-modal-log');
   const details = document.getElementById('pair-modal-log-details');
@@ -5574,7 +5606,7 @@ function pollPairJob() {
       if (job.status === 'error' || job.status === 'cancelled') {
         clearInterval(installState.pairPollTimer);
         installState.pairPollTimer = null;
-        setPairModalStatus(job.error || batchText('install_pair_failed'), true);
+        setPairModalStatus(pairJobErrorText(job), true);
         return;
       }
 
