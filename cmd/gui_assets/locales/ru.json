@@ -617,6 +617,20 @@
     "pair_err_fmip_protected": "Устройство под защитой «Локатора»: сопряжение заблокировано",
     "pair_err_mc_protected": "Устройство ограничено профилем управления (MDM): сопряжение заблокировано",
     "pair_err_mc_challenge_required": "Для сопряжения нужно подтверждение профиля управления (MDM)",
-    "pair_err_unknown_error": "Устройство вернуло ошибку без описания"
+    "pair_err_unknown_error": "Устройство вернуло ошибку без описания",
+    "pair_msg_waiting_device": "Ожидание устройства…",
+    "pair_msg_enter_pin": "Введите PIN, показанный на устройстве",
+    "pair_msg_pin_sent": "PIN отправлен, ожидание ответа устройства…",
+    "pair_msg_success": "Сопряжение выполнено",
+    "pair_msg_cancelled": "Сопряжение отменено",
+    "pair_msg_console_pin": "Введите PIN с экрана Apple TV в открывшемся окне консоли",
+    "pair_msg_enter_code_tv": "Введите код, показанный на Apple TV",
+    "pair_err_timeout": "Истекло время ожидания сопряжения",
+    "pair_err_console_closed": "Окно idevicepair закрылось: {error}. Если PIN не подошёл, запустите сопряжение ещё раз.",
+    "pair_err_failed": "Сопряжение не удалось",
+    "pair_err_manual_console": "На Windows PIN читается с клавиатуры консоли, поэтому сопряжение Apple TV запускается вручную.",
+    "pair_err_no_job": "Задание сопряжения не найдено — запустите сопряжение заново",
+    "pair_err_no_pin_input": "Сопряжение уже не ждёт PIN",
+    "pair_err_pin_send": "Не удалось передать PIN: {error}"
   }
 }

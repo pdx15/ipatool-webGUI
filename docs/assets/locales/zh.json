@@ -620,6 +620,20 @@
     "pair_err_fmip_protected": "设备受“查找”保护：无法配对",
     "pair_err_mc_protected": "设备受 MDM 描述文件管理：无法配对",
     "pair_err_mc_challenge_required": "配对需要 MDM 描述文件的确认",
-    "pair_err_unknown_error": "设备返回了没有说明的错误"
+    "pair_err_unknown_error": "设备返回了没有说明的错误",
+    "pair_msg_waiting_device": "正在等待设备…",
+    "pair_msg_enter_pin": "请输入设备上显示的 PIN",
+    "pair_msg_pin_sent": "PIN 已发送，正在等待设备响应…",
+    "pair_msg_success": "配对已完成",
+    "pair_msg_cancelled": "配对已取消",
+    "pair_msg_console_pin": "请在打开的终端窗口中输入 Apple TV 屏幕上显示的 PIN",
+    "pair_msg_enter_code_tv": "请输入 Apple TV 上显示的代码",
+    "pair_err_timeout": "配对超时",
+    "pair_err_console_closed": "idevicepair 窗口已关闭：{error}。如果 PIN 不正确，请重新开始配对。",
+    "pair_err_failed": "配对失败",
+    "pair_err_manual_console": "在 Windows 上，PIN 直接从终端键盘读取，因此 Apple TV 配对需要手动启动。",
+    "pair_err_no_job": "找不到配对任务——请重新开始配对",
+    "pair_err_no_pin_input": "配对已不再等待 PIN",
+    "pair_err_pin_send": "无法传递 PIN：{error}"
   }
 }

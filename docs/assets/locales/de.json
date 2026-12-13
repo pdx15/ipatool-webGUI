@@ -620,6 +620,20 @@
     "pair_err_fmip_protected": "Das Gerät ist durch „Wo ist?“ geschützt: Kopplung gesperrt",
     "pair_err_mc_protected": "Das Gerät wird durch ein MDM-Profil verwaltet: Kopplung gesperrt",
     "pair_err_mc_challenge_required": "Die Kopplung braucht eine Bestätigung des MDM-Profils",
-    "pair_err_unknown_error": "Das Gerät hat einen Fehler ohne Beschreibung zurückgegeben"
+    "pair_err_unknown_error": "Das Gerät hat einen Fehler ohne Beschreibung zurückgegeben",
+    "pair_msg_waiting_device": "Warte auf das Gerät…",
+    "pair_msg_enter_pin": "Gib den auf dem Gerät angezeigten PIN ein",
+    "pair_msg_pin_sent": "PIN gesendet, warte auf das Gerät…",
+    "pair_msg_success": "Kopplung abgeschlossen",
+    "pair_msg_cancelled": "Kopplung abgebrochen",
+    "pair_msg_console_pin": "Gib den PIN vom Apple-TV-Bildschirm im geöffneten Konsolenfenster ein",
+    "pair_msg_enter_code_tv": "Gib den auf dem Apple TV angezeigten Code ein",
+    "pair_err_timeout": "Zeitüberschreitung beim Koppeln",
+    "pair_err_console_closed": "Das idevicepair-Fenster wurde geschlossen: {error}. Falls der PIN nicht stimmte, starte die Kopplung erneut.",
+    "pair_err_failed": "Kopplung fehlgeschlagen",
+    "pair_err_manual_console": "Unter Windows liest idevicepair den PIN direkt von der Tastatur der Konsole, deshalb wird die Apple-TV-Kopplung von Hand gestartet.",
+    "pair_err_no_job": "Der Kopplungsvorgang ist weg — starte die Kopplung erneut",
+    "pair_err_no_pin_input": "Die Kopplung wartet nicht mehr auf einen PIN",
+    "pair_err_pin_send": "Der PIN konnte nicht übergeben werden: {error}"
   }
 }

@@ -458,12 +458,16 @@ type pairJob struct {
 	Message string `json:"message,omitempty"`
 	Log     string `json:"log,omitempty"`
 	Error   string `json:"error,omitempty"`
-	// A failure the table knows is sent twice: as the Russian sentence above,
-	// and as the locale key plus the code, which is what the page translates.
+	// Everything the dialog says is sent twice: as the Russian sentence above,
+	// and as a locale key, which is what the page translates. A device failure
+	// adds the code and the protocol name behind it, and - for the classic Apple
+	// TV dialog - the key of the sentence that names the route that works.
+	MessageKey     string `json:"messageKey,omitempty"`
 	ErrorKey       string `json:"errorKey,omitempty"`
 	ErrorCode      int    `json:"errorCode,omitempty"`
 	ErrorName      string `json:"errorName,omitempty"`
 	ErrorAdviceKey string `json:"errorAdviceKey,omitempty"`
+	ErrorParam     string `json:"errorParam,omitempty"`
 	CreatedAt      int64  `json:"createdAt"`
 
 	stdin  io.WriteCloser
@@ -535,15 +539,15 @@ func (t *pairJobTracker) writePin(id, pin string) error {
 
 	job, ok := t.jobs[id]
 	if !ok {
-		return errors.New("pairing job not found")
+		return newPairPinError(pairErrNoJobKey, "")
 	}
 	if job.stdin == nil {
-		return errors.New("pairing job is not accepting a PIN")
+		return newPairPinError(pairErrNoPINInputKey, "")
 	}
 	if _, err := job.stdin.Write([]byte(pin + "\n")); err != nil {
-		return fmt.Errorf("failed to send the PIN: %w", err)
+		return newPairPinError(pairErrPINSendKey, err.Error())
 	}
-	job.Message = "PIN отправлен, ожидание ответа устройства…"
+	job.setMessage(pairMsgPINSentKey)
 	return nil
 }
 
@@ -586,7 +590,7 @@ func (w *pairLogWriter) Write(p []byte) (int, error) {
 		j.Log = log
 		if prompt && j.Status == "pairing" {
 			j.Status = "pin_required"
-			j.Message = "Введите PIN, показанный на устройстве"
+			j.setMessage(pairMsgEnterPINKey)
 		}
 		if lastLine != "" && j.Status == "pairing" {
 			j.Message = lastLine
@@ -684,11 +688,11 @@ func startPairJobWithTool(caps pairToolInfo, udid, deviceName string, wireless b
 		DeviceName: deviceName,
 		Wireless:   wireless,
 		Status:     "pairing",
-		Message:    "Ожидание устройства…",
 		CreatedAt:  time.Now().Unix(),
 		stdin:      stdin,
 		cancel:     cancel,
 	}
+	job.setMessage(pairMsgWaitingDeviceKey)
 	writer.jobID = job.ID
 	pairJobs.add(job)
 
@@ -708,18 +712,18 @@ func startPairJobWithTool(caps pairToolInfo, udid, deviceName string, wireless b
 			switch {
 			case strings.Contains(log, "SUCCESS"):
 				j.Status = "completed"
-				j.Message = "Сопряжение выполнено"
-				j.Error = ""
+				j.clearError()
+				j.setMessage(pairMsgSuccessKey)
 			case runErr == nil:
 				j.Status = "completed"
-				j.Message = "Сопряжение выполнено"
-				j.Error = ""
+				j.clearError()
+				j.setMessage(pairMsgSuccessKey)
 			case errors.Is(ctx.Err(), context.DeadlineExceeded):
 				j.Status = "error"
-				j.Error = "истекло время ожидания сопряжения"
+				j.setError(pairErrTimeoutKey, "")
 			case errors.Is(ctx.Err(), context.Canceled):
 				j.Status = "cancelled"
-				j.Message = "Сопряжение отменено"
+				j.setMessage(pairMsgCancelledKey)
 			default:
 				failure := describePairError(log, runErr, wireless)
 				j.Status = "error"
@@ -763,10 +767,10 @@ func startConsolePairJob(caps pairToolInfo, udid, deviceName string) (*pairJob, 
 		Console:    true,
 		Command:    manualPairCommand(caps.Path, udid),
 		Status:     "console",
-		Message:    "Введите PIN с экрана Apple TV в открывшемся окне консоли",
 		CreatedAt:  time.Now().Unix(),
 		cancel:     func() { _ = process.Kill() },
 	}
+	job.setMessage(pairMsgConsolePINKey)
 	pairJobs.add(job)
 
 	go func() {
@@ -777,14 +781,14 @@ func startConsolePairJob(caps pairToolInfo, udid, deviceName string) (*pairJob, 
 			switch {
 			case runErr == nil:
 				j.Status = "completed"
-				j.Message = "Сопряжение выполнено"
-				j.Error = ""
+				j.clearError()
+				j.setMessage(pairMsgSuccessKey)
 			case errors.Is(runErr, errPairConsoleStopped):
 				j.Status = "cancelled"
-				j.Message = "Сопряжение отменено"
+				j.setMessage(pairMsgCancelledKey)
 			default:
 				j.Status = "error"
-				j.Error = "Окно idevicepair закрылось: " + runErr.Error() + ". Если PIN не подошёл, запустите сопряжение ещё раз."
+				j.setError(pairErrConsoleClosedKey, runErr.Error())
 			}
 		})
 
@@ -938,7 +942,8 @@ func handleAPIInstallPair(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &unsupported) {
 			jsonResponse(w, http.StatusConflict, map[string]interface{}{
 				"success":       false,
-				"message":       "На Windows PIN читается с клавиатуры консоли, поэтому сопряжение Apple TV запускается вручную.",
+				"message":       pairText(pairErrManualConsoleKey, ""),
+				"messageKey":    pairErrManualConsoleKey,
 				"manualCommand": unsupported.command,
 			})
 			return
@@ -982,7 +987,17 @@ func handleAPIInstallPairPin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := pairJobs.writePin(strings.TrimSpace(req.JobID), cleaned.String()); err != nil {
-		jsonError(w, http.StatusConflict, err.Error())
+		payload := map[string]interface{}{"success": false, "message": err.Error()}
+
+		// The page shows the sentence by its key; the text stays for anything
+		// reading the API on its own.
+		var pinErr pairPinError
+		if errors.As(err, &pinErr) {
+			payload["messageKey"] = pinErr.Key
+			payload["messageParam"] = pinErr.Param
+		}
+
+		jsonResponse(w, http.StatusConflict, payload)
 		return
 	}
 

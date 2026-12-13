@@ -620,6 +620,20 @@
     "pair_err_fmip_protected": "The device is protected by Find My: pairing is blocked",
     "pair_err_mc_protected": "The device is managed by an MDM profile: pairing is blocked",
     "pair_err_mc_challenge_required": "Pairing needs a confirmation from the MDM profile",
-    "pair_err_unknown_error": "The device returned an error without a description"
+    "pair_err_unknown_error": "The device returned an error without a description",
+    "pair_msg_waiting_device": "Waiting for the device…",
+    "pair_msg_enter_pin": "Enter the PIN shown on the device",
+    "pair_msg_pin_sent": "PIN sent, waiting for the device…",
+    "pair_msg_success": "Pairing done",
+    "pair_msg_cancelled": "Pairing cancelled",
+    "pair_msg_console_pin": "Type the PIN from the Apple TV screen into the console window that opened",
+    "pair_msg_enter_code_tv": "Enter the code shown on the Apple TV",
+    "pair_err_timeout": "Pairing timed out",
+    "pair_err_console_closed": "The idevicepair window closed: {error}. If the PIN did not match, start the pairing again.",
+    "pair_err_failed": "Pairing failed",
+    "pair_err_manual_console": "On Windows the PIN is read straight from the console keyboard, so Apple TV pairing is started by hand.",
+    "pair_err_no_job": "The pairing job is gone — start the pairing again",
+    "pair_err_no_pin_input": "The pairing is no longer waiting for a PIN",
+    "pair_err_pin_send": "Could not deliver the PIN: {error}"
   }
 }

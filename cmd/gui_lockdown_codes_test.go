@@ -158,6 +158,11 @@ func TestPairErrorKeysExistInEveryLocale(t *testing.T) {
 	for _, phrase := range lockdownErrorPhrases {
 		keys[phrase.Key] = true
 	}
+	// The dialog's own sentences - statuses and the failures that are not a
+	// device answer - are translated the same way.
+	for key := range pairTexts {
+		keys[key] = true
+	}
 
 	for _, code := range index.Languages {
 		doc := readLocaleDocument(t, root, "gui_assets", localesDirName, code)
@@ -172,6 +177,11 @@ func TestPairErrorKeysExistInEveryLocale(t *testing.T) {
 	for code, phrase := range lockdownErrorPhrases {
 		if got := ru.Strings[phrase.Key]; got != phrase.Text {
 			t.Errorf("code %d: ru.json says %q, the table says %q", code, got, phrase.Text)
+		}
+	}
+	for key, text := range pairTexts {
+		if got := ru.Strings[key]; got != text {
+			t.Errorf("%s: ru.json says %q, the table says %q", key, got, text)
 		}
 	}
 

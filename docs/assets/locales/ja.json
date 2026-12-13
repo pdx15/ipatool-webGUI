@@ -620,6 +620,20 @@
     "pair_err_fmip_protected": "デバイスは「探す」で保護されているため、ペアリングできません",
     "pair_err_mc_protected": "デバイスは MDM プロファイルで管理されているため、ペアリングできません",
     "pair_err_mc_challenge_required": "ペアリングには MDM プロファイルの確認が必要です",
-    "pair_err_unknown_error": "デバイスが説明のないエラーを返しました"
+    "pair_err_unknown_error": "デバイスが説明のないエラーを返しました",
+    "pair_msg_waiting_device": "デバイスを待っています…",
+    "pair_msg_enter_pin": "デバイスに表示されたPINを入力してください",
+    "pair_msg_pin_sent": "PINを送信しました。デバイスの応答を待っています…",
+    "pair_msg_success": "ペアリングが完了しました",
+    "pair_msg_cancelled": "ペアリングを中止しました",
+    "pair_msg_console_pin": "開いたコンソール画面に、Apple TV の画面に出ているPINを入力してください",
+    "pair_msg_enter_code_tv": "Apple TV に表示されたコードを入力してください",
+    "pair_err_timeout": "ペアリングがタイムアウトしました",
+    "pair_err_console_closed": "idevicepair のウィンドウが閉じました: {error}。PIN が合わなかった場合は、もう一度ペアリングを実行してください。",
+    "pair_err_failed": "ペアリングに失敗しました",
+    "pair_err_manual_console": "Windows ではPINがコンソールのキーボードから直接読み取られるため、Apple TV のペアリングは手動で開始します。",
+    "pair_err_no_job": "ペアリングの処理が見つかりません。もう一度やり直してください",
+    "pair_err_no_pin_input": "ペアリングはもうPINを待っていません",
+    "pair_err_pin_send": "PINを渡せませんでした: {error}"
   }
 }

@@ -161,7 +161,7 @@ func describePairError(log string, runErr error, wireless bool) pairErrorInfo {
 		return pairErrorInfo{Text: runErr.Error()}
 	}
 
-	return pairErrorInfo{Text: "pairing failed"}
+	return pairErrorInfo{Text: pairTexts[pairErrFailedKey], Key: pairErrFailedKey}
 }
 
 // pairErrorNumber pulls the code out of the line idevicepair prints for every

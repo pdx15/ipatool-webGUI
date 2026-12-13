@@ -792,11 +792,11 @@ func startCoreDevicePairWithTool(tool devicectlTool, udid, deviceName string) (*
 		DeviceName: deviceName,
 		Wireless:   true,
 		Status:     "pin_required",
-		Message:    "Введите код, показанный на Apple TV",
 		CreatedAt:  time.Now().Unix(),
 		stdin:      stdin,
 		cancel:     cancel,
 	}
+	job.setMessage(pairMsgEnterCodeTVKey)
 	writer.jobID = job.ID
 	pairJobs.add(job)
 
@@ -814,14 +814,14 @@ func startCoreDevicePairWithTool(tool devicectlTool, udid, deviceName string) (*
 			switch {
 			case runErr == nil:
 				j.Status = "completed"
-				j.Message = "Сопряжение выполнено"
-				j.Error = ""
+				j.clearError()
+				j.setMessage(pairMsgSuccessKey)
 			case ctx.Err() == context.DeadlineExceeded:
 				j.Status = "error"
-				j.Error = "истекло время ожидания сопряжения"
+				j.setError(pairErrTimeoutKey, "")
 			case ctx.Err() == context.Canceled:
 				j.Status = "cancelled"
-				j.Message = "Сопряжение отменено"
+				j.setMessage(pairMsgCancelledKey)
 			default:
 				j.Status = "error"
 				j.Error = summarizePairError(log, runErr)

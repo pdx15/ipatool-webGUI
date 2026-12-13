@@ -620,6 +620,20 @@
     "pair_err_fmip_protected": "Thiết bị được bảo vệ bởi tính năng «Tìm»: không thể ghép nối",
     "pair_err_mc_protected": "Thiết bị bị quản lý bởi hồ sơ MDM: không thể ghép nối",
     "pair_err_mc_challenge_required": "Ghép nối cần xác nhận từ hồ sơ MDM",
-    "pair_err_unknown_error": "Thiết bị trả về lỗi không có mô tả"
+    "pair_err_unknown_error": "Thiết bị trả về lỗi không có mô tả",
+    "pair_msg_waiting_device": "Đang chờ thiết bị…",
+    "pair_msg_enter_pin": "Nhập mã PIN hiển thị trên thiết bị",
+    "pair_msg_pin_sent": "Đã gửi PIN, đang chờ thiết bị trả lời…",
+    "pair_msg_success": "Đã ghép nối xong",
+    "pair_msg_cancelled": "Đã hủy ghép nối",
+    "pair_msg_console_pin": "Nhập mã PIN trên màn hình Apple TV vào cửa sổ console vừa mở",
+    "pair_msg_enter_code_tv": "Nhập mã hiển thị trên Apple TV",
+    "pair_err_timeout": "Ghép nối đã hết thời gian chờ",
+    "pair_err_console_closed": "Cửa sổ idevicepair đã đóng: {error}. Nếu mã PIN không đúng, hãy chạy lại ghép nối.",
+    "pair_err_failed": "Ghép nối thất bại",
+    "pair_err_manual_console": "Trên Windows, PIN được đọc trực tiếp từ bàn phím của cửa sổ console, nên việc ghép nối Apple TV phải chạy thủ công.",
+    "pair_err_no_job": "Không tìm thấy tác vụ ghép nối — hãy chạy lại ghép nối",
+    "pair_err_no_pin_input": "Quá trình ghép nối không còn chờ PIN nữa",
+    "pair_err_pin_send": "Không gửi được PIN: {error}"
   }
 }

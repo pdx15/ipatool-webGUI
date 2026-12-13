@@ -5368,13 +5368,38 @@ function setPairModalStatus(text, isError) {
   status.classList.toggle('is_error', !!isError);
 }
 
+// The pairing dialog is answered in two pieces: a locale key, and the finished
+// Russian sentence the backend keeps for anything reading the API. The key wins,
+// so the dialog follows the interface language; the sentence is what an older
+// page (or a language without the key) shows. A failure that carries an inner
+// message - a tool that exited - gets it through {error}.
+function pairJobText(text, key, vars) {
+  if (key) {
+    const sentence = batchText(key, vars);
+    if (sentence !== key) return sentence;
+  }
+  return text || '';
+}
+
+function pairJobStatusText(job) {
+  if (!job) return batchText('install_pair_waiting');
+  return pairJobText(job.message, job.messageKey, { error: job.errorParam || '' }) ||
+    batchText('install_pair_waiting');
+}
+
 // A pairing failure the backend recognises arrives twice: as a locale key with
 // the device's error code, and as a finished sentence in job.error. The key is
 // what gets shown, so the message follows the interface language; job.error is
 // the fallback for a page that does not know the key yet.
 function pairJobErrorText(job) {
   const fallback = (job && job.error) || batchText('install_pair_failed');
-  if (!job || !job.errorKey || !job.errorCode) return fallback;
+  if (!job || !job.errorKey) return fallback;
+
+  // A failure with no code behind it (a timeout, a closed console window) is a
+  // plain sentence.
+  if (!job.errorCode) {
+    return pairJobText(job.error, job.errorKey, { error: job.errorParam || '' }) || fallback;
+  }
 
   const sentence = batchText(job.errorKey);
   if (sentence === job.errorKey) return fallback;
@@ -5540,10 +5565,18 @@ async function startPairing() {
         if (manualCommand) manualCommand.textContent = data.manualCommand;
         if (manualBlock) manualBlock.style.display = 'flex';
         if (startBtn) startBtn.style.display = 'none';
-        setPairModalStatus(data.message || batchText('install_pair_manual_title'), true);
+        setPairModalStatus(
+          pairJobText(data.message, data.messageKey, { error: data.messageParam }) ||
+            batchText('install_pair_manual_title'),
+          true
+        );
         return;
       }
-      setPairModalStatus(data.message || batchText('install_pair_failed'), true);
+      setPairModalStatus(
+        pairJobText(data.message, data.messageKey, { error: data.messageParam }) ||
+          batchText('install_pair_failed'),
+        true
+      );
       return;
     }
 
@@ -5580,7 +5613,7 @@ function pollPairJob() {
         // Windows: idevicepair owns a console window, the PIN is typed there.
         const pinForm = document.getElementById('pair-pin-form');
         if (pinForm) pinForm.style.display = 'none';
-        setPairModalStatus(job.message || batchText('install_pair_waiting'), false);
+        setPairModalStatus(pairJobStatusText(job), false);
         return;
       }
 
@@ -5610,7 +5643,7 @@ function pollPairJob() {
         return;
       }
 
-      if (job.message) setPairModalStatus(job.message, false);
+      if (job.message || job.messageKey) setPairModalStatus(pairJobStatusText(job), false);
     } catch (err) {
       // Keep polling on a transient network error.
     }
@@ -5642,7 +5675,11 @@ async function submitPairPin(event) {
     const data = await res.json().catch(() => ({}));
     if (!data.success) {
       if (form) form.style.display = 'block';
-      setPairModalStatus(data.message || batchText('install_pair_failed'), true);
+      setPairModalStatus(
+        pairJobText(data.message, data.messageKey, { error: data.messageParam }) ||
+          batchText('install_pair_failed'),
+        true
+      );
       return;
     }
     if (input) input.value = '';

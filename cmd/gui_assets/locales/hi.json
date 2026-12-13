@@ -617,6 +617,20 @@
     "pair_err_fmip_protected": "डिवाइस “Find My” से सुरक्षित है: पेयरिंग बंद है",
     "pair_err_mc_protected": "डिवाइस MDM प्रोफ़ाइल से प्रबंधित है: पेयरिंग बंद है",
     "pair_err_mc_challenge_required": "पेयरिंग के लिए MDM प्रोफ़ाइल की पुष्टि चाहिए",
-    "pair_err_unknown_error": "डिवाइस ने बिना विवरण वाली त्रुटि लौटाई"
+    "pair_err_unknown_error": "डिवाइस ने बिना विवरण वाली त्रुटि लौटाई",
+    "pair_msg_waiting_device": "डिवाइस की प्रतीक्षा हो रही है…",
+    "pair_msg_enter_pin": "डिवाइस पर दिख रहा PIN दर्ज करें",
+    "pair_msg_pin_sent": "PIN भेज दिया गया, डिवाइस के जवाब की प्रतीक्षा…",
+    "pair_msg_success": "पेयरिंग पूरी हुई",
+    "pair_msg_cancelled": "पेयरिंग रद्द की गई",
+    "pair_msg_console_pin": "खुली कंसोल विंडो में Apple TV स्क्रीन पर दिख रहा PIN लिखें",
+    "pair_msg_enter_code_tv": "Apple TV पर दिख रहा कोड दर्ज करें",
+    "pair_err_timeout": "पेयरिंग का समय समाप्त हो गया",
+    "pair_err_console_closed": "idevicepair विंडो बंद हो गई: {error}. यदि PIN सही नहीं था, तो पेयरिंग फिर से चलाएँ।",
+    "pair_err_failed": "पेयरिंग विफल रही",
+    "pair_err_manual_console": "Windows पर PIN सीधे कंसोल के कीबोर्ड से पढ़ा जाता है, इसलिए Apple TV की पेयरिंग हाथ से शुरू की जाती है।",
+    "pair_err_no_job": "पेयरिंग कार्य नहीं मिला — पेयरिंग फिर से शुरू करें",
+    "pair_err_no_pin_input": "पेयरिंग अब PIN की प्रतीक्षा नहीं कर रही",
+    "pair_err_pin_send": "PIN नहीं भेजा जा सका: {error}"
   }
 }

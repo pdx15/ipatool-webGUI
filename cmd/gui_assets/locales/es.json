@@ -617,6 +617,20 @@
     "pair_err_fmip_protected": "El dispositivo está protegido por «Buscar»: el emparejamiento está bloqueado",
     "pair_err_mc_protected": "El dispositivo está gestionado por un perfil MDM: el emparejamiento está bloqueado",
     "pair_err_mc_challenge_required": "El emparejamiento necesita una confirmación del perfil MDM",
-    "pair_err_unknown_error": "El dispositivo devolvió un error sin descripción"
+    "pair_err_unknown_error": "El dispositivo devolvió un error sin descripción",
+    "pair_msg_waiting_device": "Esperando al dispositivo…",
+    "pair_msg_enter_pin": "Introduce el PIN que muestra el dispositivo",
+    "pair_msg_pin_sent": "PIN enviado, esperando al dispositivo…",
+    "pair_msg_success": "Emparejamiento completado",
+    "pair_msg_cancelled": "Emparejamiento cancelado",
+    "pair_msg_console_pin": "Escribe el PIN de la pantalla del Apple TV en la ventana de consola que se abrió",
+    "pair_msg_enter_code_tv": "Introduce el código que muestra el Apple TV",
+    "pair_err_timeout": "Se agotó el tiempo de emparejamiento",
+    "pair_err_console_closed": "La ventana de idevicepair se cerró: {error}. Si el PIN no era correcto, inicia el emparejamiento de nuevo.",
+    "pair_err_failed": "El emparejamiento falló",
+    "pair_err_manual_console": "En Windows el PIN se lee directamente del teclado de la consola, así que el emparejamiento del Apple TV se inicia a mano.",
+    "pair_err_no_job": "La tarea de emparejamiento ya no existe: inicia el emparejamiento de nuevo",
+    "pair_err_no_pin_input": "El emparejamiento ya no espera ningún PIN",
+    "pair_err_pin_send": "No se pudo enviar el PIN: {error}"
   }
 }
