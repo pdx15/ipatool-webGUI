@@ -264,17 +264,31 @@ func deviceListToolCandidates() []string {
 			add(path)
 		}
 	} else {
-		for _, path := range []string{
-			"/opt/homebrew/bin/idevice_id",
-			"/usr/local/bin/idevice_id",
-			"/opt/local/bin/idevice_id",
-			"/usr/bin/idevice_id",
-		} {
+		for _, path := range hostDeviceListTools() {
 			add(path)
 		}
 	}
 
 	return candidates
+}
+
+// hostDeviceListTools lists the idevice_id installs the package managers leave
+// behind. They are the fallback, not the first choice: the bundled tool is what
+// a user gets without installing anything, but it carries whatever
+// libimobiledevice the release was built with, and an older build cannot list
+// devices over the network at all. The Homebrew install is usually newer, so it
+// stays in the list behind the bundle.
+func hostDeviceListTools() []string {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+
+	return []string{
+		"/opt/homebrew/bin/idevice_id",
+		"/usr/local/bin/idevice_id",
+		"/opt/local/bin/idevice_id",
+		"/usr/bin/idevice_id",
+	}
 }
 
 func findDeviceListTool() string {

@@ -276,6 +276,12 @@ func networkDeviceUDIDs(listTool string) ([]string, string) {
 // the next candidate on the host is tried before the GUI reports "nothing
 // found" - that is the difference between "no device" and "this build cannot
 // see network devices at all".
+//
+// An empty list is not the last word either: the host's own idevice_id (Homebrew
+// keeps it in /opt/homebrew/bin) is usually newer than the one packed into the
+// release, and a newer libimobiledevice is what finds an Apple TV advertising a
+// protocol the bundled build never learned. So the next candidate gets the same
+// question, and the first answer with a device wins.
 func probeNetworkDevices(listTool string) networkListResult {
 	candidates := networkListCandidates(listTool)
 	if len(candidates) == 0 {
@@ -291,12 +297,17 @@ func probeNetworkDevices(listTool string) networkListResult {
 			Output: strings.TrimSpace(raw),
 			UDIDs:  parseDeviceUDIDList(raw),
 		}
-		if err == nil {
+		if err != nil {
+			result.Err = result.Output
+		}
+
+		if result.Err == "" && len(result.UDIDs) > 0 {
 			return result
 		}
 
-		result.Err = result.Output
-		if last.Err == "" {
+		// Keep the answer worth reporting: a tool that ran and found nothing
+		// describes the host better than a tool that failed, so it replaces it.
+		if last.Tool == "" || result.Err == "" {
 			last = result
 		}
 	}
@@ -304,9 +315,13 @@ func probeNetworkDevices(listTool string) networkListResult {
 	return last
 }
 
+// maxNetworkListTools caps how many idevice_id builds the network list tries.
+// Every candidate is a subprocess, and a host where nothing is on the air would
+// otherwise wait out the timeout several times.
+const maxNetworkListTools = 3
+
 // networkListCandidates returns the idevice_id builds worth trying for the
-// network list: the one the GUI picked first, then the other builds on the host
-// that advertise the network switch.
+// network list: the one the GUI picked first, then the other builds on the host.
 func networkListCandidates(listTool string) []string {
 	all := deviceListToolCandidates()
 	if listTool != "" {
@@ -325,13 +340,40 @@ func networkListCandidates(listTool string) []string {
 		candidates = append(candidates, tool)
 	}
 
-	// Trying every binary on the host would stall the device list, so the probe
-	// stops at the first build that runs the command successfully anyway.
-	if len(candidates) > 3 {
-		candidates = candidates[:3]
+	return limitNetworkListCandidates(candidates)
+}
+
+// limitNetworkListCandidates applies the cap without throwing away the host's
+// own idevice_id: the bundled build comes first, and cutting the list at three
+// used to drop the Homebrew one - the build most likely to understand a set-top
+// box the bundle cannot see.
+func limitNetworkListCandidates(candidates []string) []string {
+	if len(candidates) <= maxNetworkListTools {
+		return candidates
 	}
 
-	return candidates
+	kept := candidates[:maxNetworkListTools-1]
+	rest := candidates[maxNetworkListTools-1:]
+
+	for _, tool := range rest {
+		if isHomebrewDeviceListTool(tool) {
+			return append(append([]string{}, kept...), tool)
+		}
+	}
+
+	return append([]string{}, candidates[:maxNetworkListTools]...)
+}
+
+// isHomebrewDeviceListTool reports whether the path is the host's own install of
+// idevice_id rather than the one packed into the release.
+func isHomebrewDeviceListTool(path string) bool {
+	for _, prefix := range []string{"/opt/homebrew/", "/usr/local/", "/opt/local/"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // validateNetworkPairing reports whether this host is already paired with the
@@ -567,11 +609,27 @@ func lastLogLine(log string) string {
 
 // summarizePairError turns idevicepair output into a single readable line.
 func summarizePairError(log string, runErr error) string {
+	return summarizePairErrorFor(log, runErr, false)
+}
+
+// summarizePairErrorFor is summarizePairError with the pairing route at hand:
+// wireless is the classic Apple TV dialog, the one that runs to the end and then
+// stops on a code whose way out is known.
+func summarizePairErrorFor(log string, runErr error, wireless bool) string {
 	for _, line := range strings.Split(log, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "ERROR:") {
-			return line
+		if !strings.HasPrefix(line, "ERROR:") {
+			continue
 		}
+		// The tool prints a sentence for the five codes it knows and a bare
+		// number for the rest. The number still says what happened.
+		if code, ok := pairErrorNumber(line); ok {
+			if text := describeLockdownError(code, wireless); text != "" {
+				return text
+			}
+		}
+
+		return line
 	}
 	if line := lastLogLine(log); line != "" {
 		return line
@@ -679,7 +737,7 @@ func startPairJobWithTool(caps pairToolInfo, udid, deviceName string, wireless b
 				j.Message = "Сопряжение отменено"
 			default:
 				j.Status = "error"
-				j.Error = summarizePairError(log, runErr)
+				j.Error = summarizePairErrorFor(log, runErr, wireless)
 			}
 
 			paired = j.Status == "completed"
