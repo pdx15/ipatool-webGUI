@@ -577,7 +577,6 @@
     "permissions_check_tools_exec": "Công cụ có quyền chạy",
     "permissions_check_quarantine": "Không còn thuộc tính cách ly của macOS",
     "permissions_check_workdir": "Thư mục chương trình ghi được",
-    "netmuxd_reason_plist_unreadable": "netmuxd không đọc được kho ghép nối của macOS — hệ thống chỉ cấp nó cho CoreDevice. Tìm kiếm qua Wi-Fi bằng netmuxd trên hệ thống này sẽ không hoạt động: CoreDevice (devicectl) mới là thứ tìm ra thiết bị.",
     "demo_banner": "CHẾ ĐỘ DEMO · Chỉ dùng dữ liệu mẫu, ứng dụng thật không được tải xuống ·",
     "demo_github_link": "ipatool webGUI trên GitHub →",
     "demo_github_title": "ipatool webGUI trên GitHub: mã nguồn, bản dựng và tài liệu"

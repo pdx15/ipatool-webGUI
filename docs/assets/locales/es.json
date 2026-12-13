@@ -577,7 +577,6 @@
     "permissions_check_tools_exec": "Las herramientas son ejecutables",
     "permissions_check_quarantine": "Cuarentena de macOS retirada",
     "permissions_check_workdir": "La carpeta del programa admite escritura",
-    "netmuxd_reason_plist_unreadable": "netmuxd no puede leer el almacén de emparejamientos de macOS: el sistema solo se lo entrega a CoreDevice. La búsqueda por Wi-Fi con netmuxd no funcionará en este sistema; quien encuentra los dispositivos es CoreDevice (devicectl).",
     "demo_banner": "MODO DEMO · Solo datos de muestra, no se descargan apps reales ·",
     "demo_github_link": "ipatool webGUI en GitHub →",
     "demo_github_title": "ipatool webGUI en GitHub: código fuente, compilaciones y documentación"

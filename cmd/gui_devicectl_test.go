@@ -537,18 +537,3 @@ func TestCoreDeviceChecksListWhatDevicectlFoundInstead(t *testing.T) {
 		t.Fatalf("detail = %q", checks[1].Detail)
 	}
 }
-
-// netmuxd cannot open the macOS pairing store, and no permission fix changes
-// that: the flag lets the panel say so instead of printing a Rust backtrace.
-func TestNetmuxdPairingStorePanicIsRecognised(t *testing.T) {
-	log := `thread 'main' (5104160) panicked at src/pairing_file.rs:112:46:
-Plist storage is unreadable!!: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }`
-
-	if !netmuxdPairingStoreUnreadable(log) {
-		t.Fatal("the panic was not recognised")
-	}
-
-	if netmuxdPairingStoreUnreadable("Listening on 127.0.0.1:27016\nAdding network device abc") {
-		t.Fatal("a healthy log was flagged")
-	}
-}

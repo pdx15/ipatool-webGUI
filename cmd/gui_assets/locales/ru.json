@@ -576,7 +576,6 @@
     "permissions_check_tools_present": "Инструменты на месте",
     "permissions_check_tools_exec": "У инструментов есть право на запуск",
     "permissions_check_quarantine": "Карантин macOS снят",
-    "permissions_check_workdir": "Папка программы доступна для записи",
-    "netmuxd_reason_plist_unreadable": "netmuxd не может прочитать хранилище сопряжений macOS — система не отдаёт его никому, кроме CoreDevice. Поиск по Wi-Fi через netmuxd на этой системе не заработает: приставку и телефон ищет CoreDevice (devicectl)."
+    "permissions_check_workdir": "Папка программы доступна для записи"
   }
 }

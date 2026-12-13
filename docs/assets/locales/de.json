@@ -577,7 +577,6 @@
     "permissions_check_tools_exec": "Werkzeuge sind ausführbar",
     "permissions_check_quarantine": "macOS-Quarantäne ist aufgehoben",
     "permissions_check_workdir": "Der Programmordner ist beschreibbar",
-    "netmuxd_reason_plist_unreadable": "netmuxd kann den Pairing-Speicher von macOS nicht lesen – das System gibt ihn nur an CoreDevice heraus. Die Wi-Fi-Suche über netmuxd funktioniert auf diesem System nicht: CoreDevice (devicectl) findet die Geräte.",
     "demo_banner": "DEMO-MODUS · Nur Testdaten, es werden keine echten Apps geladen ·",
     "demo_github_link": "ipatool webGUI auf GitHub →",
     "demo_github_title": "ipatool webGUI auf GitHub: Quellcode, Builds und Dokumentation"

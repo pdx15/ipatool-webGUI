@@ -576,7 +576,6 @@
     "permissions_check_tools_present": "Đủ công cụ",
     "permissions_check_tools_exec": "Công cụ có quyền chạy",
     "permissions_check_quarantine": "Không còn thuộc tính cách ly của macOS",
-    "permissions_check_workdir": "Thư mục chương trình ghi được",
-    "netmuxd_reason_plist_unreadable": "netmuxd không đọc được kho ghép nối của macOS — hệ thống chỉ cấp nó cho CoreDevice. Tìm kiếm qua Wi-Fi bằng netmuxd trên hệ thống này sẽ không hoạt động: CoreDevice (devicectl) mới là thứ tìm ra thiết bị."
+    "permissions_check_workdir": "Thư mục chương trình ghi được"
   }
 }

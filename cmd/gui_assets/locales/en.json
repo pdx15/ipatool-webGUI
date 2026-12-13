@@ -576,7 +576,6 @@
     "permissions_check_tools_present": "Tools are in place",
     "permissions_check_tools_exec": "Tools are executable",
     "permissions_check_quarantine": "macOS quarantine is clear",
-    "permissions_check_workdir": "The program folder is writable",
-    "netmuxd_reason_plist_unreadable": "netmuxd cannot read the macOS pairing store — the system hands it to CoreDevice only. The Wi-Fi search through netmuxd will not work on this system: CoreDevice (devicectl) finds the devices instead."
+    "permissions_check_workdir": "The program folder is writable"
   }
 }
