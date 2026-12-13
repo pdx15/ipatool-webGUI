@@ -576,6 +576,7 @@
     "permissions_check_tools_present": "Las herramientas están presentes",
     "permissions_check_tools_exec": "Las herramientas son ejecutables",
     "permissions_check_quarantine": "Cuarentena de macOS retirada",
-    "permissions_check_workdir": "La carpeta del programa admite escritura"
+    "permissions_check_workdir": "La carpeta del programa admite escritura",
+    "netmuxd_reason_plist_unreadable": "netmuxd no puede leer el almacén de emparejamientos de macOS: el sistema solo se lo entrega a CoreDevice. La búsqueda por Wi-Fi con netmuxd no funcionará en este sistema; quien encuentra los dispositivos es CoreDevice (devicectl)."
   }
 }

@@ -576,6 +576,7 @@
     "permissions_check_tools_present": "ツールが揃っている",
     "permissions_check_tools_exec": "ツールに実行権限がある",
     "permissions_check_quarantine": "macOS の隔離属性がない",
-    "permissions_check_workdir": "プログラムのフォルダーに書き込める"
+    "permissions_check_workdir": "プログラムのフォルダーに書き込める",
+    "netmuxd_reason_plist_unreadable": "netmuxd は macOS のペアリングストアを読めません。システムは CoreDevice にしか渡しません。このシステムでは netmuxd による Wi-Fi 検索は機能しません。デバイスは CoreDevice（devicectl）が見つけます。"
   }
 }

@@ -45,8 +45,12 @@ type netmuxdStatus struct {
 	Devices []string `json:"devices,omitempty"`
 	// Service says the macOS LaunchDaemon is installed, so the shim lives
 	// outside this window and starts with the system.
-	Service bool   `json:"service,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Service bool `json:"service,omitempty"`
+	// ReasonKey names a translated explanation for a failure the raw log alone
+	// does not explain: on macOS 26 the shim panics on the pairing store and the
+	// user would otherwise read a Rust backtrace and try harder.
+	ReasonKey string `json:"reasonKey,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 var (
@@ -154,7 +158,20 @@ func netmuxdStatusNow() netmuxdStatus {
 		}
 	}
 
+	if netmuxdPairingStoreUnreadable(status.Log) {
+		status.ReasonKey = "netmuxd_reason_plist_unreadable"
+	}
+
 	return status
+}
+
+// netmuxdPairingStoreUnreadable recognises the macOS failure that no permission
+// fix repairs: the shim panics while opening the system pairing records, because
+// macOS protects that store from everything outside its own framework. Detecting
+// it turns a Rust backtrace into a sentence, and stops the panel from offering a
+// button that can only produce the same panic again.
+func netmuxdPairingStoreUnreadable(log string) bool {
+	return strings.Contains(log, "Plist storage is unreadable")
 }
 
 // netmuxdDevices returns the UDIDs from the daemon's "Adding network device

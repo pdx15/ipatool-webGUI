@@ -5204,6 +5204,15 @@ function renderWifiDebug(report) {
 
     body.appendChild(row);
 
+    // A panic on the pairing store is not a hint, it is the end of the road on
+    // macOS: say it in words instead of leaving a Rust backtrace to decode.
+    if (netmuxd.reasonKey) {
+      const reason = document.createElement('div');
+      reason.className = 'wifi-debug-verdict';
+      reason.textContent = batchText(netmuxd.reasonKey);
+      body.appendChild(reason);
+    }
+
     if (netmuxd.log) {
       const log = document.createElement('pre');
       log.className = 'wifi-debug-raw';

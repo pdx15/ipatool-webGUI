@@ -577,6 +577,7 @@
     "permissions_check_tools_exec": "टूल चलाए जा सकते हैं",
     "permissions_check_quarantine": "macOS क्वारंटीन नहीं है",
     "permissions_check_workdir": "प्रोग्राम फ़ोल्डर में लिखा जा सकता है",
+    "netmuxd_reason_plist_unreadable": "netmuxd macOS का पेयरिंग स्टोर नहीं पढ़ सकता — सिस्टम उसे केवल CoreDevice को देता है। इस सिस्टम पर netmuxd से Wi-Fi खोज काम नहीं करेगी: डिवाइस CoreDevice (devicectl) ढूँढता है।",
     "demo_banner": "डेमो मोड · केवल नमूना डेटा, कोई असली ऐप डाउनलोड नहीं होता ·",
     "demo_github_link": "GitHub पर ipatool webGUI →",
     "demo_github_title": "GitHub पर ipatool webGUI: सोर्स कोड, बिल्ड और दस्तावेज़"

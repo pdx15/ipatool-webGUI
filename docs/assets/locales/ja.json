@@ -577,6 +577,7 @@
     "permissions_check_tools_exec": "ツールに実行権限がある",
     "permissions_check_quarantine": "macOS の隔離属性がない",
     "permissions_check_workdir": "プログラムのフォルダーに書き込める",
+    "netmuxd_reason_plist_unreadable": "netmuxd は macOS のペアリングストアを読めません。システムは CoreDevice にしか渡しません。このシステムでは netmuxd による Wi-Fi 検索は機能しません。デバイスは CoreDevice（devicectl）が見つけます。",
     "demo_banner": "デモモード · サンプルデータのみ、実際のアプリはダウンロードされません ·",
     "demo_github_link": "GitHub の ipatool webGUI →",
     "demo_github_title": "GitHub の ipatool webGUI: ソースコード、ビルド、ドキュメント"

@@ -350,3 +350,205 @@ func TestCoreDeviceSectionIsMacOnly(t *testing.T) {
 		t.Fatalf("darwin: checks = %v, section = %+v", checks, section)
 	}
 }
+
+// coreDeviceJsonVersion6List is the shape devicectl 699 (jsonVersion 6) writes: the
+// deprecated hardwareProperties lost the UDID, the platform moved to osPlatform,
+// and the identifier only survives in a CoreDevice hostname.
+const coreDeviceJsonVersion6List = `{
+  "info" : {
+    "arguments" : ["devicectl", "list", "devices", "--json-output", "/tmp/x.json"],
+    "commandType" : "devicectl.list.devices",
+    "jsonVersion" : 6,
+    "outcome" : "success",
+    "version" : "699.4"
+  },
+  "result" : {
+    "devices" : [
+      {
+        "_deprecationNotice" : {
+          "deprecatedFields" : ["hardwareProperties", "deviceProperties", "connectionProperties"],
+          "message" : "The fields are deprecated and will be removed in a future release.",
+          "replacement" : "properties"
+        },
+        "capabilities" : [
+          { "featureIdentifier" : "com.apple.coredevice.feature.tags", "name" : "Modify Tags" }
+        ],
+        "connectionProperties" : {
+          "authenticationType" : "manualPairing",
+          "pairingState" : "paired",
+          "tunnelState" : "unavailable",
+          "potentialHostnames" : [
+            "D-Duo.coredevice.local",
+            "F0FC05B2-2854-5B57-8C10-06888BDCDCCB.coredevice.local",
+            "00008160-001E58101AC00036.coredevice.local"
+          ]
+        },
+        "deviceProperties" : {
+          "name" : "Dima’s Duo",
+          "osVersionNumber" : "27.3"
+        },
+        "hardwareProperties" : {
+          "deviceType" : "iPhone",
+          "ecid" : 1234567890123,
+          "osPlatform" : "iOS",
+          "productFamily" : "iPhone",
+          "productType" : "iPhone19,4",
+          "serialNumber" : "",
+          "supportedCPUTypes" : [
+            { "name" : "arm64e", "type" : 16777228 }
+          ]
+        }
+      },
+      {
+        "connectionProperties" : {
+          "pairingState" : "paired",
+          "potentialHostnames" : ["00008150-001405441EF8401C.coredevice.local"]
+        },
+        "deviceProperties" : { "name" : "Гостиная", "osVersionNumber" : "27.1" },
+        "hardwareProperties" : {
+          "deviceType" : "appleTV",
+          "osPlatform" : "tvOS",
+          "productFamily" : "AppleTV",
+          "productType" : "AppleTV18,1"
+        }
+      }
+    ]
+  }
+}`
+
+// Newer devicectl builds stopped writing hardwareProperties.udid. Without the
+// hostname fallback every entry looked unusable, and the panel told the user the
+// Apple TV was missing while its JSON sat right next to the claim.
+func TestParseDevicectlDevicesRecoversTheUDIDFromCoreDeviceHostnames(t *testing.T) {
+	devices, err := parseDevicectlDevices([]byte(coreDeviceJsonVersion6List))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+
+	if len(devices) != 1 {
+		t.Fatalf("expected the Apple TV only, got %+v", devices)
+	}
+
+	if devices[0].UDID != "00008150-001405441EF8401C" {
+		t.Fatalf("udid = %q", devices[0].UDID)
+	}
+
+	if devices[0].Name != "Гостиная" || devices[0].ProductVersion != "27.1" {
+		t.Fatalf("device = %+v", devices[0])
+	}
+
+	if !devices[0].Paired || !devices[0].CoreDevice {
+		t.Fatalf("device = %+v", devices[0])
+	}
+}
+
+// osPlatform replaced the deprecated platform key, so the set-top box has to be
+// recognised by either of them, or by the product family.
+func TestCoreDeviceRecognisesASetTopBoxByItsRenamedPlatform(t *testing.T) {
+	entry := devicectlEntry{}
+	entry.Hardware.DeviceType = "appleTV"
+	entry.Hardware.OSPlatform = "tvOS"
+
+	if !entry.isAppleTV() {
+		t.Fatal("osPlatform tvOS was not recognised")
+	}
+
+	family := devicectlEntry{}
+	family.Hardware.ProductFamily = "AppleTV"
+
+	if !family.isAppleTV() {
+		t.Fatal("productFamily AppleTV was not recognised")
+	}
+
+	phone := devicectlEntry{}
+	phone.Hardware.DeviceType = "iPhone"
+	phone.Hardware.OSPlatform = "iOS"
+	phone.Hardware.ProductFamily = "iPhone"
+
+	if phone.isAppleTV() {
+		t.Fatal("a phone was taken for a set-top box")
+	}
+}
+
+// The dump exists so a user can see what devicectl said. The boilerplate it
+// dropped is identical for every device and used to eat the whole panel.
+func TestCoreDeviceDebugDumpDropsTheBoilerplate(t *testing.T) {
+	dump := coreDeviceDebugDump(coreDeviceJsonVersion6List, coreDeviceDebugOutputLimit)
+
+	if strings.Contains(dump, "_deprecationNotice") || strings.Contains(dump, "supportedCPUTypes") {
+		t.Fatalf("boilerplate survived the dump: %s", dump[:min(len(dump), 200)])
+	}
+
+	if !strings.Contains(dump, "Гостиная") || !strings.Contains(dump, "00008150-001405441EF8401C.coredevice.local") {
+		t.Fatalf("the set-top box is missing from the dump: %s", dump)
+	}
+
+	if len(dump) >= len(coreDeviceJsonVersion6List) {
+		t.Fatalf("dump %d bytes, raw %d bytes", len(dump), len(coreDeviceJsonVersion6List))
+	}
+}
+
+// A truncated dump has to say it was truncated: a missing Apple TV must not look
+// like a device devicectl simply did not print.
+func TestCoreDeviceDebugDumpMarksItsOwnTruncation(t *testing.T) {
+	dump := coreDeviceDebugDump(coreDeviceJsonVersion6List, 64)
+
+	if !strings.HasSuffix(dump, "…") {
+		t.Fatalf("dump = %q", dump)
+	}
+}
+
+// "0 set-top boxes" next to the phone devicectl did find says where to look next.
+func TestCoreDeviceSeenDevicesListsPhonesToo(t *testing.T) {
+	seen := coreDeviceSeenDevices(coreDeviceJsonVersion6List)
+
+	if len(seen) != 2 {
+		t.Fatalf("seen = %v", seen)
+	}
+
+	if !strings.Contains(seen[0], "Dima’s Duo") || !strings.Contains(seen[0], "iPhone19,4") {
+		t.Fatalf("seen[0] = %q", seen[0])
+	}
+
+	if !strings.Contains(seen[1], "Гостиная") {
+		t.Fatalf("seen[1] = %q", seen[1])
+	}
+}
+
+// The empty-device row names what devicectl did see instead of a bare zero.
+func TestCoreDeviceChecksListWhatDevicectlFoundInstead(t *testing.T) {
+	info := coreDeviceDebug{
+		Available: true,
+		Tool:      "/usr/bin/devicectl",
+		Seen:      []string{"Dima’s Duo · iPhone19,4 · 27.3"},
+	}
+
+	checks := coreDeviceChecks(info)
+
+	if len(checks) != 2 {
+		t.Fatalf("checks = %+v", checks)
+	}
+
+	if checks[1].OK {
+		t.Fatalf("the device check passed without a set-top box: %+v", checks[1])
+	}
+
+	if !strings.Contains(checks[1].Detail, "Dima’s Duo") {
+		t.Fatalf("detail = %q", checks[1].Detail)
+	}
+}
+
+// netmuxd cannot open the macOS pairing store, and no permission fix changes
+// that: the flag lets the panel say so instead of printing a Rust backtrace.
+func TestNetmuxdPairingStorePanicIsRecognised(t *testing.T) {
+	log := `thread 'main' (5104160) panicked at src/pairing_file.rs:112:46:
+Plist storage is unreadable!!: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }`
+
+	if !netmuxdPairingStoreUnreadable(log) {
+		t.Fatal("the panic was not recognised")
+	}
+
+	if netmuxdPairingStoreUnreadable("Listening on 127.0.0.1:27016\nAdding network device abc") {
+		t.Fatal("a healthy log was flagged")
+	}
+}

@@ -577,6 +577,7 @@
     "permissions_check_tools_exec": "工具具有执行权限",
     "permissions_check_quarantine": "已解除 macOS 隔离属性",
     "permissions_check_workdir": "程序文件夹可写",
+    "netmuxd_reason_plist_unreadable": "netmuxd 无法读取 macOS 的配对存储——系统只把它交给 CoreDevice。在这台系统上通过 netmuxd 进行 Wi-Fi 搜索不会生效：设备由 CoreDevice（devicectl）来发现。",
     "demo_banner": "演示模式 · 仅使用示例数据，不会下载真实应用 ·",
     "demo_github_link": "GitHub 上的 ipatool webGUI →",
     "demo_github_title": "GitHub 上的 ipatool webGUI：源代码、构建与文档"

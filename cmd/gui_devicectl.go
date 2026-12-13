@@ -163,13 +163,20 @@ type devicectlEntry struct {
 }
 
 type devicectlHardware struct {
-	UDID        string `json:"udid"`
-	Platform    string `json:"platform"`
-	DeviceType  string `json:"deviceType"`
-	ProductType string `json:"productType"`
-	Marketing   string `json:"marketingName"`
-	Reality     string `json:"reality"`
-	Serial      string `json:"serialNumber"`
+	// UDID went away on the builds that write jsonVersion 6: the identifier
+	// survived in the CoreDevice hostname instead, which is why isAppleTV and the
+	// UDID lookup below read more than one field.
+	UDID          string      `json:"udid"`
+	ECID          json.Number `json:"ecid"`
+	Platform      string      `json:"platform"`
+	OSPlatform    string      `json:"osPlatform"`
+	ProductFamily string      `json:"productFamily"`
+	DeviceType    string      `json:"deviceType"`
+	ProductType   string      `json:"productType"`
+	Marketing     string      `json:"marketingName"`
+	Reality       string      `json:"reality"`
+	Fidelity      string      `json:"fidelity"`
+	Serial        string      `json:"serialNumber"`
 }
 
 type devicectlSoftware struct {
@@ -182,6 +189,9 @@ type devicectlConnection struct {
 	PairingState  string `json:"pairingState"`
 	TransportType string `json:"transportType"`
 	TunnelState   string `json:"tunnelState"`
+	// PotentialHostnames holds "<udid>.coredevice.local" next to the two names
+	// the framework made up, so it is the last place the UDID survives.
+	PotentialHostnames []string `json:"potentialHostnames"`
 }
 
 // hardware merges the two layouts, preferring whichever copy knows the field.
@@ -189,9 +199,11 @@ func (e devicectlEntry) hardware() devicectlHardware {
 	merged := e.Properties.Hardware
 
 	fallbacks := []string{e.Hardware.UDID, e.Hardware.Platform, e.Hardware.DeviceType,
-		e.Hardware.ProductType, e.Hardware.Marketing, e.Hardware.Reality, e.Hardware.Serial}
+		e.Hardware.ProductType, e.Hardware.Marketing, e.Hardware.Reality, e.Hardware.Serial,
+		e.Hardware.OSPlatform, e.Hardware.ProductFamily, e.Hardware.Fidelity}
 	current := []*string{&merged.UDID, &merged.Platform, &merged.DeviceType,
-		&merged.ProductType, &merged.Marketing, &merged.Reality, &merged.Serial}
+		&merged.ProductType, &merged.Marketing, &merged.Reality, &merged.Serial,
+		&merged.OSPlatform, &merged.ProductFamily, &merged.Fidelity}
 
 	for i, value := range fallbacks {
 		if *current[i] == "" {
@@ -231,6 +243,12 @@ func (e devicectlEntry) connection() devicectlConnection {
 		}
 	}
 
+	// The hostnames are a list, and they are where the UDID hides on the builds
+	// that dropped hardwareProperties.udid: dropping them here lost the device.
+	if len(merged.PotentialHostnames) == 0 {
+		merged.PotentialHostnames = e.Connection.PotentialHostnames
+	}
+
 	return merged
 }
 
@@ -240,15 +258,53 @@ func (e devicectlEntry) connection() devicectlConnection {
 func (e devicectlEntry) isAppleTV() bool {
 	hardware := e.hardware()
 
-	if strings.EqualFold(strings.TrimSpace(hardware.Platform), "tvos") {
-		return true
+	// "platform" is deprecated in favour of "osPlatform", and the release notes
+	// for Xcode 27 say the old key will go: read both, and the product family as
+	// well, because a build that drops one of them keeps the others.
+	for _, platform := range []string{hardware.Platform, hardware.OSPlatform} {
+		if strings.EqualFold(strings.TrimSpace(platform), "tvos") {
+			return true
+		}
 	}
 
-	if strings.Contains(strings.ToLower(hardware.DeviceType), "appletv") {
-		return true
+	for _, family := range []string{hardware.ProductFamily, hardware.DeviceType} {
+		lower := strings.ToLower(strings.TrimSpace(family))
+		if strings.Contains(lower, "appletv") || lower == "tvos" {
+			return true
+		}
 	}
 
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(hardware.ProductType)), "appletv")
+}
+
+// coreDeviceUDID is the identifier devicectl answers for a set-top box. Newer
+// builds stopped writing hardwareProperties.udid, so the fallbacks are not a
+// nicety: without them every entry looks unusable and the panel claims the Apple
+// TV is not there while its JSON sits right next to the claim.
+func (e devicectlEntry) coreDeviceUDID() string {
+	hardware := e.hardware()
+
+	if udid := strings.TrimSpace(hardware.UDID); udid != "" {
+		return udid
+	}
+
+	if identifier := strings.TrimSpace(e.Identifier); identifier != "" && looksLikeUDID(identifier) {
+		return identifier
+	}
+
+	// "<udid>.coredevice.local" is one of the three names the framework publishes.
+	for _, hostname := range e.connection().PotentialHostnames {
+		name := strings.TrimSuffix(strings.TrimSpace(hostname), ".coredevice.local")
+		if looksLikeUDID(name) {
+			return name
+		}
+	}
+
+	if identifier := strings.TrimSpace(e.Identifier); identifier != "" {
+		return identifier
+	}
+
+	return strings.TrimSpace(hardware.ECID.String())
 }
 
 // parseDevicectlDevices turns the JSON of "devicectl list devices" into the
@@ -295,11 +351,11 @@ func coreDevicesFromList(list devicectlDeviceList) []installDevice {
 		}
 
 		hardware := entry.hardware()
-		if hardware.Reality == "simulated" {
+		if hardware.Reality == "simulated" || hardware.Fidelity == "simulated" {
 			continue
 		}
 
-		udid := strings.TrimSpace(hardware.UDID)
+		udid := entry.coreDeviceUDID()
 		if udid == "" {
 			continue
 		}
@@ -758,11 +814,18 @@ type coreDeviceDebug struct {
 	Command    string   `json:"command,omitempty"`
 	Output     string   `json:"output,omitempty"`
 	Devices    []string `json:"devices,omitempty"`
-	Error      string   `json:"error,omitempty"`
+	// Seen lists every device devicectl returned, phones included: "0 set-top
+	// boxes" next to the iPhone it did find says where to look next.
+	Seen  []string `json:"seen,omitempty"`
+	Error string   `json:"error,omitempty"`
 }
 
-// coreDeviceDebugOutputLimit keeps the JSON dump from flooding the panel.
-const coreDeviceDebugOutputLimit = 4000
+// coreDeviceDebugOutputLimit keeps the JSON dump from flooding the panel. It is
+// generous because the dump is compacted first: devicectl spends more room on the
+// deprecation notice, the capability catalogue and the CPU tables of one device
+// than on the device itself, and the first report of a real Apple TV ran out of
+// the old limit before the set-top box was printed at all.
+const coreDeviceDebugOutputLimit = 20000
 
 // coreDeviceDebugInfo probes CoreDevice for the diagnostics panel. It reads the
 // device list afresh: a cached answer would hide the Apple TV that was just put
@@ -782,11 +845,8 @@ func coreDeviceDebugInfo() coreDeviceDebug {
 		info.Command = fetch.Tool.CommandLine() + " list devices --json-output -"
 	}
 
-	if len(fetch.Output) > coreDeviceDebugOutputLimit {
-		info.Output = fetch.Output[:coreDeviceDebugOutputLimit] + "…"
-	} else {
-		info.Output = fetch.Output
-	}
+	info.Output = coreDeviceDebugDump(fetch.Output, coreDeviceDebugOutputLimit)
+	info.Seen = coreDeviceSeenDevices(fetch.Output)
 
 	for _, device := range fetch.Devices {
 		info.Devices = append(info.Devices, coreDeviceDebugDeviceLine(device))
@@ -799,6 +859,134 @@ func coreDeviceDebugInfo() coreDeviceDebug {
 	}
 
 	return info
+}
+
+// coreDeviceDebugDump compacts devicectl's answer for the panel. The keys dropped
+// here are identical for every device and describe the same deprecation once per
+// entry; the rest is kept, because the whole point of the block is that a user can
+// see what devicectl actually said about their Apple TV.
+func coreDeviceDebugDump(raw string, limit int) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+
+	var document any
+	if err := json.Unmarshal([]byte(trimmed), &document); err != nil {
+		return truncateText(trimmed, limit)
+	}
+
+	document = stripDevicectlNoise(document)
+
+	compact, err := json.Marshal(document)
+	if err != nil {
+		return truncateText(trimmed, limit)
+	}
+
+	return truncateText(string(compact), limit)
+}
+
+// stripDevicectlNoise removes the per-device boilerplate in place.
+func stripDevicectlNoise(value any) any {
+	const (
+		noticeKey       = "_deprecationNotice"
+		capabilitiesKey = "capabilities"
+		cpuTypesKey     = "supportedCPUTypes"
+		familiesKey     = "supportedDeviceFamilies"
+	)
+
+	switch typed := value.(type) {
+	case map[string]any:
+		delete(typed, noticeKey)
+		delete(typed, capabilitiesKey)
+		delete(typed, cpuTypesKey)
+		delete(typed, familiesKey)
+
+		for key, nested := range typed {
+			typed[key] = stripDevicectlNoise(nested)
+		}
+
+		return typed
+	case []any:
+		for i := range typed {
+			typed[i] = stripDevicectlNoise(typed[i])
+		}
+
+		return typed
+	default:
+		return value
+	}
+}
+
+// truncateText cuts the dump at the limit and says so, so a missing Apple TV can
+// never be mistaken for a device that was simply not printed.
+func truncateText(text string, limit int) string {
+	if limit <= 0 || len(text) <= limit {
+		return text
+	}
+
+	return text[:limit] + "\n…"
+}
+
+// coreDeviceSeenDevices lists every entry devicectl returned, whatever the
+// platform. It is what the panel shows next to an empty set-top box list: the
+// iPhone or the Mac in that list says whether devicectl worked at all.
+func coreDeviceSeenDevices(raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+
+	start := strings.IndexByte(trimmed, '{')
+	if start < 0 {
+		return nil
+	}
+
+	trimmed = trimmed[start:]
+
+	var list devicectlDeviceList
+	if err := json.Unmarshal([]byte(trimmed), &list); err != nil {
+		if brace := strings.LastIndexByte(trimmed, '}'); brace > 0 {
+			if retry := json.Unmarshal([]byte(trimmed[:brace+1]), &list); retry != nil {
+				return nil
+			}
+		} else {
+			return nil
+		}
+	}
+
+	seen := make([]string, 0, len(list.Result.Devices))
+
+	for _, entry := range list.Result.Devices {
+		hardware := entry.hardware()
+
+		var parts []string
+
+		if name := strings.TrimSpace(entry.software().Name); name != "" {
+			parts = append(parts, name)
+		}
+
+		model := strings.TrimSpace(hardware.ProductType)
+		if model == "" {
+			model = strings.TrimSpace(hardware.DeviceType)
+		}
+
+		if model != "" {
+			parts = append(parts, model)
+		}
+
+		if version := strings.TrimSpace(entry.software().OSVersion); version != "" {
+			parts = append(parts, version)
+		}
+
+		if len(parts) == 0 {
+			continue
+		}
+
+		seen = append(seen, strings.Join(parts, " · "))
+	}
+
+	return seen
 }
 
 // coreDeviceDebugDeviceLine is one row of the panel's device list: the name the
@@ -863,6 +1051,12 @@ func coreDeviceChecks(info coreDeviceDebug) []wifiDebugCheck {
 	}
 	if len(info.Devices) == 0 {
 		deviceCheck.LabelKey = "wifi_check_coredevice_devices_empty"
+
+		// A bare "0" reads as "devicectl found nothing", which is a different
+		// problem from "devicectl found everything except the Apple TV".
+		if len(info.Seen) > 0 {
+			deviceCheck.Detail = strings.Join(info.Seen, ", ")
+		}
 	}
 
 	return []wifiDebugCheck{toolCheck, deviceCheck}
