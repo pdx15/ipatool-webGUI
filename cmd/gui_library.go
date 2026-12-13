@@ -459,7 +459,10 @@ func handleAPILibraryInstall(w http.ResponseWriter, r *http.Request) {
 	}
 
 	installer := findInstallTool()
-	if installer == "" {
+	// An Apple TV that Xcode controls is installed by devicectl, so the library
+	// works on a Mac without libimobiledevice too.
+	coreDevice := isCoreDeviceUDID(udid)
+	if installer == "" && !coreDevice {
 		jsonError(w, http.StatusServiceUnavailable,
 			"ideviceinstaller is not installed. Install libimobiledevice (e.g. on macOS: brew install libimobiledevice, on Windows: iDevice Suite / libimobiledevice Windows build) and reconnect the device.")
 		return
@@ -469,17 +472,18 @@ func handleAPILibraryInstall(w http.ResponseWriter, r *http.Request) {
 		ID:         uniqueID("install_"),
 		UDID:       udid,
 		DeviceName: strings.TrimSpace(req.DeviceName),
-		Network:    req.Network,
+		Network:    req.Network || coreDevice,
 		FileName:   filepath.Base(path),
 		FilePath:   path,
 		// The package belongs to the library, so a successful install must not
 		// delete it the way an uploaded temporary file is deleted.
-		KeepFile:  true,
-		Status:    "queued",
-		CreatedAt: time.Now().Unix(),
+		KeepFile:   true,
+		CoreDevice: coreDevice,
+		Status:     "queued",
+		CreatedAt:  time.Now().Unix(),
 	}
 	installJobs.add(job)
-	enqueueInstall(job, installer, udid, req.Network)
+	enqueueInstall(job, installer, udid, req.Network || coreDevice)
 
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"success":       true,
@@ -528,7 +532,10 @@ func handleAPILibraryInstallBatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	installer := findInstallTool()
-	if installer == "" {
+	// Same rule as a single install: devicectl replaces ideviceinstaller for a
+	// set-top box Xcode controls.
+	coreDevice := isCoreDeviceUDID(udid)
+	if installer == "" && !coreDevice {
 		jsonError(w, http.StatusServiceUnavailable,
 			"ideviceinstaller is not installed. Install libimobiledevice (e.g. on macOS: brew install libimobiledevice, on Windows: iDevice Suite / libimobiledevice Windows build) and reconnect the device.")
 		return
@@ -561,15 +568,16 @@ func handleAPILibraryInstallBatch(w http.ResponseWriter, r *http.Request) {
 			ID:         uniqueID("install_"),
 			UDID:       udid,
 			DeviceName: strings.TrimSpace(req.DeviceName),
-			Network:    req.Network,
+			Network:    req.Network || coreDevice,
 			FileName:   filepath.Base(path),
 			FilePath:   path,
 			KeepFile:   true,
+			CoreDevice: coreDevice,
 			Status:     "queued",
 			CreatedAt:  time.Now().Unix(),
 		}
 		installJobs.add(job)
-		enqueueInstall(job, installer, udid, req.Network)
+		enqueueInstall(job, installer, udid, req.Network || coreDevice)
 
 		queued = append(queued, map[string]interface{}{
 			"fileName":      filepath.Base(path),

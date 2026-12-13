@@ -583,3 +583,37 @@ func TestConsolePairJobFallsBackToTheCommandCopy(t *testing.T) {
 		t.Fatalf("command = %q", unsupported.command)
 	}
 }
+
+func TestParseDeviceUDIDListKeepsTheAppleTVPairingIdentifier(t *testing.T) {
+	// An Apple TV in "Remote App and Devices" mode answers with a MAC-style
+	// identifier. The colons used to fail looksLikeUDID and the set-top box was
+	// dropped as if the line were an error message.
+	raw := "fffc8:ab:cd:12:34:56fff\n" +
+		"00008120-000C4D5E6F708192 (Network)\n" +
+		"ERROR: Unable to retrieve device list!\n"
+
+	got := parseDeviceUDIDList(raw)
+	want := []string{"fffc8:ab:cd:12:34:56fff", "00008120-000C4D5E6F708192"}
+
+	if len(got) != len(want) {
+		t.Fatalf("parsed %v, want %v", got, want)
+	}
+
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("parsed %v, want %v", got, want)
+		}
+	}
+}
+
+func TestLooksLikeUDIDRejectsSeparatorOnlyLines(t *testing.T) {
+	for _, value := range []string{"::::::::", "--------", "::--::--"} {
+		if looksLikeUDID(value) {
+			t.Fatalf("%q must not pass as a UDID", value)
+		}
+	}
+
+	if !looksLikeUDID("fffc8:ab:cd:12:34:56fff") {
+		t.Fatal("the Apple TV pairing identifier must pass")
+	}
+}

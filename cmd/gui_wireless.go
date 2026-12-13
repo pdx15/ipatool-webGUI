@@ -228,21 +228,30 @@ func parseDeviceUDIDList(raw string) []string {
 }
 
 // looksLikeUDID accepts the forms idevice_id prints: 40 hex characters, 24 hex
-// characters, or the 25-character dashed variant. Anything else is an error line.
+// characters, the 25-character dashed variant, and the MAC-style identifier an
+// Apple TV answers with while it sits in "Remote App and Devices" pairing mode
+// ("fffc8:ab:cd:12:34:56fff"). That last form carries colons, and dropping it as
+// an error line is what kept the set-top box out of the list. Anything without a
+// run of identifier characters is still treated as an error line.
 func looksLikeUDID(value string) bool {
 	if len(value) < 8 {
 		return false
 	}
 
+	hex := 0
+
 	for _, r := range value {
 		switch {
-		case r >= '0' && r <= '9', r >= 'a' && r <= 'f', r >= 'A' && r <= 'F', r == '-':
+		case r >= '0' && r <= '9', r >= 'a' && r <= 'f', r >= 'A' && r <= 'F':
+			hex++
+		case r == '-' || r == ':':
 		default:
 			return false
 		}
 	}
 
-	return true
+	// A line of separators (":::::") is not a device.
+	return hex >= 8
 }
 
 // networkListResult is the outcome of the "idevice_id -n" call that fills the
@@ -837,6 +846,9 @@ func handleAPIInstallPair(w http.ResponseWriter, r *http.Request) {
 		UDID       string `json:"udid"`
 		DeviceName string `json:"deviceName"`
 		Wireless   bool   `json:"wireless"`
+		// CoreDevice marks an Apple TV that Xcode pairs over RemotePairing. Such
+		// a box has no lockdown record, so idevicepair cannot pair it at all.
+		CoreDevice bool `json:"coreDevice"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		jsonError(w, http.StatusBadRequest, fmt.Sprintf("invalid request body: %v", err))
@@ -849,7 +861,13 @@ func handleAPIInstallPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := startPairJob(req.UDID, strings.TrimSpace(req.DeviceName), req.Wireless)
+	var job *pairJob
+	var err error
+	if req.CoreDevice {
+		job, err = startCoreDevicePairJob(req.UDID, strings.TrimSpace(req.DeviceName))
+	} else {
+		job, err = startPairJob(req.UDID, strings.TrimSpace(req.DeviceName), req.Wireless)
+	}
 	if err != nil {
 		var unsupported errWirelessPairingUnsupported
 		if errors.As(err, &unsupported) {

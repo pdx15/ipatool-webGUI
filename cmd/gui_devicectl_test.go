@@ -1,0 +1,231 @@
+package cmd
+
+import (
+	"strings"
+	"testing"
+)
+
+// xcode26DeviceList is trimmed from a real "devicectl list devices
+// --json-output" run: one Apple TV, one iPhone and one Watch. Only the set-top
+// box may come back, because the mux already lists the phone.
+const xcode26DeviceList = `{
+  "info" : { "jsonVersion" : 4, "outcome" : "success" },
+  "result" : {
+    "devices" : [
+      {
+        "identifier" : "1A2B3C4D-0000-1111-2222-333344445555",
+        "connectionProperties" : {
+          "pairingState" : "paired",
+          "transportType" : "localNetwork",
+          "tunnelState" : "connected"
+        },
+        "deviceProperties" : {
+          "name" : "Гостиная",
+          "osVersionNumber" : "18.1"
+        },
+        "hardwareProperties" : {
+          "deviceType" : "appleTV",
+          "platform" : "tvOS",
+          "productType" : "AppleTV18,1",
+          "reality" : "physical",
+          "serialNumber" : "C02ABCDEFGH",
+          "udid" : "00008150-001405441EF8401C"
+        }
+      },
+      {
+        "identifier" : "5E6F7A8B-1111-2222-3333-444455556666",
+        "connectionProperties" : { "pairingState" : "paired", "transportType" : "wired" },
+        "deviceProperties" : { "name" : "iPhone", "osVersionNumber" : "26.1" },
+        "hardwareProperties" : {
+          "deviceType" : "iPhone",
+          "platform" : "iOS",
+          "productType" : "iPhone17,1",
+          "reality" : "physical",
+          "udid" : "00008140-001208A10184801C"
+        }
+      },
+      {
+        "identifier" : "9C8B7A6D-3333-4444-5555-666677778888",
+        "connectionProperties" : { "pairingState" : "paired" },
+        "deviceProperties" : { "name" : "Watch" },
+        "hardwareProperties" : {
+          "deviceType" : "appleWatch",
+          "platform" : "watchOS",
+          "productType" : "Watch7,5",
+          "udid" : "00008120-00010DEA0ED8C01E"
+        }
+      }
+    ]
+  }
+}`
+
+func TestParseDevicectlDevicesKeepsOnlyTheAppleTV(t *testing.T) {
+	devices, err := parseDevicectlDevices([]byte(xcode26DeviceList))
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	if len(devices) != 1 {
+		t.Fatalf("got %d devices, want 1: %+v", len(devices), devices)
+	}
+
+	device := devices[0]
+	if device.UDID != "00008150-001405441EF8401C" {
+		t.Fatalf("UDID = %q", device.UDID)
+	}
+	if device.Platform != "tvos" {
+		t.Fatalf("platform = %q, want tvos", device.Platform)
+	}
+	if !device.CoreDevice {
+		t.Fatal("a devicectl device must be marked as a CoreDevice target")
+	}
+	if !device.Paired {
+		t.Fatal("pairingState paired must be reported as paired")
+	}
+	if !device.Network || device.USB {
+		t.Fatalf("an Apple TV is a network device: network=%v usb=%v", device.Network, device.USB)
+	}
+	if device.ProductVersion != "18.1" {
+		t.Fatalf("version = %q, want 18.1", device.ProductVersion)
+	}
+	if device.Name != "Гостиная" {
+		t.Fatalf("name = %q, want the device name", device.Name)
+	}
+	if device.ModelName != "Apple TV" {
+		t.Fatalf("modelName = %q, want Apple TV", device.ModelName)
+	}
+}
+
+// Xcode 27 moved the properties under "properties" and stopped reporting
+// "reality" for iOS devices. A missing reality means a physical device.
+const xcode27DeviceList = `{
+  "info" : { "jsonVersion" : 5, "outcome" : "success" },
+  "result" : {
+    "devices" : [
+      {
+        "identifier" : "1A2B3C4D-0000-1111-2222-333344445555",
+        "properties" : {
+          "connection" : { "pairingState" : "paired", "transportType" : "localNetwork" },
+          "hardware" : {
+            "deviceType" : "appleTV",
+            "platform" : "tvOS",
+            "productType" : "AppleTV18,1",
+            "udid" : "00008150-001405441EF8401C"
+          },
+          "software" : { "name" : "Гостиная", "osVersionNumber" : "26.0" }
+        }
+      },
+      {
+        "identifier" : "ABCDEF00-0000-0000-0000-000000000000",
+        "properties" : {
+          "connection" : { "pairingState" : "paired", "transportType" : "sameMachine" },
+          "hardware" : {
+            "deviceType" : "appleTV",
+            "platform" : "tvOS",
+            "reality" : "simulated",
+            "udid" : "SIMULATED-TV"
+          }
+        }
+      }
+    ]
+  }
+}`
+
+func TestParseDevicectlDevicesReadsTheNewLayoutAndDropsSimulators(t *testing.T) {
+	devices, err := parseDevicectlDevices([]byte(xcode27DeviceList))
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	if len(devices) != 1 {
+		t.Fatalf("got %d devices, want only the physical one: %+v", len(devices), devices)
+	}
+
+	if devices[0].ProductVersion != "26.0" {
+		t.Fatalf("version = %q, want 26.0", devices[0].ProductVersion)
+	}
+	if devices[0].ModelName != "Apple TV" {
+		t.Fatalf("modelName = %q", devices[0].ModelName)
+	}
+}
+
+func TestParseDevicectlDevicesSurvivesATrailingTable(t *testing.T) {
+	raw := xcode26DeviceList + "\nName   Identifier   State\n"
+
+	devices, err := parseDevicectlDevices([]byte(raw))
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	if len(devices) != 1 || devices[0].UDID != "00008150-001405441EF8401C" {
+		t.Fatalf("got %+v", devices)
+	}
+}
+
+func TestParseDevicectlDevicesReportsGarbage(t *testing.T) {
+	if _, err := parseDevicectlDevices([]byte("xcrun: error: unable to find utility")); err == nil {
+		t.Fatal("a tool error must not look like an empty device list")
+	}
+}
+
+func TestBuildDevicectlInstallArgs(t *testing.T) {
+	got := buildDevicectlInstallArgs("00008150-001405441EF8401C", "/tmp/Smotrim.ipa")
+	want := []string{"device", "install", "app", "--device", "00008150-001405441EF8401C", "/tmp/Smotrim.ipa"}
+
+	if len(got) != len(want) {
+		t.Fatalf("args = %v, want %v", got, want)
+	}
+
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("args = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestBuildCoreDevicePairArgs(t *testing.T) {
+	got := buildCoreDevicePairArgs("00008150-001405441EF8401C")
+	want := []string{"manage", "pair", "--device", "00008150-001405441EF8401C"}
+
+	if len(got) != len(want) {
+		t.Fatalf("args = %v, want %v", got, want)
+	}
+
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("args = %v, want %v", got, want)
+		}
+	}
+}
+
+// The pairing job starts in "pin_required": the code is typed on the Mac while
+// the television shows it, so the form has to be ready without waiting for a
+// prompt devicectl may not print.
+func TestStartCoreDevicePairJobWaitsForTheCode(t *testing.T) {
+	dir := t.TempDir()
+	tool := writeFakeTool(t, dir, "devicectl", "read code\necho \"paired with $code\"\n")
+
+	t.Setenv(devicectlOverrideEnv, tool)
+
+	job, err := startCoreDevicePairJob("00008150-001405441EF8401C", "Гостиная")
+	if err != nil {
+		t.Fatalf("pairing did not start: %v", err)
+	}
+
+	if job.Status != "pin_required" {
+		t.Fatalf("status = %q, want pin_required", job.Status)
+	}
+
+	if err := pairJobs.writePin(job.ID, "123456"); err != nil {
+		t.Fatalf("failed to send the code: %v", err)
+	}
+
+	done := waitForPairStatus(t, job.ID, "completed", "error", "cancelled")
+	if done.Status != "completed" {
+		t.Fatalf("status = %q, error = %q, log = %q", done.Status, done.Error, done.Log)
+	}
+
+	if !strings.Contains(done.Log, "paired with 123456") {
+		t.Fatalf("the code never reached the tool: %q", done.Log)
+	}
+}

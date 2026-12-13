@@ -3128,6 +3128,9 @@ function deviceTransports(device) {
   const list = [];
   if (usb) list.push('USB');
   if (wireless) list.push(batchText('install_network_badge'));
+  // Xcode is the route to an Apple TV that pairs through RemotePairing: the
+  // local tools cannot see it at all, so the card says how it will be reached.
+  if (device.coreDevice) list.push('Xcode');
 
   return list;
 }
@@ -4645,7 +4648,14 @@ function renderNetmuxdNotice() {
 
   const netmuxd = installState.netmuxd || null;
   const mac = (installState.hostOS || '') === 'darwin';
-  const show = mac && !!netmuxd && !!netmuxd.available && !netmuxd.running;
+  const devices = installState.devices || [];
+  // A device the Apple service already lists over Wi-Fi is proof the shim is
+  // not needed: the banner is a hint for a list that came up empty, not a
+  // verdict about a working set-up.
+  // A set-top box that Xcode found proves nothing about the shim: it is listed by
+  // devicectl, not by the local tools.
+  const visibleOverWiFi = devices.some(dev => !dev.coreDevice && (dev.wireless !== undefined ? !!dev.wireless : !!dev.network));
+  const show = mac && !!netmuxd && !!netmuxd.available && !netmuxd.running && !visibleOverWiFi;
   notice.style.display = show ? 'flex' : 'none';
 }
 
@@ -4787,7 +4797,7 @@ function renderInstallDevices() {
           </div>
           <div class="install-device-actions">
             ${!dev.paired ? `<button type="button" class="btn btn-outline btn-sm install-pair-btn">🔗 <span>${batchEscapeHtml(batchText('install_pair_btn'))}</span></button>` : ''}
-            <button type="button" class="btn btn-outline btn-sm install-wifi-btn">📶 <span>${batchEscapeHtml(batchText('install_wifi_btn'))}</span></button>
+            ${dev.coreDevice ? '' : `<button type="button" class="btn btn-outline btn-sm install-wifi-btn">📶 <span>${batchEscapeHtml(batchText('install_wifi_btn'))}</span></button>`}
           </div>
         </div>
         <div class="install-device-side">
@@ -5369,6 +5379,10 @@ function openPairModal(udid) {
   installState.pairModalUDID = udid;
   installState.pairJobId = null;
   installState.pairConsoleJob = false;
+  // A CoreDevice Apple TV is paired by Xcode's devicectl, not by idevicepair:
+  // there is no lockdown record to write, so the tool hints do not apply.
+  const coreDevice = !!device.coreDevice;
+  installState.pairModalCoreDevice = coreDevice;
 
   const modal = document.getElementById('pair-modal');
   const deviceLabel = document.getElementById('pair-modal-device');
@@ -5383,8 +5397,8 @@ function openPairModal(udid) {
   const support = installState.network || null;
   const manual = (support && support.manualCommand) || '';
   const pairTool = support && support.pairTool ? support.pairTool : null;
-  const pairToolFound = !pairTool || pairTool.found !== false;
-  const manualOnly = !!manual && (!support || support.wirelessPairing === false);
+  const pairToolFound = coreDevice ? true : (!pairTool || pairTool.found !== false);
+  const manualOnly = coreDevice ? false : (!!manual && (!support || support.wirelessPairing === false));
 
   if (deviceLabel) {
     const label = device.modelName || device.name || device.udid;
@@ -5456,7 +5470,8 @@ async function startPairing() {
   const device = installDeviceByUDID(udid);
   // A phone on a cable is paired over USB; only a network device needs the
   // wireless flow with its PIN.
-  const wireless = !!(device && device.network && !device.paired);
+  const coreDevice = !!installState.pairModalCoreDevice;
+  const wireless = coreDevice || !!(device && device.network && !device.paired);
 
   setPairBusy(true);
   setPairModalStatus(batchText('install_pair_waiting'), false);
@@ -5469,7 +5484,8 @@ async function startPairing() {
       body: JSON.stringify({
         udid,
         deviceName: device ? (device.modelName || device.name || '') : '',
-        wireless
+        wireless,
+        coreDevice
       })
     });
     const data = await res.json().catch(() => ({}));
