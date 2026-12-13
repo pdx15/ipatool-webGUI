@@ -365,33 +365,12 @@ func buildWifiDebugReport() wifiDebugReport {
 		Detail: fmt.Sprintf("%d/%d", paired, len(result.UDIDs)),
 	})
 
-	// 6. CoreDevice. An Apple TV pairs through RemotePairing, so the whole Wi-Fi
-	// chain above says nothing about it: without devicectl the set-top box is
-	// simply not reachable, and the panel has to say that instead of leaving the
-	// user with a list that stops at the phones.
+	// 6. CoreDevice. An Apple TV on tvOS 26 pairs through RemotePairing, so the
+	// Wi-Fi chain above says nothing about it: the panel adds a section of its
+	// own instead of leaving the user with a list that stops at the phones.
 	report.CoreDevice = coreDeviceDebugInfo()
 
-	coreToolDetail := report.CoreDevice.Tool
-	if coreToolDetail == "" {
-		coreToolDetail = report.CoreDevice.Error
-	}
-
-	report.Checks = append(report.Checks, wifiDebugCheck{
-		ID:     "wifi_check_coredevice_tool",
-		OK:     report.CoreDevice.Available,
-		Detail: coreToolDetail,
-	})
-
-	coreDevices := "0"
-	if len(report.CoreDevice.Devices) > 0 {
-		coreDevices = strings.Join(report.CoreDevice.Devices, ", ")
-	}
-
-	report.Checks = append(report.Checks, wifiDebugCheck{
-		ID:     "wifi_check_coredevice_devices",
-		OK:     len(report.CoreDevice.Devices) > 0,
-		Detail: coreDevices,
-	})
+	report.Checks = append(report.Checks, coreDeviceChecks(report.CoreDevice)...)
 
 	report.Verdict = wifiDebugVerdictFor(report)
 

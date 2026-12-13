@@ -140,6 +140,8 @@
     "wifi_check_pairing": "कंप्यूटर Wi-Fi पर डिवाइस से पेयर है",
     "wifi_check_coredevice_tool": "CoreDevice (devicectl) मौजूद है",
     "wifi_check_coredevice_devices": "CoreDevice को Apple TV दिखता है",
+    "wifi_check_coredevice_tool_classic": "devicectl नहीं है — Apple TV क्लासिक पेयरिंग (idevicepair -w) से अब भी मिल सकता है",
+    "wifi_check_coredevice_devices_empty": "CoreDevice को कोई Apple TV नहीं दिख रहा — टीवी पर Remotes and Devices → Remote App and Devices खोलें",
     "wifi_debug_coredevice_log": "devicectl list devices का आउटपुट",
     "wifi_check_advert": "फ़ोन नेटवर्क पर खुद को घोषित करता है (_apple-mobdev2._tcp)",
     "wifi_check_advert_host": "घोषणा सेवा रिज़ॉल्व होती है (UDID और पोर्ट)",

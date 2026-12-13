@@ -140,6 +140,8 @@
     "wifi_check_pairing": "El equipo está emparejado con el dispositivo por Wi-Fi",
     "wifi_check_coredevice_tool": "CoreDevice (devicectl) está instalado",
     "wifi_check_coredevice_devices": "CoreDevice ve un Apple TV",
+    "wifi_check_coredevice_tool_classic": "no hay devicectl: el Apple TV sigue siendo accesible con el emparejamiento clásico (idevicepair -w)",
+    "wifi_check_coredevice_devices_empty": "CoreDevice no ve ningún Apple TV: abre Mandos y dispositivos → Remote App and Devices en el televisor",
     "wifi_debug_coredevice_log": "Salida de devicectl list devices",
     "wifi_check_advert": "El teléfono se anuncia en la red (_apple-mobdev2._tcp)",
     "wifi_check_advert_host": "El servicio anunciado se resuelve (UDID y puerto)",

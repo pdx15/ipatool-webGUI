@@ -284,3 +284,49 @@ func TestCoreDeviceDebugInfoReportsAToolThatFails(t *testing.T) {
 		t.Fatalf("error = %q, want what the tool printed", info.Error)
 	}
 }
+
+// Without devicectl the panel must not claim the Apple TV is unreachable: the
+// classic pairing path still exists, and on older macOS it is the only one.
+func TestCoreDeviceChecksPointAtClassicPairingWhenDevicectlIsMissing(t *testing.T) {
+	checks := coreDeviceChecks(coreDeviceDebug{Available: false, Error: "devicectl was not found on this Mac"})
+
+	if len(checks) != 2 {
+		t.Fatalf("got %d checks, want 2", len(checks))
+	}
+
+	if checks[0].LabelKey != "wifi_check_coredevice_tool_classic" {
+		t.Fatalf("label = %q, want the classic pairing wording", checks[0].LabelKey)
+	}
+
+	if checks[0].OK {
+		t.Fatal("a missing devicectl must not be reported as ok")
+	}
+
+	if checks[0].Detail != "devicectl was not found on this Mac" {
+		t.Fatalf("detail = %q", checks[0].Detail)
+	}
+
+	if checks[1].LabelKey != "wifi_check_coredevice_devices_empty" || checks[1].Detail != "0" {
+		t.Fatalf("device row = %+v", checks[1])
+	}
+}
+
+func TestCoreDeviceChecksSayNothingExtraWhenATVIsListed(t *testing.T) {
+	checks := coreDeviceChecks(coreDeviceDebug{
+		Available: true,
+		Tool:      "/usr/bin/devicectl",
+		Devices:   []string{"Гостиная · 00008150-001405441EF8401C · tvOS 26.0"},
+	})
+
+	if checks[0].LabelKey != "" || !checks[0].OK {
+		t.Fatalf("tool row = %+v", checks[0])
+	}
+
+	if checks[1].LabelKey != "" || !checks[1].OK {
+		t.Fatalf("device row = %+v", checks[1])
+	}
+
+	if !strings.Contains(checks[1].Detail, "00008150-001405441EF8401C") {
+		t.Fatalf("detail = %q", checks[1].Detail)
+	}
+}

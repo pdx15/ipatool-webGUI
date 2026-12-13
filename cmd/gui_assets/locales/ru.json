@@ -140,6 +140,8 @@
     "wifi_check_pairing": "Компьютер сопряжён с устройством по Wi-Fi",
     "wifi_check_coredevice_tool": "CoreDevice (devicectl) найден",
     "wifi_check_coredevice_devices": "CoreDevice видит Apple TV",
+    "wifi_check_coredevice_tool_classic": "devicectl нет — приставку можно увидеть классическим сопряжением (idevicepair -w)",
+    "wifi_check_coredevice_devices_empty": "CoreDevice не видит приставок — включите на Apple TV «Пульты и устройства → Remote App and Devices»",
     "wifi_debug_coredevice_log": "Вывод devicectl list devices",
     "wifi_check_advert": "Телефон объявляет себя в сети (_apple-mobdev2._tcp)",
     "wifi_check_advert_host": "Служба объявления резолвится (UDID и порт)",

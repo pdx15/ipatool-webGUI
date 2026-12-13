@@ -817,3 +817,39 @@ func coreDeviceDebugDeviceLine(device installDevice) string {
 
 	return strings.Join(parts, " · ")
 }
+
+// coreDeviceChecks turns the CoreDevice report into diagnostics rows. The rows
+// never say the set-top box is out of reach: without devicectl it is paired the
+// classic way, with idevicepair -w and the PIN from "Remote App and Devices",
+// which is the only route older macOS and Windows ever had.
+func coreDeviceChecks(info coreDeviceDebug) []wifiDebugCheck {
+	toolDetail := info.Tool
+	if toolDetail == "" {
+		toolDetail = info.Error
+	}
+
+	toolCheck := wifiDebugCheck{
+		ID:     "wifi_check_coredevice_tool",
+		OK:     info.Available,
+		Detail: toolDetail,
+	}
+	if !info.Available {
+		toolCheck.LabelKey = "wifi_check_coredevice_tool_classic"
+	}
+
+	devices := "0"
+	if len(info.Devices) > 0 {
+		devices = strings.Join(info.Devices, ", ")
+	}
+
+	deviceCheck := wifiDebugCheck{
+		ID:     "wifi_check_coredevice_devices",
+		OK:     len(info.Devices) > 0,
+		Detail: devices,
+	}
+	if len(info.Devices) == 0 {
+		deviceCheck.LabelKey = "wifi_check_coredevice_devices_empty"
+	}
+
+	return []wifiDebugCheck{toolCheck, deviceCheck}
+}

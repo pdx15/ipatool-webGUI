@@ -140,6 +140,8 @@
     "wifi_check_pairing": "Máy tính đã ghép đôi với thiết bị qua Wi-Fi",
     "wifi_check_coredevice_tool": "Đã tìm thấy CoreDevice (devicectl)",
     "wifi_check_coredevice_devices": "CoreDevice thấy Apple TV",
+    "wifi_check_coredevice_tool_classic": "không có devicectl — vẫn có thể thấy Apple TV bằng cách ghép nối cổ điển (idevicepair -w)",
+    "wifi_check_coredevice_devices_empty": "CoreDevice không thấy Apple TV — mở Remotes and Devices → Remote App and Devices trên tivi",
     "wifi_debug_coredevice_log": "Kết quả của devicectl list devices",
     "wifi_check_advert": "Điện thoại quảng bá chính nó trên mạng (_apple-mobdev2._tcp)",
     "wifi_check_advert_host": "Dịch vụ quảng bá phân giải được (UDID và cổng)",

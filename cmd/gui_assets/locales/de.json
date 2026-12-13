@@ -140,6 +140,8 @@
     "wifi_check_pairing": "Der Computer ist per Wi-Fi mit dem Gerät gekoppelt",
     "wifi_check_coredevice_tool": "CoreDevice (devicectl) ist vorhanden",
     "wifi_check_coredevice_devices": "CoreDevice sieht einen Apple TV",
+    "wifi_check_coredevice_tool_classic": "kein devicectl — der Apple TV ist weiterhin über klassisches Koppeln erreichbar (idevicepair -w)",
+    "wifi_check_coredevice_devices_empty": "CoreDevice sieht keinen Apple TV — auf dem Gerät Fernbedienungen und Geräte → Remote App and Devices öffnen",
     "wifi_debug_coredevice_log": "Ausgabe von devicectl list devices",
     "wifi_check_advert": "Das iPhone meldet sich im Netzwerk an (_apple-mobdev2._tcp)",
     "wifi_check_advert_host": "Die angekündigte Dienstinstanz löst auf (UDID und Port)",
