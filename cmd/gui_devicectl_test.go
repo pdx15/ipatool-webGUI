@@ -229,3 +229,58 @@ func TestStartCoreDevicePairJobWaitsForTheCode(t *testing.T) {
 		t.Fatalf("the code never reached the tool: %q", done.Log)
 	}
 }
+
+// The diagnostics panel has to tell "no Apple TV around" apart from "devicectl
+// is missing": the first needs the television put into pairing mode, the second
+// needs Xcode or a newer macOS.
+func TestCoreDeviceDebugInfoReportsTheToolAndTheSetTopBox(t *testing.T) {
+	dir := t.TempDir()
+	tool := writeFakeTool(t, dir, "devicectl", `
+out=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "--json-output" ]; then out="$arg"; fi
+  prev="$arg"
+done
+cat > "$out" <<'JSON'
+`+xcode26DeviceList+`
+JSON
+`)
+	t.Setenv(devicectlOverrideEnv, tool)
+
+	info := coreDeviceDebugInfo()
+	if !info.Available {
+		t.Fatal("devicectl was not reported as available")
+	}
+
+	if info.Tool == "" || !strings.Contains(info.Command, "list devices") {
+		t.Fatalf("tool = %q, command = %q", info.Tool, info.Command)
+	}
+
+	if len(info.Devices) != 1 {
+		t.Fatalf("devices = %v, want the Apple TV", info.Devices)
+	}
+
+	if !strings.Contains(info.Devices[0], "00008150-001405441EF8401C") {
+		t.Fatalf("device line = %q", info.Devices[0])
+	}
+
+	if info.Error != "" {
+		t.Fatalf("unexpected error: %q", info.Error)
+	}
+}
+
+func TestCoreDeviceDebugInfoReportsAToolThatFails(t *testing.T) {
+	dir := t.TempDir()
+	tool := writeFakeTool(t, dir, "devicectl", "echo 'devicectl: not authorised' >&2\nexit 1\n")
+	t.Setenv(devicectlOverrideEnv, tool)
+
+	info := coreDeviceDebugInfo()
+	if len(info.Devices) != 0 {
+		t.Fatalf("devices = %v, want none", info.Devices)
+	}
+
+	if !strings.Contains(info.Error, "not authorised") {
+		t.Fatalf("error = %q, want what the tool printed", info.Error)
+	}
+}

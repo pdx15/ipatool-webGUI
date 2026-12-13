@@ -5298,6 +5298,14 @@ function renderWifiDebug(report) {
   if (report.addressCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.addressCommand}`);
   if (report.addressOutput) raw.push(`${batchText('wifi_debug_address')}:\n${report.addressOutput}`);
   if (report.toolDebug) raw.push(`${batchText('wifi_debug_tool_log')}:\n${report.toolDebug}`);
+  // CoreDevice is a separate stack: an Apple TV is listed by devicectl, so its
+  // command and output belong in the same report rather than in a second panel.
+  if (report.coreDevice && report.coreDevice.command) {
+    raw.push(`${batchText('wifi_debug_command')}: ${report.coreDevice.command}`);
+  }
+  if (report.coreDevice && report.coreDevice.output) {
+    raw.push(`${batchText('wifi_debug_coredevice_log')}:\n${report.coreDevice.output}`);
+  }
   if (report.localList) raw.push(`${batchText('wifi_debug_local_list')}:\n${report.localList}`);
   if (Array.isArray(report.attempts) && report.attempts.length) raw.push(`${batchText('wifi_debug_attempts')}: ${report.attempts.join(', ')}`);
   if (report.listOutput) raw.push(`${batchText('wifi_debug_output')}:

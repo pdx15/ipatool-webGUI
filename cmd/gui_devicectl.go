@@ -410,37 +410,57 @@ func coreDeviceErrorMessage(entry devicectlCacheEntry) string {
 	return fmt.Sprintf("devicectl: %v", entry.err)
 }
 
+// coreDeviceFetch is the outcome of one fresh "list devices" run, including the
+// tool that answered and what it wrote: the diagnostics panel shows all three.
+type coreDeviceFetch struct {
+	Devices []installDevice
+	Tool    devicectlTool
+	Output  string
+	Err     error
+}
+
 // fetchCoreDeviceDevices walks the candidates until one of them answers with
 // JSON, and remembers the winner.
 func fetchCoreDeviceDevices() ([]installDevice, error) {
+	fetch := fetchCoreDeviceDetails()
+
+	return fetch.Devices, fetch.Err
+}
+
+// fetchCoreDeviceDetails is fetchCoreDeviceDevices with the tool and the raw
+// output kept, which is what a bug report needs.
+func fetchCoreDeviceDetails() coreDeviceFetch {
 	candidates := devicectlToolCandidates()
 	if len(candidates) == 0 {
 		if runtime.GOOS != "darwin" {
-			return nil, errDevicectlUnsupported
+			return coreDeviceFetch{Err: errDevicectlUnsupported}
 		}
 
-		return nil, errDevicectlMissing
+		return coreDeviceFetch{Err: errDevicectlMissing}
 	}
 
-	var lastErr error
+	fetch := coreDeviceFetch{}
 
 	for _, tool := range candidates {
-		devices, err := devicectlDeviceListOnce(tool)
+		devices, output, err := devicectlDeviceListOnce(tool)
 		if err == nil {
-			return devices, nil
+			return coreDeviceFetch{Devices: devices, Tool: tool, Output: output}
 		}
 
-		lastErr = err
+		fetch.Tool = tool
+		fetch.Output = output
+		fetch.Err = err
 	}
 
-	return nil, lastErr
+	return fetch
 }
 
-// devicectlDeviceListOnce runs one "list devices" and parses what it wrote.
-func devicectlDeviceListOnce(tool devicectlTool) ([]installDevice, error) {
+// devicectlDeviceListOnce runs one "list devices" and parses what it wrote. The
+// JSON comes back too, so the diagnostics can show exactly what devicectl said.
+func devicectlDeviceListOnce(tool devicectlTool) ([]installDevice, string, error) {
 	tmp, err := os.CreateTemp("", "ipatool-devicectl-*.json")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	path := tmp.Name()
@@ -456,29 +476,29 @@ func devicectlDeviceListOnce(tool devicectlTool) ([]installDevice, error) {
 	if readErr == nil && len(bytes.TrimSpace(raw)) > 0 {
 		devices, parseErr := parseDevicectlDevices(raw)
 		if parseErr == nil {
-			return devices, nil
+			return devices, string(raw), nil
 		}
 
 		if runErr != nil {
-			return nil, fmt.Errorf("%v (%s)", parseErr, firstLine(output))
+			return nil, string(raw), fmt.Errorf("%v (%s)", parseErr, firstLine(output))
 		}
 
-		return nil, parseErr
+		return nil, string(raw), parseErr
 	}
 
 	if runErr != nil {
 		if message := firstLine(output); message != "" {
-			return nil, errors.New(message)
+			return nil, output, errors.New(message)
 		}
 
-		return nil, runErr
+		return nil, output, runErr
 	}
 
 	if message := firstLine(output); message != "" {
-		return nil, errors.New(message)
+		return nil, output, errors.New(message)
 	}
 
-	return nil, errors.New("devicectl wrote no device list")
+	return nil, output, errors.New("devicectl wrote no device list")
 }
 
 // coreDeviceUDIDs answers whether a UDID belongs to a devicectl device. The
@@ -722,4 +742,78 @@ func startCoreDevicePairWithTool(tool devicectlTool, udid, deviceName string) (*
 	}()
 
 	return job, nil
+}
+
+// coreDeviceDebug is the CoreDevice section of the diagnostics panel: which
+// devicectl the GUI would use, what it answered, and which set-top boxes it can
+// see. Without it "the Apple TV is missing" looks identical to "devicectl is
+// missing", and those two have completely different fixes.
+type coreDeviceDebug struct {
+	// Available says devicectl was found on this Mac.
+	Available bool `json:"available"`
+	// Tool is the command line the GUI would run, Candidates everything it
+	// tried, in order.
+	Tool       string   `json:"tool,omitempty"`
+	Candidates []string `json:"candidates,omitempty"`
+	Command    string   `json:"command,omitempty"`
+	Output     string   `json:"output,omitempty"`
+	Devices    []string `json:"devices,omitempty"`
+	Error      string   `json:"error,omitempty"`
+}
+
+// coreDeviceDebugOutputLimit keeps the JSON dump from flooding the panel.
+const coreDeviceDebugOutputLimit = 4000
+
+// coreDeviceDebugInfo probes CoreDevice for the diagnostics panel. It reads the
+// device list afresh: a cached answer would hide the Apple TV that was just put
+// into pairing mode.
+func coreDeviceDebugInfo() coreDeviceDebug {
+	info := coreDeviceDebug{}
+
+	for _, tool := range devicectlToolCandidates() {
+		info.Candidates = append(info.Candidates, tool.CommandLine())
+	}
+
+	info.Available = len(info.Candidates) > 0
+
+	fetch := fetchCoreDeviceDetails()
+	if fetch.Tool.CommandLine() != "" {
+		info.Tool = fetch.Tool.CommandLine()
+		info.Command = fetch.Tool.CommandLine() + " list devices --json-output -"
+	}
+
+	if len(fetch.Output) > coreDeviceDebugOutputLimit {
+		info.Output = fetch.Output[:coreDeviceDebugOutputLimit] + "…"
+	} else {
+		info.Output = fetch.Output
+	}
+
+	for _, device := range fetch.Devices {
+		info.Devices = append(info.Devices, coreDeviceDebugDeviceLine(device))
+	}
+
+	if fetch.Err != nil {
+		info.Error = fetch.Err.Error()
+	} else if !info.Available {
+		info.Error = errDevicectlMissing.Error()
+	}
+
+	return info
+}
+
+// coreDeviceDebugDeviceLine is one row of the panel's device list: the name the
+// owner gave the box, its UDID and its tvOS version.
+func coreDeviceDebugDeviceLine(device installDevice) string {
+	parts := []string{}
+	if device.Name != "" {
+		parts = append(parts, device.Name)
+	}
+
+	parts = append(parts, device.UDID)
+
+	if device.ProductVersion != "" {
+		parts = append(parts, "tvOS "+device.ProductVersion)
+	}
+
+	return strings.Join(parts, " · ")
 }
