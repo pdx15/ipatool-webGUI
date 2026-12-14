@@ -29,6 +29,11 @@
         <span id="account-status-text" data-i18n="auth_checking">Проверка аккаунта...</span>
       </div>
 
+      <!-- Permission check: hidden until the first-run report finds a problem -->
+      <button id="permissions-btn" class="icon-btn permissions-nav-btn" style="display:none" title="Права на файлы" data-i18n-title="permissions_title" onclick="openPermissionsModal()">
+        <span aria-hidden="true">🔐</span>
+      </button>
+
       <!-- Theme Switcher -->
       <button id="theme-toggle" class="icon-btn" title="Toggle theme" data-i18n-title="theme_toggle_title" onclick="toggleTheme()">
         <svg id="theme-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -896,9 +901,9 @@
           </div>
 
           <div id="install-netmuxd-notice" class="install-netmuxd-notice" style="display:none">
-            <span class="install-netmuxd-notice-text" data-i18n="install_netmuxd_off_notice">Поиск по Wi-Fi выключен, поэтому iPhone на новых iOS не видны по Wi-Fi</span>
+            <span class="install-netmuxd-notice-text" data-i18n="install_netmuxd_off_notice">Не видно устройств по Wi-Fi? Включите netmuxd — он находит iPhone и Apple TV в сети</span>
             <button type="button" class="btn btn-outline btn-sm" data-action="netmuxd-start" onclick="enableNetmuxdFromInstall(this)">
-              ▶ <span data-i18n="install_netmuxd_start">Включить поиск по Wi-Fi</span>
+              ▶ <span data-i18n="install_netmuxd_notice_start">Включить netmuxd</span>
             </button>
           </div>
 
@@ -1461,6 +1466,43 @@
         </button>
         <button type="button" id="pair-start-btn" class="btn btn-primary" onclick="startPairing()">
           🔗 <span data-i18n="install_pair_start">Начать сопряжение</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-run permission check -->
+  <div id="permissions-modal" class="modal-overlay" style="display:none">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-icon">🔐</div>
+        <h3 data-i18n="permissions_title">Проверка прав</h3>
+        <p class="text-secondary" data-i18n="permissions_subtitle">Проверяем, что инструменты запускаются, а папки программы доступны для записи.</p>
+      </div>
+
+      <div class="wifi-debug-verdict" id="permissions-verdict">
+        <span data-i18n="permissions_checking">Проверяем права…</span>
+      </div>
+
+      <div id="permissions-checks"></div>
+
+      <div class="info-alert" id="permissions-commands-box" style="display:none">
+        <span class="alert-icon">💻</span>
+        <div>
+          <p data-i18n="permissions_commands_hint">Кнопка выполнит то же самое, что и эти команды — только для файлов программы:</p>
+          <pre id="permissions-commands" class="wifi-debug-raw"></pre>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" onclick="checkPermissions(false)">
+          <span data-i18n="permissions_recheck">Проверить снова</span>
+        </button>
+        <button type="button" id="permissions-close-btn" class="btn btn-outline" onclick="closePermissionsModal()">
+          <span data-i18n="close_btn">Закрыть</span>
+        </button>
+        <button type="button" id="permissions-fix-btn" class="btn btn-primary" style="display:none" onclick="fixPermissions(this)">
+          🔧 <span data-i18n="permissions_fix">Исправить права</span>
         </button>
       </div>
     </div>

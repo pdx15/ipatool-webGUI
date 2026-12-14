@@ -583,3 +583,116 @@ func TestConsolePairJobFallsBackToTheCommandCopy(t *testing.T) {
 		t.Fatalf("command = %q", unsupported.command)
 	}
 }
+
+func TestParseDeviceUDIDListKeepsTheAppleTVPairingIdentifier(t *testing.T) {
+	// An Apple TV in "Remote App and Devices" mode answers with a MAC-style
+	// identifier. The colons used to fail looksLikeUDID and the set-top box was
+	// dropped as if the line were an error message.
+	raw := "fffc8:ab:cd:12:34:56fff\n" +
+		"00008120-000C4D5E6F708192 (Network)\n" +
+		"ERROR: Unable to retrieve device list!\n"
+
+	got := parseDeviceUDIDList(raw)
+	want := []string{"fffc8:ab:cd:12:34:56fff", "00008120-000C4D5E6F708192"}
+
+	if len(got) != len(want) {
+		t.Fatalf("parsed %v, want %v", got, want)
+	}
+
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("parsed %v, want %v", got, want)
+		}
+	}
+}
+
+func TestLooksLikeUDIDRejectsSeparatorOnlyLines(t *testing.T) {
+	for _, value := range []string{"::::::::", "--------", "::--::--"} {
+		if looksLikeUDID(value) {
+			t.Fatalf("%q must not pass as a UDID", value)
+		}
+	}
+
+	if !looksLikeUDID("fffc8:ab:cd:12:34:56fff") {
+		t.Fatal("the Apple TV pairing identifier must pass")
+	}
+}
+
+// The bundled idevice_id is the first candidate, but it only sees what its own
+// libimobiledevice knows about. An empty list from it is not the last word: the
+// host's own build (Homebrew keeps one in /opt/homebrew/bin) gets asked too.
+func TestProbeNetworkDevicesAsksTheHostWhenTheBundledBuildSeesNothing(t *testing.T) {
+	dir := t.TempDir()
+	bundled := writeFakeTool(t, dir, "idevice_id_bundle", "exit 0\n")
+	host := writeFakeTool(t, dir, "idevice_id_host", "echo 00008150-001405441EF8401C\n")
+	t.Setenv("IPATOOL_IDEVICE_ID", host)
+
+	result := probeNetworkDevices(bundled)
+
+	if result.Tool != host {
+		t.Fatalf("probeNetworkDevices used %q, want the host build %q", result.Tool, host)
+	}
+	if len(result.UDIDs) != 1 || result.UDIDs[0] != "00008150-001405441EF8401C" {
+		t.Fatalf("UDIDs=%v, want the Apple TV the host build reported", result.UDIDs)
+	}
+	if result.Err != "" {
+		t.Fatalf("Err=%q, want no error", result.Err)
+	}
+}
+
+// A tool that ran and found nothing describes the host better than a tool that
+// failed, so its answer is the one the GUI reports.
+func TestProbeNetworkDevicesReportsTheSuccessfulAnswer(t *testing.T) {
+	dir := t.TempDir()
+	broken := writeFakeTool(t, dir, "idevice_id_old", "echo 'idevice_id: unrecognized option: -n'\nexit 1\n")
+	quiet := writeFakeTool(t, dir, "idevice_id_quiet", "exit 0\n")
+	t.Setenv("IPATOOL_IDEVICE_ID", quiet)
+
+	result := probeNetworkDevices(broken)
+
+	if result.Tool != quiet {
+		t.Fatalf("probeNetworkDevices used %q, want %q", result.Tool, quiet)
+	}
+	if result.Err != "" {
+		t.Fatalf("Err=%q, want the failed tool to be forgotten", result.Err)
+	}
+	if len(result.UDIDs) != 0 {
+		t.Fatalf("UDIDs=%v, want none", result.UDIDs)
+	}
+}
+
+func TestLimitNetworkListCandidatesKeepsTheHomebrewBuild(t *testing.T) {
+	bundle := "/Applications/ipatool-webGUI.app/Contents/MacOS/tools/idevice_id"
+	input := []string{bundle, "/usr/bin/idevice_id", "/opt/homebrew/bin/idevice_id", "/opt/local/bin/idevice_id"}
+
+	got := limitNetworkListCandidates(input)
+	want := []string{bundle, "/usr/bin/idevice_id", "/opt/homebrew/bin/idevice_id"}
+
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("limitNetworkListCandidates=%v, want %v", got, want)
+	}
+
+	if short := limitNetworkListCandidates(input[:2]); strings.Join(short, " ") != strings.Join(input[:2], " ") {
+		t.Fatalf("a short list was changed: %v", short)
+	}
+
+	// Nothing of the host's own to keep: the first builds are tried, as before.
+	plain := []string{"/a/idevice_id", "/b/idevice_id", "/c/idevice_id", "/d/idevice_id"}
+	if got := limitNetworkListCandidates(plain); strings.Join(got, " ") != "/a/idevice_id /b/idevice_id /c/idevice_id" {
+		t.Fatalf("limitNetworkListCandidates=%v", got)
+	}
+}
+
+func TestIsHomebrewDeviceListTool(t *testing.T) {
+	for _, path := range []string{"/opt/homebrew/bin/idevice_id", "/usr/local/bin/idevice_id", "/opt/local/bin/idevice_id"} {
+		if !isHomebrewDeviceListTool(path) {
+			t.Fatalf("%q should count as the host's own build", path)
+		}
+	}
+
+	for _, path := range []string{"", "/usr/bin/idevice_id", "/Applications/ipatool-webGUI.app/Contents/MacOS/tools/idevice_id"} {
+		if isHomebrewDeviceListTool(path) {
+			t.Fatalf("%q should not count as the host's own build", path)
+		}
+	}
+}

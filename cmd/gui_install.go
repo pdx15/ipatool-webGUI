@@ -44,6 +44,18 @@ type installDevice struct {
 	// (locked, unpaired) reports nothing and the card simply omits the line.
 	BatteryPercent int  `json:"batteryPercent,omitempty"`
 	OnPower        bool `json:"onPower,omitempty"`
+	// CoreDevice marks an Apple TV that devicectl controls. Such a set-top box
+	// pairs through RemotePairing, whose records macOS keeps behind a protection
+	// libimobiledevice cannot pass, so idevicepair/ideviceinstaller never see it:
+	// Xcode installs to it instead.
+	CoreDevice bool `json:"coreDevice,omitempty"`
+	// CoreDeviceID is the identifier CoreDevice knows the box by, which is not
+	// the UDID and not always the one the box advertises while it waits for a
+	// pairing. CoreDeviceState is devicectl's own state: "pairing" on a card that
+	// exists only because the box is advertising itself, "disconnected" for a
+	// working pairing, "unavailable" for a record the box no longer honours.
+	CoreDeviceID    string `json:"coreDeviceID,omitempty"`
+	CoreDeviceState string `json:"coreDeviceState,omitempty"`
 }
 
 // installTool describes one command required for device listing/installation.
@@ -65,6 +77,9 @@ type installJob struct {
 	// KeepFile marks a package that belongs to the user's library instead of a
 	// temporary upload, so it is not deleted after a successful install.
 	KeepFile bool `json:"-"`
+	// CoreDevice says the target is an Apple TV only Xcode can reach, so the job
+	// runs devicectl instead of ideviceinstaller.
+	CoreDevice bool `json:"coreDevice,omitempty"`
 	// QueuePosition is the 1-based place in the per-device install queue; 0
 	// means the job is running or already finished.
 	QueuePosition int     `json:"queuePosition,omitempty"`
@@ -256,17 +271,31 @@ func deviceListToolCandidates() []string {
 			add(path)
 		}
 	} else {
-		for _, path := range []string{
-			"/opt/homebrew/bin/idevice_id",
-			"/usr/local/bin/idevice_id",
-			"/opt/local/bin/idevice_id",
-			"/usr/bin/idevice_id",
-		} {
+		for _, path := range hostDeviceListTools() {
 			add(path)
 		}
 	}
 
 	return candidates
+}
+
+// hostDeviceListTools lists the idevice_id installs the package managers leave
+// behind. They are the fallback, not the first choice: the bundled tool is what
+// a user gets without installing anything, but it carries whatever
+// libimobiledevice the release was built with, and an older build cannot list
+// devices over the network at all. The Homebrew install is usually newer, so it
+// stays in the list behind the bundle.
+func hostDeviceListTools() []string {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+
+	return []string{
+		"/opt/homebrew/bin/idevice_id",
+		"/usr/local/bin/idevice_id",
+		"/opt/local/bin/idevice_id",
+		"/usr/bin/idevice_id",
+	}
 }
 
 func findDeviceListTool() string {
@@ -713,9 +742,27 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 	// the hint in the response explains why.
 	networkDevices, networkListErr := detectNetworkDevices(listTool, infoTool, pairTool)
 	devices = append(devices, networkDevices...)
-	devices = mergeInstallDevices(devices)
+
+	// An Apple TV on tvOS 26+ only pairs through RemotePairing, which the local
+	// tools cannot read, so Xcode's devicectl is asked for those separately.
+	coreDevices, coreDeviceErr := listCoreDeviceDevices()
+	devices = append(devices, coreDevices...)
+
+	// A set-top box that waits for a CoreDevice pairing may be missing from
+	// devicectl's list altogether: it only knows devices it holds a record for.
+	// The box does say so in the air, so the card that can pair it comes from
+	// there - and the phantom that named the same television is dropped with it,
+	// so one box never shows as two cards.
+	if shouldBrowsePairableSetTopBoxes(devices) {
+		if cards := pairableCoreDeviceCards(devices); len(cards) > 0 {
+			devices = append(supersedeClassicSetTopBoxPhantoms(devices, cards), cards...)
+		}
+	}
+
+	devices = dropClassicSetTopBoxPhantoms(mergeInstallDevices(devices))
 
 	networkSupport := networkSupportTools(networkListErr)
+	coreDeviceAvailable := len(coreDevices) > 0 || coreDeviceErr == ""
 
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"success": true,
@@ -734,9 +781,50 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 		"netmuxd":        netmuxdStatusNow(),
 		"infoTool":       infoTool,
 		"installTool":    installerTool,
-		"toolsAvailable": installerTool != "",
+		"toolsAvailable": installerTool != "" || coreDeviceAvailable,
 		"network":        networkSupport,
+		// devicectl is Xcode's device client: the only route to an Apple TV on
+		// tvOS 26+, and the reason an install button can be offered on a Mac
+		// without libimobiledevice.
+		"devicectl": map[string]interface{}{
+			"available": coreDeviceAvailable,
+			"devices":   len(coreDevices),
+			"error":     coreDeviceErr,
+		},
 	})
+}
+
+// dropClassicSetTopBoxPhantoms removes the identifier a set-top box advertises
+// while it waits in pairing mode, once CoreDevice already lists the box itself.
+// The two entries carry different identifiers, so merging cannot collapse them,
+// and the classic one is a dead end on tvOS 26.4+: clicking it can only produce
+// "Pairing is not possible over this connection", because the pairing it belongs
+// to no longer completes. CoreDevice paired the box already, so the phantom is
+// dropped instead of offered.
+func dropClassicSetTopBoxPhantoms(devices []installDevice) []installDevice {
+	coreDeviceSetTopBox := false
+
+	for _, device := range devices {
+		if device.CoreDevice && strings.EqualFold(strings.TrimSpace(device.Platform), "tvos") {
+			coreDeviceSetTopBox = true
+
+			break
+		}
+	}
+
+	if !coreDeviceSetTopBox {
+		return devices
+	}
+
+	kept := make([]installDevice, 0, len(devices))
+
+	for _, device := range devices {
+		if device.CoreDevice || !classicSetTopBoxUDID(device.UDID) {
+			kept = append(kept, device)
+		}
+	}
+
+	return kept
 }
 
 // mergeInstallDevices collapses the same phone listed twice - once by the mux,
@@ -763,6 +851,9 @@ func mergeInstallDevices(devices []installDevice) []installDevice {
 		base.Wireless = base.Wireless || device.Wireless
 		base.Paired = base.Paired || device.Paired
 		base.OnPower = base.OnPower || device.OnPower
+		// A set-top box that devicectl knows stays a devicectl device even when
+		// the mux happened to list it too: that is the path an install works on.
+		base.CoreDevice = base.CoreDevice || device.CoreDevice
 
 		if base.Name == "" {
 			base.Name = device.Name
@@ -840,7 +931,10 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	installer := findInstallTool()
-	if installer == "" {
+	// An Apple TV that Xcode controls needs no libimobiledevice at all: devicectl
+	// carries the pairing and the installer instead.
+	coreDevice := isCoreDeviceUDID(udid)
+	if installer == "" && !coreDevice {
 		jsonError(w, http.StatusServiceUnavailable,
 			"ideviceinstaller is not installed. Install libimobiledevice (e.g. on macOS: brew install libimobiledevice, on Windows: iDevice Suite / libimobiledevice Windows build) and reconnect the device.")
 		return
@@ -875,9 +969,10 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 		ID:         uniqueID("install_"),
 		UDID:       udid,
 		DeviceName: deviceName,
-		Network:    network,
+		Network:    network || coreDevice,
 		FileName:   filepath.Base(header.Filename),
 		FilePath:   finalPath,
+		CoreDevice: coreDevice,
 		Status:     "queued",
 		CreatedAt:  time.Now().Unix(),
 	}
@@ -885,7 +980,7 @@ func handleAPIInstallUpload(w http.ResponseWriter, r *http.Request) {
 
 	// The queue runs one install per device, so a second upload waits instead of
 	// fighting the first one for lockdownd.
-	enqueueInstall(job, installer, udid, network)
+	enqueueInstall(job, installer, udid, network || coreDevice)
 
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"success":       true,
@@ -929,6 +1024,15 @@ func installDeviceWait() time.Duration {
 // kills the process, which is what the install queue does when the user drops a
 // job that is already running.
 func executeInstallJobContext(ctx context.Context, job *installJob, installer, udid string, network bool) {
+	// An Apple TV pairs through RemotePairing, which leaves no lockdown record
+	// this host can read: ideviceinstaller would report "no device" no matter how
+	// long it waited, so Xcode installs to it instead.
+	if job.CoreDevice {
+		executeCoreDeviceInstallJob(ctx, job)
+
+		return
+	}
+
 	wireless := network || deviceAnswersOverNetwork(udid)
 
 	// A package from the library keeps the app's name, and the Windows installer

@@ -3291,3 +3291,33 @@ body {
   color: var(--text-secondary);
   line-height: 1.4;
 }
+
+/* First-run permission check. The list reuses the diagnostics rows, so only the
+   bits that differ live here. */
+.permissions-nav-btn {
+  color: var(--warning-color, #f59e0b);
+}
+
+.permissions-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.permissions-badge.is_fixed {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.permissions-badge.is_failed {
+  background: var(--warning-bg);
+  color: var(--warning-color, #f59e0b);
+}
+
+#permissions-checks {
+  margin-top: 4px;
+}

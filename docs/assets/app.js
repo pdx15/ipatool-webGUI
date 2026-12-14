@@ -23,6 +23,7 @@ const state = {
   versionsPage: null,   // current version-history page state: { ids, page, ctx }
   versionsRequestId: 0, // ignores version-history responses from a prior account/request
   isDownloading: false, // prevent double-click on download buttons
+  permissionReport: null, // last /api/permissions answer, re-rendered on language change
   completedJobIds: new Set(), // prevent duplicate toasts/handlers for same job
   purchases: {
     apps: [],            // purchase history items from /api/purchases
@@ -339,6 +340,7 @@ function applyLanguage() {
   // Re-render purchase history so table buttons/meta follow the language.
   if (typeof renderPurchases === 'function') renderPurchases();
   if (typeof renderDevmode === 'function') renderDevmode();
+  if (typeof renderPermissions === 'function' && state.permissionReport) renderPermissions(state.permissionReport, false);
   if (typeof renderInstallDevices === 'function' && (installState.devices || []).length) renderInstallDevices();
   if (typeof renderVersionsPage === 'function' && state.versionsPage) renderVersionsPage();
 
@@ -3128,6 +3130,9 @@ function deviceTransports(device) {
   const list = [];
   if (usb) list.push('USB');
   if (wireless) list.push(batchText('install_network_badge'));
+  // Xcode is the route to an Apple TV that pairs through RemotePairing: the
+  // local tools cannot see it at all, so the card says how it will be reached.
+  if (device.coreDevice) list.push('Xcode');
 
   return list;
 }
@@ -4645,7 +4650,14 @@ function renderNetmuxdNotice() {
 
   const netmuxd = installState.netmuxd || null;
   const mac = (installState.hostOS || '') === 'darwin';
-  const show = mac && !!netmuxd && !!netmuxd.available && !netmuxd.running;
+  const devices = installState.devices || [];
+  // A device the Apple service already lists over Wi-Fi is proof the shim is
+  // not needed: the banner is a hint for a list that came up empty, not a
+  // verdict about a working set-up.
+  // A set-top box that Xcode found proves nothing about the shim: it is listed by
+  // devicectl, not by the local tools.
+  const visibleOverWiFi = devices.some(dev => !dev.coreDevice && (dev.wireless !== undefined ? !!dev.wireless : !!dev.network));
+  const show = mac && !!netmuxd && !!netmuxd.available && !netmuxd.running && !visibleOverWiFi;
   notice.style.display = show ? 'flex' : 'none';
 }
 
@@ -4770,7 +4782,14 @@ function renderInstallDevices() {
       const wireless = dev.wireless !== undefined ? !!dev.wireless : !!dev.network;
       let statusBadges = '';
       if (wireless || !dev.paired) {
-        statusBadges = `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')}</span>`;
+        // A set-top box that exists only because it advertises itself has no
+        // CoreDevice record yet: "pairing needed" would read the same as a
+        // phone, while this card waits for the pairing that creates the record.
+        const waitingForCoreDevice = !dev.paired && dev.coreDevice && dev.coreDeviceState === 'pairing';
+        const badgeLabel = waitingForCoreDevice
+          ? batchText('install_pair_pending_coredevice')
+          : (dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed'));
+        statusBadges = `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${batchEscapeHtml(badgeLabel)}</span>`;
       }
 
       // The card is a full-width row now, so the identity stays on the left and
@@ -4787,7 +4806,7 @@ function renderInstallDevices() {
           </div>
           <div class="install-device-actions">
             ${!dev.paired ? `<button type="button" class="btn btn-outline btn-sm install-pair-btn">🔗 <span>${batchEscapeHtml(batchText('install_pair_btn'))}</span></button>` : ''}
-            <button type="button" class="btn btn-outline btn-sm install-wifi-btn">📶 <span>${batchEscapeHtml(batchText('install_wifi_btn'))}</span></button>
+            ${dev.coreDevice ? '' : `<button type="button" class="btn btn-outline btn-sm install-wifi-btn">📶 <span>${batchEscapeHtml(batchText('install_wifi_btn'))}</span></button>`}
           </div>
         </div>
         <div class="install-device-side">
@@ -5283,11 +5302,25 @@ function renderWifiDebug(report) {
     });
     raw.push(`${batchText('wifi_debug_advertisements')}:\n${lines.join('\n')}`);
   }
+  // A set-top box waiting for a CoreDevice pairing is advertised before
+  // devicectl knows it: this line is where it shows up first.
+  if (report.pairableCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.pairableCommand}`);
+  if (Array.isArray(report.pairable) && report.pairable.length) {
+    raw.push(`${batchText('wifi_debug_pairable')}:\n${report.pairable.join('\n')}`);
+  }
   if (report.lookupCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.lookupCommand}`);
   if (report.lookupOutput) raw.push(`${batchText('wifi_debug_resolve')}:\n${report.lookupOutput}`);
   if (report.addressCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.addressCommand}`);
   if (report.addressOutput) raw.push(`${batchText('wifi_debug_address')}:\n${report.addressOutput}`);
   if (report.toolDebug) raw.push(`${batchText('wifi_debug_tool_log')}:\n${report.toolDebug}`);
+  // CoreDevice is a separate stack: an Apple TV is listed by devicectl, so its
+  // command and output belong in the same report rather than in a second panel.
+  if (report.coreDevice && report.coreDevice.command) {
+    raw.push(`${batchText('wifi_debug_command')}: ${report.coreDevice.command}`);
+  }
+  if (report.coreDevice && report.coreDevice.output) {
+    raw.push(`${batchText('wifi_debug_coredevice_log')}:\n${report.coreDevice.output}`);
+  }
   if (report.localList) raw.push(`${batchText('wifi_debug_local_list')}:\n${report.localList}`);
   if (Array.isArray(report.attempts) && report.attempts.length) raw.push(`${batchText('wifi_debug_attempts')}: ${report.attempts.join(', ')}`);
   if (report.listOutput) raw.push(`${batchText('wifi_debug_output')}:
@@ -5348,6 +5381,63 @@ function setPairModalStatus(text, isError) {
   status.classList.toggle('is_error', !!isError);
 }
 
+// The pairing dialog is answered in two pieces: a locale key, and the finished
+// Russian sentence the backend keeps for anything reading the API. The key wins,
+// so the dialog follows the interface language; the sentence is what an older
+// page (or a language without the key) shows. A failure that carries an inner
+// message - a tool that exited - gets it through {error}.
+function pairJobText(text, key, vars) {
+  if (key) {
+    const sentence = batchText(key, vars);
+    if (sentence !== key) return sentence;
+  }
+  return text || '';
+}
+
+function pairJobStatusText(job) {
+  if (!job) return batchText('install_pair_waiting');
+  return pairJobText(job.message, job.messageKey, { error: job.errorParam || '' }) ||
+    batchText('install_pair_waiting');
+}
+
+// A pairing failure the backend recognises arrives twice: as a locale key with
+// the device's error code, and as a finished sentence in job.error. The key is
+// what gets shown, so the message follows the interface language; job.error is
+// the fallback for a page that does not know the key yet.
+function pairJobErrorText(job) {
+  const fallback = (job && job.error) || batchText('install_pair_failed');
+  if (!job || !job.errorKey) return fallback;
+
+  // A failure with no code behind it (a timeout, a closed console window) is a
+  // plain sentence.
+  if (!job.errorCode) {
+    return pairJobText(job.error, job.errorKey, { error: job.errorParam || '' }) || fallback;
+  }
+
+  const sentence = batchText(job.errorKey);
+  if (sentence === job.errorKey) return fallback;
+
+  const detail = batchText('pair_err_code_detail', {
+    code: job.errorCode,
+    name: job.errorName || ''
+  });
+  // Chinese and Japanese open the parenthetical with a full-width bracket, which
+  // carries its own spacing; a space in front of it reads as a typo.
+  const glue = /^[\u3000-\u303f\uff00-\uffef]/.test(detail) ? '' : ' ';
+
+  let text = sentence + glue + detail;
+
+  if (job.errorAdviceKey) {
+    const advice = batchText(job.errorAdviceKey);
+    // After a full-width stop Chinese and Japanese start the next sentence
+    // without a space, too.
+    const gap = /[\u3002\uff01\uff1f]$/.test(detail) ? '' : ' ';
+    if (advice !== job.errorAdviceKey) text += gap + advice;
+  }
+
+  return text;
+}
+
 function setPairLog(text) {
   const log = document.getElementById('pair-modal-log');
   const details = document.getElementById('pair-modal-log-details');
@@ -5369,6 +5459,10 @@ function openPairModal(udid) {
   installState.pairModalUDID = udid;
   installState.pairJobId = null;
   installState.pairConsoleJob = false;
+  // A CoreDevice Apple TV is paired by Xcode's devicectl, not by idevicepair:
+  // there is no lockdown record to write, so the tool hints do not apply.
+  const coreDevice = !!device.coreDevice;
+  installState.pairModalCoreDevice = coreDevice;
 
   const modal = document.getElementById('pair-modal');
   const deviceLabel = document.getElementById('pair-modal-device');
@@ -5383,8 +5477,8 @@ function openPairModal(udid) {
   const support = installState.network || null;
   const manual = (support && support.manualCommand) || '';
   const pairTool = support && support.pairTool ? support.pairTool : null;
-  const pairToolFound = !pairTool || pairTool.found !== false;
-  const manualOnly = !!manual && (!support || support.wirelessPairing === false);
+  const pairToolFound = coreDevice ? true : (!pairTool || pairTool.found !== false);
+  const manualOnly = coreDevice ? false : (!!manual && (!support || support.wirelessPairing === false));
 
   if (deviceLabel) {
     const label = device.modelName || device.name || device.udid;
@@ -5456,7 +5550,8 @@ async function startPairing() {
   const device = installDeviceByUDID(udid);
   // A phone on a cable is paired over USB; only a network device needs the
   // wireless flow with its PIN.
-  const wireless = !!(device && device.network && !device.paired);
+  const coreDevice = !!installState.pairModalCoreDevice;
+  const wireless = coreDevice || !!(device && device.network && !device.paired);
 
   setPairBusy(true);
   setPairModalStatus(batchText('install_pair_waiting'), false);
@@ -5468,8 +5563,11 @@ async function startPairing() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         udid,
-        deviceName: device ? (device.modelName || device.name || '') : '',
-        wireless
+        // The name travels with the pairing command; the model alone gives the
+        // Mac nothing to talk to when the box announces its own name.
+        deviceName: device ? (device.name || device.modelName || '') : '',
+        wireless,
+        coreDevice
       })
     });
     const data = await res.json().catch(() => ({}));
@@ -5482,10 +5580,18 @@ async function startPairing() {
         if (manualCommand) manualCommand.textContent = data.manualCommand;
         if (manualBlock) manualBlock.style.display = 'flex';
         if (startBtn) startBtn.style.display = 'none';
-        setPairModalStatus(data.message || batchText('install_pair_manual_title'), true);
+        setPairModalStatus(
+          pairJobText(data.message, data.messageKey, { error: data.messageParam }) ||
+            batchText('install_pair_manual_title'),
+          true
+        );
         return;
       }
-      setPairModalStatus(data.message || batchText('install_pair_failed'), true);
+      setPairModalStatus(
+        pairJobText(data.message, data.messageKey, { error: data.messageParam }) ||
+          batchText('install_pair_failed'),
+        true
+      );
       return;
     }
 
@@ -5522,7 +5628,7 @@ function pollPairJob() {
         // Windows: idevicepair owns a console window, the PIN is typed there.
         const pinForm = document.getElementById('pair-pin-form');
         if (pinForm) pinForm.style.display = 'none';
-        setPairModalStatus(job.message || batchText('install_pair_waiting'), false);
+        setPairModalStatus(pairJobStatusText(job), false);
         return;
       }
 
@@ -5548,11 +5654,11 @@ function pollPairJob() {
       if (job.status === 'error' || job.status === 'cancelled') {
         clearInterval(installState.pairPollTimer);
         installState.pairPollTimer = null;
-        setPairModalStatus(job.error || batchText('install_pair_failed'), true);
+        setPairModalStatus(pairJobErrorText(job), true);
         return;
       }
 
-      if (job.message) setPairModalStatus(job.message, false);
+      if (job.message || job.messageKey) setPairModalStatus(pairJobStatusText(job), false);
     } catch (err) {
       // Keep polling on a transient network error.
     }
@@ -5584,7 +5690,11 @@ async function submitPairPin(event) {
     const data = await res.json().catch(() => ({}));
     if (!data.success) {
       if (form) form.style.display = 'block';
-      setPairModalStatus(data.message || batchText('install_pair_failed'), true);
+      setPairModalStatus(
+        pairJobText(data.message, data.messageKey, { error: data.messageParam }) ||
+          batchText('install_pair_failed'),
+        true
+      );
       return;
     }
     if (input) input.value = '';
@@ -6205,6 +6315,158 @@ function initDevmode() {
 installDevlogRecorder();
 
 // ==========================================
+// First-run permission check
+// ==========================================
+// The GUI executes the helpers shipped in the tools folder and writes downloads
+// next to itself, so a missing executable bit or a macOS quarantine attribute
+// surfaces much later as "permission denied" in the middle of a download. The
+// check runs as soon as the page opens; the modal only comes up when there is
+// something to repair, and the button in the navbar reopens it on demand.
+
+async function checkPermissions(auto) {
+  const verdict = document.getElementById('permissions-verdict');
+
+  if (verdict) verdict.textContent = t('permissions_checking');
+
+  try {
+    const res = await fetch('/api/permissions', { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const report = await res.json();
+    state.permissionReport = report;
+    renderPermissions(report, auto);
+
+    // The first launch is the only moment the user is guaranteed to look: speak
+    // up when something is broken, stay quiet when it is not.
+    if (auto && report && report.needsFix) openPermissionsModal();
+
+    return report;
+  } catch (err) {
+    if (verdict) verdict.textContent = String(err.message || err);
+    if (!auto) openPermissionsModal();
+    return null;
+  }
+}
+
+function renderPermissions(report, auto) {
+  const body = document.getElementById('permissions-checks');
+  const verdict = document.getElementById('permissions-verdict');
+  const fixBtn = document.getElementById('permissions-fix-btn');
+  const commandsBox = document.getElementById('permissions-commands-box');
+  const commandsEl = document.getElementById('permissions-commands');
+  const navBtn = document.getElementById('permissions-btn');
+
+  if (!body) return;
+
+  const checks = Array.isArray(report.checks) ? report.checks : [];
+  const failing = checks.filter(check => !check.ok);
+
+  body.textContent = '';
+
+  checks.forEach(check => {
+    const row = document.createElement('div');
+    row.className = 'wifi-debug-check ' + (check.ok ? 'is_ok' : 'is_warn');
+
+    const icon = document.createElement('span');
+    icon.className = 'wifi-debug-icon';
+    icon.textContent = check.ok ? '✅' : (check.fixed ? '🔧' : '⚠️');
+    row.appendChild(icon);
+
+    const text = document.createElement('div');
+
+    const title = document.createElement('div');
+    title.className = 'wifi-debug-title';
+    title.textContent = t(check.labelKey || check.id);
+    text.appendChild(title);
+
+    if (check.detail) {
+      const detail = document.createElement('code');
+      detail.className = 'wifi-debug-detail';
+      detail.textContent = String(check.detail);
+      text.appendChild(detail);
+    }
+
+    if (check.fixed) {
+      const badge = document.createElement('span');
+      badge.className = 'permissions-badge is_fixed';
+      badge.textContent = t('permissions_fixed_badge');
+      text.appendChild(badge);
+    } else if (!check.ok && check.fixError) {
+      const badge = document.createElement('span');
+      badge.className = 'permissions-badge is_failed';
+      badge.textContent = `${t('permissions_failed_badge')}: ${check.fixError}`;
+      text.appendChild(badge);
+    }
+
+    row.appendChild(text);
+    body.appendChild(row);
+  });
+
+  if (verdict) {
+    verdict.className = 'wifi-debug-verdict ' + (failing.length ? '' : 'is_ok');
+    if (!failing.length && !(report.fixed > 0)) {
+      verdict.textContent = t('permissions_all_ok');
+    } else if (!failing.length) {
+      verdict.textContent = t('permissions_fixed_count', { count: report.fixed });
+    } else {
+      verdict.textContent = t('permissions_needs_fix', { count: failing.length });
+    }
+  }
+
+  const commands = Array.isArray(report.commands) ? report.commands : [];
+  if (commandsBox && commandsEl) {
+    commandsBox.style.display = commands.length ? '' : 'none';
+    commandsEl.textContent = commands.join('\n');
+  }
+
+  if (fixBtn) fixBtn.style.display = report.canFix ? '' : 'none';
+  if (navBtn) navBtn.style.display = report.needsFix ? '' : 'none';
+}
+
+function openPermissionsModal() {
+  const modal = document.getElementById('permissions-modal');
+  if (!modal) return;
+
+  modal.style.display = 'flex';
+
+  // Opening by hand runs a fresh check: the files may have been repaired in a
+  // terminal since the page loaded.
+  if (!state.permissionReport) checkPermissions(false);
+}
+
+function closePermissionsModal() {
+  const modal = document.getElementById('permissions-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+async function fixPermissions(btn) {
+  const verdict = document.getElementById('permissions-verdict');
+
+  if (btn) btn.disabled = true;
+  if (verdict) verdict.textContent = t('permissions_fixing');
+
+  try {
+    const res = await fetch('/api/permissions/fix', { method: 'POST' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const report = await res.json();
+    state.permissionReport = report;
+    renderPermissions(report, false);
+
+    if (report.needsFix) {
+      showToast(t('permissions_fix_incomplete'), 'error');
+    } else {
+      showToast(t('permissions_fixed_count', { count: report.fixed || 0 }), 'success');
+    }
+  } catch (err) {
+    if (verdict) verdict.textContent = String(err.message || err);
+    showToast(String(err.message || err), 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+// ==========================================
 // Initialization
 // ==========================================
 
@@ -6216,6 +6478,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   initDevmode();
   fetchStatus();
   checkICloudStatus();
+  // The first screen is the only one where a broken install is cheap to repair.
+  checkPermissions(true);
   renderDownloadsTab();
   refreshActiveDownloads();
 

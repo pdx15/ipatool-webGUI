@@ -228,21 +228,30 @@ func parseDeviceUDIDList(raw string) []string {
 }
 
 // looksLikeUDID accepts the forms idevice_id prints: 40 hex characters, 24 hex
-// characters, or the 25-character dashed variant. Anything else is an error line.
+// characters, the 25-character dashed variant, and the MAC-style identifier an
+// Apple TV answers with while it sits in "Remote App and Devices" pairing mode
+// ("fffc8:ab:cd:12:34:56fff"). That last form carries colons, and dropping it as
+// an error line is what kept the set-top box out of the list. Anything without a
+// run of identifier characters is still treated as an error line.
 func looksLikeUDID(value string) bool {
 	if len(value) < 8 {
 		return false
 	}
 
+	hex := 0
+
 	for _, r := range value {
 		switch {
-		case r >= '0' && r <= '9', r >= 'a' && r <= 'f', r >= 'A' && r <= 'F', r == '-':
+		case r >= '0' && r <= '9', r >= 'a' && r <= 'f', r >= 'A' && r <= 'F':
+			hex++
+		case r == '-' || r == ':':
 		default:
 			return false
 		}
 	}
 
-	return true
+	// A line of separators (":::::") is not a device.
+	return hex >= 8
 }
 
 // networkListResult is the outcome of the "idevice_id -n" call that fills the
@@ -267,6 +276,12 @@ func networkDeviceUDIDs(listTool string) ([]string, string) {
 // the next candidate on the host is tried before the GUI reports "nothing
 // found" - that is the difference between "no device" and "this build cannot
 // see network devices at all".
+//
+// An empty list is not the last word either: the host's own idevice_id (Homebrew
+// keeps it in /opt/homebrew/bin) is usually newer than the one packed into the
+// release, and a newer libimobiledevice is what finds an Apple TV advertising a
+// protocol the bundled build never learned. So the next candidate gets the same
+// question, and the first answer with a device wins.
 func probeNetworkDevices(listTool string) networkListResult {
 	candidates := networkListCandidates(listTool)
 	if len(candidates) == 0 {
@@ -282,12 +297,17 @@ func probeNetworkDevices(listTool string) networkListResult {
 			Output: strings.TrimSpace(raw),
 			UDIDs:  parseDeviceUDIDList(raw),
 		}
-		if err == nil {
+		if err != nil {
+			result.Err = result.Output
+		}
+
+		if result.Err == "" && len(result.UDIDs) > 0 {
 			return result
 		}
 
-		result.Err = result.Output
-		if last.Err == "" {
+		// Keep the answer worth reporting: a tool that ran and found nothing
+		// describes the host better than a tool that failed, so it replaces it.
+		if last.Tool == "" || result.Err == "" {
 			last = result
 		}
 	}
@@ -295,9 +315,13 @@ func probeNetworkDevices(listTool string) networkListResult {
 	return last
 }
 
+// maxNetworkListTools caps how many idevice_id builds the network list tries.
+// Every candidate is a subprocess, and a host where nothing is on the air would
+// otherwise wait out the timeout several times.
+const maxNetworkListTools = 3
+
 // networkListCandidates returns the idevice_id builds worth trying for the
-// network list: the one the GUI picked first, then the other builds on the host
-// that advertise the network switch.
+// network list: the one the GUI picked first, then the other builds on the host.
 func networkListCandidates(listTool string) []string {
 	all := deviceListToolCandidates()
 	if listTool != "" {
@@ -316,13 +340,40 @@ func networkListCandidates(listTool string) []string {
 		candidates = append(candidates, tool)
 	}
 
-	// Trying every binary on the host would stall the device list, so the probe
-	// stops at the first build that runs the command successfully anyway.
-	if len(candidates) > 3 {
-		candidates = candidates[:3]
+	return limitNetworkListCandidates(candidates)
+}
+
+// limitNetworkListCandidates applies the cap without throwing away the host's
+// own idevice_id: the bundled build comes first, and cutting the list at three
+// used to drop the Homebrew one - the build most likely to understand a set-top
+// box the bundle cannot see.
+func limitNetworkListCandidates(candidates []string) []string {
+	if len(candidates) <= maxNetworkListTools {
+		return candidates
 	}
 
-	return candidates
+	kept := candidates[:maxNetworkListTools-1]
+	rest := candidates[maxNetworkListTools-1:]
+
+	for _, tool := range rest {
+		if isHomebrewDeviceListTool(tool) {
+			return append(append([]string{}, kept...), tool)
+		}
+	}
+
+	return append([]string{}, candidates[:maxNetworkListTools]...)
+}
+
+// isHomebrewDeviceListTool reports whether the path is the host's own install of
+// idevice_id rather than the one packed into the release.
+func isHomebrewDeviceListTool(path string) bool {
+	for _, prefix := range []string{"/opt/homebrew/", "/usr/local/", "/opt/local/"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // validateNetworkPairing reports whether this host is already paired with the
@@ -375,6 +426,15 @@ func isTruthyFormValue(value string) bool {
 }
 
 // installDevicePlatform reports "tvos" for Apple TV hardware and "ios" otherwise.
+// classicSetTopBoxUDID reports whether the identifier is the one an Apple TV
+// answers with while it sits in the classic "Remote App and Devices" pairing
+// mode: "fffc8:ab:cd:12:34:56fff". No phone or tablet prints colons, and a
+// set-top box on tvOS 26.4+ keeps advertising this form even though the classic
+// pairing it belongs to no longer completes.
+func classicSetTopBoxUDID(udid string) bool {
+	return strings.Contains(udid, ":")
+}
+
 func installDevicePlatform(productType, productName string) string {
 	product := strings.ToLower(strings.TrimSpace(productType))
 	name := strings.ToLower(strings.TrimSpace(productName))
@@ -392,13 +452,23 @@ type pairJob struct {
 	Wireless   bool   `json:"wireless"`
 	// Console marks a Windows job whose PIN is typed into a console window: the
 	// browser cannot feed idevicepair there, so the GUI only follows the window.
-	Console   bool   `json:"console,omitempty"`
-	Command   string `json:"command,omitempty"`
-	Status    string `json:"status"` // "pairing", "pin_required", "console", "completed", "error", "cancelled"
-	Message   string `json:"message,omitempty"`
-	Log       string `json:"log,omitempty"`
-	Error     string `json:"error,omitempty"`
-	CreatedAt int64  `json:"createdAt"`
+	Console bool   `json:"console,omitempty"`
+	Command string `json:"command,omitempty"`
+	Status  string `json:"status"` // "pairing", "pin_required", "console", "completed", "error", "cancelled"
+	Message string `json:"message,omitempty"`
+	Log     string `json:"log,omitempty"`
+	Error   string `json:"error,omitempty"`
+	// Everything the dialog says is sent twice: as the Russian sentence above,
+	// and as a locale key, which is what the page translates. A device failure
+	// adds the code and the protocol name behind it, and - for the classic Apple
+	// TV dialog - the key of the sentence that names the route that works.
+	MessageKey     string `json:"messageKey,omitempty"`
+	ErrorKey       string `json:"errorKey,omitempty"`
+	ErrorCode      int    `json:"errorCode,omitempty"`
+	ErrorName      string `json:"errorName,omitempty"`
+	ErrorAdviceKey string `json:"errorAdviceKey,omitempty"`
+	ErrorParam     string `json:"errorParam,omitempty"`
+	CreatedAt      int64  `json:"createdAt"`
 
 	stdin  io.WriteCloser
 	cancel context.CancelFunc
@@ -469,15 +539,15 @@ func (t *pairJobTracker) writePin(id, pin string) error {
 
 	job, ok := t.jobs[id]
 	if !ok {
-		return errors.New("pairing job not found")
+		return newPairPinError(pairErrNoJobKey, "")
 	}
 	if job.stdin == nil {
-		return errors.New("pairing job is not accepting a PIN")
+		return newPairPinError(pairErrNoPINInputKey, "")
 	}
 	if _, err := job.stdin.Write([]byte(pin + "\n")); err != nil {
-		return fmt.Errorf("failed to send the PIN: %w", err)
+		return newPairPinError(pairErrPINSendKey, err.Error())
 	}
-	job.Message = "PIN отправлен, ожидание ответа устройства…"
+	job.setMessage(pairMsgPINSentKey)
 	return nil
 }
 
@@ -520,7 +590,7 @@ func (w *pairLogWriter) Write(p []byte) (int, error) {
 		j.Log = log
 		if prompt && j.Status == "pairing" {
 			j.Status = "pin_required"
-			j.Message = "Введите PIN, показанный на устройстве"
+			j.setMessage(pairMsgEnterPINKey)
 		}
 		if lastLine != "" && j.Status == "pairing" {
 			j.Message = lastLine
@@ -549,19 +619,14 @@ func lastLogLine(log string) string {
 
 // summarizePairError turns idevicepair output into a single readable line.
 func summarizePairError(log string, runErr error) string {
-	for _, line := range strings.Split(log, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "ERROR:") {
-			return line
-		}
-	}
-	if line := lastLogLine(log); line != "" {
-		return line
-	}
-	if runErr != nil {
-		return runErr.Error()
-	}
-	return "pairing failed"
+	return summarizePairErrorFor(log, runErr, false)
+}
+
+// summarizePairErrorFor is summarizePairError with the pairing route at hand:
+// wireless is the classic Apple TV dialog, the one that runs to the end and then
+// stops on a code whose way out is known.
+func summarizePairErrorFor(log string, runErr error, wireless bool) string {
+	return describePairError(log, runErr, wireless).Text
 }
 
 // errWirelessPairingUnsupported is returned when wireless pairing is requested on
@@ -623,11 +688,11 @@ func startPairJobWithTool(caps pairToolInfo, udid, deviceName string, wireless b
 		DeviceName: deviceName,
 		Wireless:   wireless,
 		Status:     "pairing",
-		Message:    "Ожидание устройства…",
 		CreatedAt:  time.Now().Unix(),
 		stdin:      stdin,
 		cancel:     cancel,
 	}
+	job.setMessage(pairMsgWaitingDeviceKey)
 	writer.jobID = job.ID
 	pairJobs.add(job)
 
@@ -647,21 +712,26 @@ func startPairJobWithTool(caps pairToolInfo, udid, deviceName string, wireless b
 			switch {
 			case strings.Contains(log, "SUCCESS"):
 				j.Status = "completed"
-				j.Message = "Сопряжение выполнено"
-				j.Error = ""
+				j.clearError()
+				j.setMessage(pairMsgSuccessKey)
 			case runErr == nil:
 				j.Status = "completed"
-				j.Message = "Сопряжение выполнено"
-				j.Error = ""
+				j.clearError()
+				j.setMessage(pairMsgSuccessKey)
 			case errors.Is(ctx.Err(), context.DeadlineExceeded):
 				j.Status = "error"
-				j.Error = "истекло время ожидания сопряжения"
+				j.setError(pairErrTimeoutKey, "")
 			case errors.Is(ctx.Err(), context.Canceled):
 				j.Status = "cancelled"
-				j.Message = "Сопряжение отменено"
+				j.setMessage(pairMsgCancelledKey)
 			default:
+				failure := describePairError(log, runErr, wireless)
 				j.Status = "error"
-				j.Error = summarizePairError(log, runErr)
+				j.Error = failure.Text
+				j.ErrorKey = failure.Key
+				j.ErrorCode = failure.Code
+				j.ErrorName = failure.Name
+				j.ErrorAdviceKey = failure.AdviceKey
 			}
 
 			paired = j.Status == "completed"
@@ -697,10 +767,10 @@ func startConsolePairJob(caps pairToolInfo, udid, deviceName string) (*pairJob, 
 		Console:    true,
 		Command:    manualPairCommand(caps.Path, udid),
 		Status:     "console",
-		Message:    "Введите PIN с экрана Apple TV в открывшемся окне консоли",
 		CreatedAt:  time.Now().Unix(),
 		cancel:     func() { _ = process.Kill() },
 	}
+	job.setMessage(pairMsgConsolePINKey)
 	pairJobs.add(job)
 
 	go func() {
@@ -711,14 +781,14 @@ func startConsolePairJob(caps pairToolInfo, udid, deviceName string) (*pairJob, 
 			switch {
 			case runErr == nil:
 				j.Status = "completed"
-				j.Message = "Сопряжение выполнено"
-				j.Error = ""
+				j.clearError()
+				j.setMessage(pairMsgSuccessKey)
 			case errors.Is(runErr, errPairConsoleStopped):
 				j.Status = "cancelled"
-				j.Message = "Сопряжение отменено"
+				j.setMessage(pairMsgCancelledKey)
 			default:
 				j.Status = "error"
-				j.Error = "Окно idevicepair закрылось: " + runErr.Error() + ". Если PIN не подошёл, запустите сопряжение ещё раз."
+				j.setError(pairErrConsoleClosedKey, runErr.Error())
 			}
 		})
 
@@ -788,6 +858,14 @@ func detectNetworkDevices(listTool, infoTool, pairTool string) ([]installDevice,
 			wg.Wait()
 
 			device.Paired = paired
+			if info == nil && classicSetTopBoxUDID(udid) {
+				// tvOS 26.4+ refuses the classic pairing this identifier belongs to,
+				// so it answers nothing; naming it keeps the card honest instead of
+				// showing an unknown device with a MAC address for a name.
+				device.Platform = "tvos"
+				device.ModelName = "Apple TV"
+			}
+
 			if info != nil {
 				device.Name = firstNonEmpty(info["DeviceName"], info["ProductName"], info["MarketingName"])
 				device.ProductType = info["ProductType"]
@@ -837,6 +915,9 @@ func handleAPIInstallPair(w http.ResponseWriter, r *http.Request) {
 		UDID       string `json:"udid"`
 		DeviceName string `json:"deviceName"`
 		Wireless   bool   `json:"wireless"`
+		// CoreDevice marks an Apple TV that Xcode pairs over RemotePairing. Such
+		// a box has no lockdown record, so idevicepair cannot pair it at all.
+		CoreDevice bool `json:"coreDevice"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		jsonError(w, http.StatusBadRequest, fmt.Sprintf("invalid request body: %v", err))
@@ -849,13 +930,33 @@ func handleAPIInstallPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := startPairJob(req.UDID, strings.TrimSpace(req.DeviceName), req.Wireless)
+	var job *pairJob
+	var err error
+	if req.CoreDevice {
+		// The identifier, not the UDID: "manage pair" answers "Paired with
+		// device" for a UDID without asking for a PIN and leaves a record the box
+		// does not honour.
+		target, targetErr := pairingTarget(req.UDID, strings.TrimSpace(req.DeviceName))
+		if targetErr != nil {
+			jsonResponse(w, http.StatusConflict, map[string]interface{}{
+				"success":    false,
+				"message":    pairText(pairErrCoreDevicePairingModeKey, ""),
+				"messageKey": pairErrCoreDevicePairingModeKey,
+			})
+			return
+		}
+
+		job, err = startCoreDevicePairJob(target.Identifier, firstNonEmpty(target.Name, strings.TrimSpace(req.DeviceName)))
+	} else {
+		job, err = startPairJob(req.UDID, strings.TrimSpace(req.DeviceName), req.Wireless)
+	}
 	if err != nil {
 		var unsupported errWirelessPairingUnsupported
 		if errors.As(err, &unsupported) {
 			jsonResponse(w, http.StatusConflict, map[string]interface{}{
 				"success":       false,
-				"message":       "На Windows PIN читается с клавиатуры консоли, поэтому сопряжение Apple TV запускается вручную.",
+				"message":       pairText(pairErrManualConsoleKey, ""),
+				"messageKey":    pairErrManualConsoleKey,
 				"manualCommand": unsupported.command,
 			})
 			return
@@ -899,7 +1000,17 @@ func handleAPIInstallPairPin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := pairJobs.writePin(strings.TrimSpace(req.JobID), cleaned.String()); err != nil {
-		jsonError(w, http.StatusConflict, err.Error())
+		payload := map[string]interface{}{"success": false, "message": err.Error()}
+
+		// The page shows the sentence by its key; the text stays for anything
+		// reading the API on its own.
+		var pinErr pairPinError
+		if errors.As(err, &pinErr) {
+			payload["messageKey"] = pinErr.Key
+			payload["messageParam"] = pinErr.Param
+		}
+
+		jsonResponse(w, http.StatusConflict, payload)
 		return
 	}
 
