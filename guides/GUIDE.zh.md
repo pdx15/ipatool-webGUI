@@ -85,8 +85,19 @@
 - **可见性取决于供电。** 充电时即使锁屏手机通常也会应答；用电池时往往在锁屏那一刻消失，低电量模式下几乎立即消失。解锁或插上电源，几秒内就会回来。
 - **设备卡片显示电量：** 🔋 加百分比，并标明正在充电还是用电池；从未应答过的设备没有这一行。
 - **Apple TV / tvOS：** 电视没有 USB 接口，只能通过网络配对。在电视上打开「设置 → 遥控器与设备 → 遥控应用与设备」并保持该界面打开——上面会显示配对码。
-  - **带 CoreDevice 的 macOS**（较新的系统）：电视会自动出现在列表里，并带有「Xcode」标记。点击**配对**，输入电视屏幕上的配对码。
+
+  各系统的能力：
+
+  | 系统 | 列表中的 Apple TV | 配对 | 安装 `.ipa` | tvOS 26.4+ |
+  | --- | --- | --- | --- | --- |
+  | Windows | 通过 Wi-Fi（`_apple-mobdev2`） | `idevicepair -w`，PIN 在命令行窗口 | `ideviceinstaller -n` | ❌ 需要装有 CoreDevice 的 Mac |
+  | 没有 Xcode 的旧版 macOS | 通过 Wi-Fi（`_apple-mobdev2`） | `idevicepair -w`，PIN 在界面输入框 | `ideviceinstaller -n` | ❌ 需要装有 CoreDevice 的 Mac |
+  | 装有 Xcode 15+ 的旧版 macOS | CoreDevice（`xcrun devicectl`） | `devicectl manage pair`（按 identifier），PIN 在界面 | `devicectl device install app` | ✅ |
+  | 新版 macOS（26/27） | CoreDevice（`/usr/bin/devicectl`），无需 Xcode | `devicectl manage pair`（按 identifier），PIN 在界面 | `devicectl device install app` | ✅ |
+
+  - **带 CoreDevice 的 macOS** — 在 macOS 26/27 上 CoreDevice 属于系统，无需 Xcode；更早的系统则随 Xcode 15+ 提供。电视会自动出现在列表里，并带有「Xcode」标记。点击**配对**，输入电视屏幕上的配对码：程序会自己在网络中寻找电视，并在输入配对码后确认它确实响应，因此不会出现假的「已配对」。
   - **没有 Xcode 的旧版 macOS 和 Windows：** 走传统方式——**配对**会执行 `idevicepair -w`，PIN 在输入框中输入（Windows 上在打开的命令行窗口中输入；`tools` 文件夹的现成命令显示在旁边）。这一方式适用于 **tvOS 26.4** 之前的电视：从 26.4 起 Apple 同时取消了传统配对和旧的安装协议——电视只通过 RemotePairing 广播自己，而只有 CoreDevice 支持它。tvOS 26.4 及更新的电视既无法从 Windows、也无法从旧版 macOS 配对，需要一台装有 CoreDevice 的 Mac。
+  - **Apple TV 不需要 netmuxd。** 它用于在网络中查找 iPhone；电视通过 CoreDevice 或传统 PIN 方式配对。
   - 之后安装与 iPhone 相同：选择设备并点击**安装**。
 
 ## 11. 开发者模式

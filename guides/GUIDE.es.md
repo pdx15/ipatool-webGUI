@@ -85,8 +85,19 @@ La interfaz gráfica (GUI) de **ipatool** permite buscar, licenciar y descargar 
 - **El alcance depende de la alimentación.** Con el cargador puesto el teléfono suele responder aunque la pantalla esté bloqueada; con batería suele desaparecer justo entonces, y en modo de bajo consumo casi de inmediato. Desbloquéalo o cárgalo y vuelve en segundos.
 - **La tarjeta muestra la batería:** 🔋 con el porcentaje y si está enchufado o con batería; un dispositivo que nunca respondió simplemente no tiene esa línea.
 - **Apple TV / tvOS:** el televisor no tiene USB, así que se empareja por red. En el Apple TV abre Ajustes → Mandos y dispositivos → App y dispositivos de control remoto y deja esa pantalla abierta: en ella aparecerá un código.
-  - **macOS con CoreDevice** (sistemas nuevos): el televisor aparece solo en la lista, con la etiqueta «Xcode». Pulsa **Emparejar** e introduce el código de la pantalla.
+
+  Qué puede hacer cada sistema:
+
+  | Sistema | Apple TV en la lista | Emparejamiento | Instalación de `.ipa` | tvOS 26.4+ |
+  | --- | --- | --- | --- | --- |
+  | Windows | por Wi-Fi (`_apple-mobdev2`) | `idevicepair -w`, PIN en la ventana de consola | `ideviceinstaller -n` | ❌ hace falta un Mac con CoreDevice |
+  | macOS antiguo sin Xcode | por Wi-Fi (`_apple-mobdev2`) | `idevicepair -w`, PIN en el campo de la GUI | `ideviceinstaller -n` | ❌ hace falta un Mac con CoreDevice |
+  | macOS antiguo con Xcode 15+ | CoreDevice (`xcrun devicectl`) | `devicectl manage pair` por identifier, PIN en la GUI | `devicectl device install app` | ✅ |
+  | macOS nuevo (26/27) | CoreDevice (`/usr/bin/devicectl`), sin Xcode | `devicectl manage pair` por identifier, PIN en la GUI | `devicectl device install app` | ✅ |
+
+  - **macOS con CoreDevice** — en macOS 26/27 CoreDevice forma parte del sistema y no hace falta Xcode; en macOS anteriores viene con Xcode 15+. El televisor aparece solo en la lista, con la etiqueta «Xcode». Pulsa **Emparejar** e introduce el código de la pantalla: la aplicación encuentra el dispositivo en la red por su cuenta y, tras el código, comprueba que realmente responde, así que un «Emparejado» falso no ocurre.
   - **macOS antiguo sin Xcode y Windows:** el camino es el clásico — **Emparejar** ejecuta `idevicepair -w` y el PIN se escribe en el campo (en Windows, en la ventana de consola que se abre; el comando listo para la carpeta `tools` se muestra al lado). Esto vale para televisores hasta **tvOS 26.4**: desde 26.4 Apple quitó tanto el emparejamiento clásico como el protocolo de instalación antiguo — el televisor solo se anuncia por RemotePairing, y eso solo lo habla CoreDevice. Un televisor con tvOS 26.4 o posterior no se empareja ni desde Windows ni desde un macOS antiguo: hace falta un Mac con CoreDevice.
+  - **Para el Apple TV, netmuxd no hace falta.** Encuentra iPhone en la red; el televisor se empareja con CoreDevice o por la vía clásica con PIN.
   - Después la instalación va igual que en un iPhone: elige el dispositivo y pulsa **Instalar**.
 
 ## 11. Modo desarrollador
