@@ -154,22 +154,21 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
      is also why Apple's own Wi-Fi sync is written to run while the device is
      charging: a phone on a cable stays reachable far more reliably than one
      running on battery.
-   - **Apple TV / tvOS:** the TV has no USB port, so it is paired over the
-     network. On the TV open Settings → Remotes and Devices → Remote App and
-     Devices and leave that screen open - the code appears on it.
-     - **macOS with CoreDevice** (newer systems): the TV appears in the list on
-       its own, with an "Xcode" badge. Press **Pair** and enter the code shown on
-       the TV.
-     - **Older macOS without Xcode, and Windows:** this is the classic route -
-       **Pair** runs `idevicepair -w`, and the PIN goes into the input field (on
-       Windows, into the console window that opens; the ready-made command for
-       the `tools` folder is shown next to it). It works on TVs up to **tvOS
-       26.4**: from 26.4 on, Apple dropped both the classic pairing and the old
-       install protocol, so the TV announces itself over RemotePairing only, and
-       only CoreDevice speaks that. A TV on tvOS 26.4 or newer pairs with neither
-       Windows nor an older macOS - that needs a Mac with CoreDevice.
-     - After that the install works like on an iPhone: pick the device and press
-       **Install**.
+   - **Apple TV / tvOS:** the TV has no USB port, so it is paired over the network. On the TV open Settings → Remotes and Devices → Remote App and Devices and leave that screen open - the code appears on it.
+
+     What each system can do:
+
+     | System | Apple TV in the list | Pairing | Installing `.ipa` | tvOS 26.4+ |
+     | --- | --- | --- | --- | --- |
+     | Windows | over Wi-Fi (`_apple-mobdev2`) | `idevicepair -w`, PIN in the console window | `ideviceinstaller -n` | ❌ needs a Mac with CoreDevice |
+     | Older macOS without Xcode | over Wi-Fi (`_apple-mobdev2`) | `idevicepair -w`, PIN in the GUI field | `ideviceinstaller -n` | ❌ needs a Mac with CoreDevice |
+     | Older macOS with Xcode 15+ | CoreDevice (`xcrun devicectl`) | `devicectl manage pair` by identifier, PIN in the GUI | `devicectl device install app` | ✅ |
+     | Newer macOS (26/27) | CoreDevice (`/usr/bin/devicectl`), no Xcode needed | `devicectl manage pair` by identifier, PIN in the GUI | `devicectl device install app` | ✅ |
+
+     - **macOS with CoreDevice** — on macOS 26/27 CoreDevice is part of the system and Xcode is not needed; on older macOS it comes with Xcode 15+. The TV appears in the list on its own, with an "Xcode" badge. Press **Pair** and enter the code shown on the TV: the app finds the box on the network by itself and, once the code is in, checks that the box actually answers — so a false "Paired" cannot happen.
+     - **Older macOS without Xcode, and Windows:** this is the classic route — **Pair** runs `idevicepair -w`, and the PIN goes into the input field (on Windows, into the console window that opens; the ready-made command for the `tools` folder is shown next to it). It works on TVs up to **tvOS 26.4**: from 26.4 on, Apple dropped both the classic pairing and the old install protocol, so the TV announces itself over RemotePairing only, and only CoreDevice speaks that. A TV on tvOS 26.4 or newer pairs with neither Windows nor an older macOS - that needs a Mac with CoreDevice.
+     - **netmuxd is not needed for an Apple TV.** It finds iPhones on the network; the TV is paired either by CoreDevice or by the classic PIN route.
+     - After that the install works like on an iPhone: pick the device and press **Install**.
 
 11. **Developer Mode (server response log):**
    - Disabled by default; nothing is recorded until you switch it on, and the

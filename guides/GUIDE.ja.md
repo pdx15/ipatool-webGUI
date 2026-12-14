@@ -85,8 +85,19 @@
 - **Wi-Fi での可視性は電源に依存します。** 充電中は画面ロック中でも応答することが多い一方、バッテリー駆動では画面ロックと同時に消えることがあり、低電力モードではほぼ即座に消えます。ロック解除か充電で数秒で戻ります。
 - **カードに充電残量を表示:** 🔋 とパーセント、充電中かバッテリーかを表示します。応答がない端末にはこの行がありません。
 - **Apple TV / tvOS:** テレビには USB がないためネットワーク経由でペアリングします。テレビで「設定 → リモコンとデバイス → リモートアプリとデバイス」を開き、その画面を開いたままにします — コードが表示されます。
-  - **CoreDevice がある macOS**（新しいシステム）: テレビは「Xcode」バッジ付きで一覧に自動的に現れます。**ペアリング** を押し、画面のコードを入力します。
+
+  各システムでできること：
+
+  | システム | 一覧に表示 | ペアリング | `.ipa` のインストール | tvOS 26.4+ |
+  | --- | --- | --- | --- | --- |
+  | Windows | Wi-Fi 経由（`_apple-mobdev2`） | `idevicepair -w`、PIN はコンソール画面 | `ideviceinstaller -n` | ❌ CoreDevice のある Mac が必要 |
+  | Xcode のない古い macOS | Wi-Fi 経由（`_apple-mobdev2`） | `idevicepair -w`、PIN は GUI の入力欄 | `ideviceinstaller -n` | ❌ CoreDevice のある Mac が必要 |
+  | Xcode 15+ のある古い macOS | CoreDevice（`xcrun devicectl`） | `devicectl manage pair`（identifier 指定）、PIN は GUI | `devicectl device install app` | ✅ |
+  | 新しい macOS（26/27） | CoreDevice（`/usr/bin/devicectl`）、Xcode 不要 | `devicectl manage pair`（identifier 指定）、PIN は GUI | `devicectl device install app` | ✅ |
+
+  - **CoreDevice がある macOS** — macOS 26/27 では CoreDevice はシステム標準で Xcode は不要、古い macOS では Xcode 15+ に含まれます。テレビは「Xcode」バッジ付きで一覧に自動的に現れます。**ペアリング** を押し、テレビに出ているコードを入力してください。アプリはネットワーク上で端末を自分で見つけ、コード入力後に本当に応答するかを確認するので、偽の「ペアリング済み」は起きません。
   - **Xcode のない古い macOS と Windows:** 従来の方法です — **ペアリング** が `idevicepair -w` を実行し、PIN は入力欄に入力します（Windows では開いたコンソールウィンドウに入力。`tools` フォルダー用のコマンドも横に表示されます）。これが使えるのは **tvOS 26.4** までのテレビです。26.4 以降、Apple は従来のペアリングと古いインストールプロトコルの両方を廃止しました — テレビは RemotePairing でのみ自分を通知し、それを話せるのは CoreDevice だけです。tvOS 26.4 以降のテレビは Windows からも古い macOS からもペアリングできません。CoreDevice のある Mac が必要です。
+  - **Apple TV に netmuxd は不要です。** ネットワーク上の iPhone を見つけるためのもので、テレビは CoreDevice か従来の PIN の方法でペアリングします。
   - その後のインストールは iPhone と同じです: デバイスを選んで **インストール** を押します。
 
 ## 11. 開発者モード

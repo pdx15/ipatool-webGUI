@@ -85,8 +85,19 @@ Die grafische Oberfläche (GUI) für **ipatool** erlaubt es, ganz ohne Kommandoz
 - **Die Reichweite hängt vom Strom ab.** Am Ladegerät antwortet das Telefon meist auch bei gesperrtem Bildschirm, im Akkubetrieb verschwindet es oft genau dann – im Stromsparmodus fast sofort. Aufladen oder entsperren bringt es innerhalb von Sekunden zurück.
 - **Ladestand:** Die Gerätekarte zeigt 🔋 mit Prozent und ob das Gerät am Ladegerät hängt; ein Gerät, das nie geantwortet hat, hat einfach keine Akkuzeile.
 - **Apple TV / tvOS:** Der Fernseher hat keinen USB-Anschluss und wird über das Netz gekoppelt. Auf dem Apple TV: Einstellungen → Fernbedienungen und Geräte → Fernbedienungs-App und Geräte öffnen und diesen Bildschirm offen lassen — dort erscheint ein Code.
-  - **macOS mit CoreDevice** (neuere Systeme): Der Fernseher erscheint von selbst in der Liste, mit dem Badge „Xcode“. **Koppeln** drücken und den Code vom Bildschirm eingeben.
+
+  Was jedes System kann:
+
+  | System | Apple TV in der Liste | Koppeln | Installation von `.ipa` | tvOS 26.4+ |
+  | --- | --- | --- | --- | --- |
+  | Windows | über Wi-Fi (`_apple-mobdev2`) | `idevicepair -w`, PIN im Konsolenfenster | `ideviceinstaller -n` | ❌ braucht einen Mac mit CoreDevice |
+  | Älteres macOS ohne Xcode | über Wi-Fi (`_apple-mobdev2`) | `idevicepair -w`, PIN im GUI-Feld | `ideviceinstaller -n` | ❌ braucht einen Mac mit CoreDevice |
+  | Älteres macOS mit Xcode 15+ | CoreDevice (`xcrun devicectl`) | `devicectl manage pair` per Identifier, PIN im GUI | `devicectl device install app` | ✅ |
+  | Neueres macOS (26/27) | CoreDevice (`/usr/bin/devicectl`), kein Xcode nötig | `devicectl manage pair` per Identifier, PIN im GUI | `devicectl device install app` | ✅ |
+
+  - **macOS mit CoreDevice** — unter macOS 26/27 gehört CoreDevice zum System, Xcode ist nicht nötig; unter älterem macOS kommt es mit Xcode 15+. Der Fernseher erscheint von selbst in der Liste, mit dem Badge „Xcode“. **Koppeln** drücken und den Code vom Bildschirm eingeben: die App findet das Gerät selbst im Netz und prüft nach der Eingabe, ob es wirklich antwortet — ein falsches „Gekoppelt“ gibt es deshalb nicht.
   - **Ältere macOS ohne Xcode und Windows:** Hier gilt der klassische Weg — **Koppeln** startet `idevicepair -w`, die PIN wird im Eingabefeld eingegeben (unter Windows im geöffneten Konsolenfenster; der fertige Befehl für den Ordner `tools` steht daneben). Das gilt für Fernseher bis **tvOS 26.4**: ab 26.4 hat Apple sowohl das klassische Koppeln als auch das alte Installationsprotokoll entfernt — der Fernseher meldet sich nur noch über RemotePairing, und das beherrscht allein CoreDevice. Ein Fernseher mit tvOS 26.4 oder neuer lässt sich weder von Windows noch von einem älteren macOS koppeln, dafür braucht es einen Mac mit CoreDevice.
+  - **Für Apple TV ist netmuxd nicht nötig.** Es findet iPhones im Netz; der Fernseher wird entweder von CoreDevice oder über den klassischen PIN-Weg gekoppelt.
   - Danach läuft die Installation wie beim iPhone: Gerät auswählen und **Installieren** drücken.
 
 ## 11. Entwicklermodus

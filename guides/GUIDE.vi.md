@@ -85,8 +85,19 @@ Giao diện đồ họa (GUI) của **ipatool** cho phép tìm kiếm, lấy gi�
 - **Khả năng hiện diện phụ thuộc nguồn điện.** Khi đang sạc, điện thoại thường vẫn trả lời dù màn hình khóa; khi chạy pin, nó thường biến mất đúng lúc khóa màn hình, và ở chế độ tiết kiệm pin thì gần như ngay lập tức. Mở khóa hoặc cắm sạc là nó trở lại trong vài giây.
 - **Thẻ thiết bị hiện mức pin:** 🔋 với phần trăm và trạng thái đang sạc hay dùng pin; thiết bị chưa từng trả lời thì không có dòng này.
 - **Apple TV / tvOS:** TV không có cổng USB nên được ghép nối qua mạng. Trên TV mở Cài đặt → Thiết bị điều khiển từ xa và thiết bị → Ứng dụng điều khiển từ xa và thiết bị và để màn hình đó mở — trên đó sẽ hiện mã.
-  - **macOS có CoreDevice** (các bản mới): TV tự xuất hiện trong danh sách với nhãn «Xcode». Bấm **Ghép nối** và nhập mã trên màn hình TV.
+
+  Mỗi hệ thống làm được gì:
+
+  | Hệ thống | Apple TV trong danh sách | Ghép nối | Cài `.ipa` | tvOS 26.4+ |
+  | --- | --- | --- | --- | --- |
+  | Windows | qua Wi-Fi (`_apple-mobdev2`) | `idevicepair -w`, PIN trong cửa sổ console | `ideviceinstaller -n` | ❌ cần Mac có CoreDevice |
+  | macOS cũ không có Xcode | qua Wi-Fi (`_apple-mobdev2`) | `idevicepair -w`, PIN trong ô của GUI | `ideviceinstaller -n` | ❌ cần Mac có CoreDevice |
+  | macOS cũ có Xcode 15+ | CoreDevice (`xcrun devicectl`) | `devicectl manage pair` theo identifier, PIN trong GUI | `devicectl device install app` | ✅ |
+  | macOS mới (26/27) | CoreDevice (`/usr/bin/devicectl`), không cần Xcode | `devicectl manage pair` theo identifier, PIN trong GUI | `devicectl device install app` | ✅ |
+
+  - **macOS có CoreDevice** — trên macOS 26/27 CoreDevice nằm trong hệ thống, không cần Xcode; trên macOS cũ hơn nó đi kèm Xcode 15+. TV tự xuất hiện trong danh sách với nhãn «Xcode». Bấm **Ghép nối** và nhập mã trên màn hình TV: ứng dụng tự tìm TV trong mạng và sau khi nhập mã sẽ kiểm tra xem TV có thật sự trả lời không, nên không có «Đã ghép nối» giả.
   - **macOS cũ không có Xcode và Windows:** dùng cách cổ điển — **Ghép nối** chạy `idevicepair -w`, PIN nhập vào ô (trên Windows là cửa sổ console vừa mở; lệnh sẵn sàng cho thư mục `tools` được hiện bên cạnh). Cách này dùng được với TV tới **tvOS 26.4**: từ 26.4 Apple đã bỏ cả cách ghép nối cổ điển lẫn giao thức cài đặt cũ — TV chỉ tự quảng bá qua RemotePairing, và chỉ CoreDevice hiểu được nó. TV chạy tvOS 26.4 trở lên không ghép nối được từ Windows hay từ macOS cũ: cần một máy Mac có CoreDevice.
+  - **Apple TV không cần netmuxd.** Nó dùng để tìm iPhone trong mạng; TV được ghép nối bằng CoreDevice hoặc bằng cách nhập PIN cổ điển.
   - Sau đó cài đặt giống như trên iPhone: chọn thiết bị và bấm **Cài đặt**.
 
 ## 11. Chế độ nhà phát triển
