@@ -748,11 +748,15 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 	coreDevices, coreDeviceErr := listCoreDeviceDevices()
 	devices = append(devices, coreDevices...)
 
-	// A set-top box that waits for a CoreDevice pairing is not in devicectl's
-	// list at all: it only knows devices it holds a record for. The box does say
-	// so in the air, so the card that can pair it comes from there.
+	// A set-top box that waits for a CoreDevice pairing may be missing from
+	// devicectl's list altogether: it only knows devices it holds a record for.
+	// The box does say so in the air, so the card that can pair it comes from
+	// there - and the phantom that named the same television is dropped with it,
+	// so one box never shows as two cards.
 	if shouldBrowsePairableSetTopBoxes(devices) {
-		devices = append(devices, pairableCoreDeviceCards(coreDevices)...)
+		if cards := pairableCoreDeviceCards(devices); len(cards) > 0 {
+			devices = append(supersedeClassicSetTopBoxPhantoms(devices, cards), cards...)
+		}
 	}
 
 	devices = dropClassicSetTopBoxPhantoms(mergeInstallDevices(devices))
@@ -801,11 +805,7 @@ func dropClassicSetTopBoxPhantoms(devices []installDevice) []installDevice {
 	coreDeviceSetTopBox := false
 
 	for _, device := range devices {
-		// Only a CoreDevice record that works hides the classic phantom. A box
-		// that is merely waiting for a pairing still gets its classic entry: on
-		// tvOS 26.3 and older that is the route that pairs it, and the card the
-		// browse adds sits next to it.
-		if device.CoreDevice && device.Paired && strings.EqualFold(strings.TrimSpace(device.Platform), "tvos") {
+		if device.CoreDevice && strings.EqualFold(strings.TrimSpace(device.Platform), "tvos") {
 			coreDeviceSetTopBox = true
 
 			break

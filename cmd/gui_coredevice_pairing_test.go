@@ -224,6 +224,14 @@ func TestPairableCoreDeviceCard(t *testing.T) {
 	if card.Platform != "tvos" || !card.CoreDevice || !card.Network {
 		t.Fatalf("card = %+v", card)
 	}
+	// The title is what the card is, the suffix is what the box calls itself:
+	// "Apple TV Гостиная", not "AppleTV18,1 Гостиная".
+	if card.ModelName != "Apple TV" || card.Name != "Гостиная" {
+		t.Fatalf("card reads %q %q", card.ModelName, card.Name)
+	}
+	if card.ProductType != "AppleTV18,1" {
+		t.Fatalf("productType = %q", card.ProductType)
+	}
 }
 
 // A working record hides the advertisement: the same box must not appear twice.
@@ -249,18 +257,19 @@ func TestPairedCoreDeviceMatches(t *testing.T) {
 	}
 }
 
-// The browse costs seconds on the air, so it only runs when a set-top box is known
-// to be waiting: an unpaired CoreDevice box, or the classic phantom the old pairing
-// leaves behind.
+// The list never pays for the browse while devicectl has a card for the box: that
+// card is the one to click, and the dialog asks the air for the identifier when
+// the button is pressed. What is left is the phantom of a classic pairing, where
+// devicectl has nothing at all.
 func TestShouldBrowsePairableSetTopBoxes(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("CoreDevice is macOS only")
 	}
 
-	if !shouldBrowsePairableSetTopBoxes([]installDevice{
+	if shouldBrowsePairableSetTopBoxes([]installDevice{
 		{CoreDevice: true, Platform: "tvos", Paired: false},
 	}) {
-		t.Fatal("an unpaired Apple TV should trigger the browse")
+		t.Fatal("a devicectl card already pairs the box, the browse would only duplicate it")
 	}
 
 	if shouldBrowsePairableSetTopBoxes([]installDevice{
@@ -268,6 +277,50 @@ func TestShouldBrowsePairableSetTopBoxes(t *testing.T) {
 		{UDID: "dd43b08ea89151cff5d652803aefec0bf8402084", Platform: "ios"},
 	}) {
 		t.Fatal("a paired Apple TV should not trigger the browse")
+	}
+
+	if !shouldBrowsePairableSetTopBoxes([]installDevice{
+		{UDID: "fffc8:ab:cd:12:34:56fff", Platform: "tvos"},
+	}) {
+		t.Fatal("a classic phantom is the one case that needs the advertisement")
+	}
+}
+
+// One television is one card. A box that devicectl cannot list is advertised, and
+// the phantom an old classic pairing left names the same box - showing both is the
+// duplicate the test Mac produced.
+func TestSupersedeClassicSetTopBoxPhantoms(t *testing.T) {
+	phantom := installDevice{UDID: "fffc8:ab:cd:12:34:56fff", Platform: "tvos", Name: "Гостиная"}
+	box := pairableCard(pairableSetTopBox{
+		Instance:   "Гостиная",
+		Identifier: "95DDEE3D-F6B5-4D82-AA51-4EE5748F67CC",
+		Name:       "Гостиная",
+		Model:      "AppleTV18,1",
+	})
+
+	kept := supersedeClassicSetTopBoxPhantoms([]installDevice{
+		phantom,
+		{UDID: "dd43b08ea89151cff5d652803aefec0bf8402084", Platform: "ios"},
+	}, []installDevice{box})
+
+	if len(kept) != 1 {
+		t.Fatalf("kept = %d devices, want just the phone: %+v", len(kept), kept)
+	}
+	if kept[0].UDID != "dd43b08ea89151cff5d652803aefec0bf8402084" {
+		t.Fatalf("kept %q, want the phone", kept[0].UDID)
+	}
+}
+
+// A phantom without a name is still the same television when it is the only one.
+func TestSupersedeUnnamedClassicPhantom(t *testing.T) {
+	box := pairableCard(pairableSetTopBox{Instance: "Гостиная", Identifier: "95DDEE3D-F6B5-4D82-AA51-4EE5748F67CC"})
+
+	kept := supersedeClassicSetTopBoxPhantoms([]installDevice{
+		{UDID: "fffc8:ab:cd:12:34:56fff", Platform: "tvos"},
+	}, []installDevice{box})
+
+	if len(kept) != 0 {
+		t.Fatalf("kept = %+v, want nothing", kept)
 	}
 }
 

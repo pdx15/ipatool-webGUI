@@ -209,9 +209,11 @@ func pairableCard(box pairableSetTopBox) installDevice {
 		// The card is keyed by the identifier: it is the only name the box
 		// answers to before it is paired, and it is what the dialog sends back
 		// to "devicectl manage pair".
-		UDID:            box.Identifier,
-		Name:            box.Name,
-		ModelName:       firstNonEmpty(box.Model, "Apple TV"),
+		UDID: box.Identifier,
+		Name: firstNonEmpty(box.Name, box.Instance),
+		// The model stays a model: the title is what the card is, the suffix is
+		// what the box calls itself, the same way a devicectl card reads.
+		ModelName:       "Apple TV",
 		ProductType:     box.Model,
 		Platform:        "tvos",
 		Network:         true,
@@ -220,6 +222,76 @@ func pairableCard(box pairableSetTopBox) installDevice {
 		CoreDeviceID:    box.Identifier,
 		CoreDeviceState: coreDevicePairingState,
 	}
+}
+
+// supersedeClassicSetTopBoxPhantoms drops the cards the advertisement replaces.
+// The phantom an old classic pairing left behind names the same television from
+// the other stack, and it is a dead end on tvOS 26.4+: two cards for one box, one
+// of which cannot pair it, is exactly how the list looked before.
+func supersedeClassicSetTopBoxPhantoms(devices, cards []installDevice) []installDevice {
+	if len(cards) == 0 {
+		return devices
+	}
+
+	candidates := []int{}
+
+	for i, device := range devices {
+		if !device.CoreDevice && classicSetTopBoxUDID(device.UDID) {
+			candidates = append(candidates, i)
+		}
+	}
+
+	if len(candidates) == 0 {
+		return devices
+	}
+
+	dropped := map[int]bool{}
+
+	for _, card := range cards {
+		matched := -1
+
+		for _, i := range candidates {
+			if dropped[i] {
+				continue
+			}
+
+			if card.Name != "" && strings.EqualFold(strings.TrimSpace(devices[i].Name), strings.TrimSpace(card.Name)) {
+				matched = i
+
+				break
+			}
+		}
+
+		// A phantom has no name until the box describes itself, so a single
+		// phantom next to a single advertisement is the same television.
+		if matched < 0 && len(cards) == 1 {
+			for _, i := range candidates {
+				if !dropped[i] {
+					matched = i
+
+					break
+				}
+			}
+		}
+
+		if matched >= 0 {
+			dropped[matched] = true
+		}
+	}
+
+	if len(dropped) == 0 {
+		return devices
+	}
+
+	kept := make([]installDevice, 0, len(devices))
+
+	for i, device := range devices {
+		if !dropped[i] {
+			kept = append(kept, device)
+		}
+	}
+
+	return kept
 }
 
 // coreDevicePairingState marks a card that exists because the box is waiting in
@@ -277,19 +349,28 @@ func pairingTarget(udidOrIdentifier, deviceName string) (pairableSetTopBox, erro
 	return pairableSetTopBox{}, errCoreDevicePairingMode
 }
 
-// shouldBrowsePairableSetTopBoxes keeps the browse off the hot path: a household
-// whose television is already paired pays nothing, and the seconds dns-sd spends
-// on the air are spent only when a set-top box is known to be unpaired or when a
-// classic phantom is in the list.
+// shouldBrowsePairableSetTopBoxes keeps the browse off the hot path. A box
+// devicectl lists already has a card, and that card is the one to click: the
+// pairing dialog asks the air for the identifier when the button is pressed, so
+// the list does not pay for the browse on every refresh - and the same box does
+// not appear twice, once by UDID and once by identifier.
+//
+// What is left is the box devicectl has no record of at all: it is in the list
+// only because an old classic pairing left a phantom behind, and on tvOS 26.4
+// that route no longer completes. There the advertisement is the only way to
+// offer the box.
 func shouldBrowsePairableSetTopBoxes(devices []installDevice) bool {
 	if runtime.GOOS != "darwin" {
 		return false
 	}
 
 	for _, device := range devices {
-		if device.CoreDevice && strings.EqualFold(device.Platform, "tvos") && !device.Paired {
-			return true
+		if device.CoreDevice && strings.EqualFold(strings.TrimSpace(device.Platform), "tvos") {
+			return false
 		}
+	}
+
+	for _, device := range devices {
 		if !device.CoreDevice && classicSetTopBoxUDID(device.UDID) {
 			return true
 		}
