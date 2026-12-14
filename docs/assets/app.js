@@ -4782,7 +4782,14 @@ function renderInstallDevices() {
       const wireless = dev.wireless !== undefined ? !!dev.wireless : !!dev.network;
       let statusBadges = '';
       if (wireless || !dev.paired) {
-        statusBadges = `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed')}</span>`;
+        // A set-top box that exists only because it advertises itself has no
+        // CoreDevice record yet: "pairing needed" would read the same as a
+        // phone, while this card waits for the pairing that creates the record.
+        const waitingForCoreDevice = !dev.paired && dev.coreDevice && dev.coreDeviceState === 'pairing';
+        const badgeLabel = waitingForCoreDevice
+          ? batchText('install_pair_pending_coredevice')
+          : (dev.paired ? batchText('install_pair_paired') : batchText('install_pair_needed'));
+        statusBadges = `<span class="install-device-badge ${dev.paired ? 'is_ok' : 'is_warn'}">${batchEscapeHtml(badgeLabel)}</span>`;
       }
 
       // The card is a full-width row now, so the identity stays on the left and
@@ -5295,6 +5302,12 @@ function renderWifiDebug(report) {
     });
     raw.push(`${batchText('wifi_debug_advertisements')}:\n${lines.join('\n')}`);
   }
+  // A set-top box waiting for a CoreDevice pairing is advertised before
+  // devicectl knows it: this line is where it shows up first.
+  if (report.pairableCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.pairableCommand}`);
+  if (Array.isArray(report.pairable) && report.pairable.length) {
+    raw.push(`${batchText('wifi_debug_pairable')}:\n${report.pairable.join('\n')}`);
+  }
   if (report.lookupCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.lookupCommand}`);
   if (report.lookupOutput) raw.push(`${batchText('wifi_debug_resolve')}:\n${report.lookupOutput}`);
   if (report.addressCommand) raw.push(`${batchText('wifi_debug_command')}: ${report.addressCommand}`);
@@ -5550,7 +5563,9 @@ async function startPairing() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         udid,
-        deviceName: device ? (device.modelName || device.name || '') : '',
+        // The name travels with the pairing command; the model alone gives the
+        // Mac nothing to talk to when the box announces its own name.
+        deviceName: device ? (device.name || device.modelName || '') : '',
         wireless,
         coreDevice
       })

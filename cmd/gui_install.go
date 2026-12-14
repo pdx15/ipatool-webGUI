@@ -49,6 +49,13 @@ type installDevice struct {
 	// libimobiledevice cannot pass, so idevicepair/ideviceinstaller never see it:
 	// Xcode installs to it instead.
 	CoreDevice bool `json:"coreDevice,omitempty"`
+	// CoreDeviceID is the identifier CoreDevice knows the box by, which is not
+	// the UDID and not always the one the box advertises while it waits for a
+	// pairing. CoreDeviceState is devicectl's own state: "pairing" on a card that
+	// exists only because the box is advertising itself, "disconnected" for a
+	// working pairing, "unavailable" for a record the box no longer honours.
+	CoreDeviceID    string `json:"coreDeviceID,omitempty"`
+	CoreDeviceState string `json:"coreDeviceState,omitempty"`
 }
 
 // installTool describes one command required for device listing/installation.
@@ -741,6 +748,13 @@ func handleAPIInstallDevices(w http.ResponseWriter, r *http.Request) {
 	coreDevices, coreDeviceErr := listCoreDeviceDevices()
 	devices = append(devices, coreDevices...)
 
+	// A set-top box that waits for a CoreDevice pairing is not in devicectl's
+	// list at all: it only knows devices it holds a record for. The box does say
+	// so in the air, so the card that can pair it comes from there.
+	if shouldBrowsePairableSetTopBoxes(devices) {
+		devices = append(devices, pairableCoreDeviceCards(coreDevices)...)
+	}
+
 	devices = dropClassicSetTopBoxPhantoms(mergeInstallDevices(devices))
 
 	networkSupport := networkSupportTools(networkListErr)
@@ -787,7 +801,11 @@ func dropClassicSetTopBoxPhantoms(devices []installDevice) []installDevice {
 	coreDeviceSetTopBox := false
 
 	for _, device := range devices {
-		if device.CoreDevice && strings.EqualFold(strings.TrimSpace(device.Platform), "tvos") {
+		// Only a CoreDevice record that works hides the classic phantom. A box
+		// that is merely waiting for a pairing still gets its classic entry: on
+		// tvOS 26.3 and older that is the route that pairs it, and the card the
+		// browse adds sits next to it.
+		if device.CoreDevice && device.Paired && strings.EqualFold(strings.TrimSpace(device.Platform), "tvos") {
 			coreDeviceSetTopBox = true
 
 			break

@@ -16,13 +16,15 @@ const (
 	pairMsgConsolePINKey    = "pair_msg_console_pin"
 	pairMsgEnterCodeTVKey   = "pair_msg_enter_code_tv"
 
-	pairErrTimeoutKey       = "pair_err_timeout"
-	pairErrConsoleClosedKey = "pair_err_console_closed"
-	pairErrFailedKey        = "pair_err_failed"
-	pairErrManualConsoleKey = "pair_err_manual_console"
-	pairErrNoJobKey         = "pair_err_no_job"
-	pairErrNoPINInputKey    = "pair_err_no_pin_input"
-	pairErrPINSendKey       = "pair_err_pin_send"
+	pairErrTimeoutKey               = "pair_err_timeout"
+	pairErrConsoleClosedKey         = "pair_err_console_closed"
+	pairErrFailedKey                = "pair_err_failed"
+	pairErrManualConsoleKey         = "pair_err_manual_console"
+	pairErrCoreDevicePairingModeKey = "pair_err_coredevice_pairing_mode"
+	pairErrCoreDeviceNotPairedKey   = "pair_err_coredevice_not_paired"
+	pairErrNoJobKey                 = "pair_err_no_job"
+	pairErrNoPINInputKey            = "pair_err_no_pin_input"
+	pairErrPINSendKey               = "pair_err_pin_send"
 
 	// pairErrParamPlaceholder is where a failure that carries a nested message
 	// (a tool that exited, a PIN that could not be written) puts it.
@@ -41,13 +43,15 @@ var pairTexts = map[string]string{
 	pairMsgConsolePINKey:    "Введите PIN с экрана Apple TV в открывшемся окне консоли",
 	pairMsgEnterCodeTVKey:   "Введите код, показанный на Apple TV",
 
-	pairErrTimeoutKey:       "Истекло время ожидания сопряжения",
-	pairErrConsoleClosedKey: "Окно idevicepair закрылось: {error}. Если PIN не подошёл, запустите сопряжение ещё раз.",
-	pairErrFailedKey:        "Сопряжение не удалось",
-	pairErrManualConsoleKey: "На Windows PIN читается с клавиатуры консоли, поэтому сопряжение Apple TV запускается вручную.",
-	pairErrNoJobKey:         "Задание сопряжения не найдено — запустите сопряжение заново",
-	pairErrNoPINInputKey:    "Сопряжение уже не ждёт PIN",
-	pairErrPINSendKey:       "Не удалось передать PIN: {error}",
+	pairErrTimeoutKey:               "Истекло время ожидания сопряжения",
+	pairErrConsoleClosedKey:         "Окно idevicepair закрылось: {error}. Если PIN не подошёл, запустите сопряжение ещё раз.",
+	pairErrFailedKey:                "Сопряжение не удалось",
+	pairErrManualConsoleKey:         "На Windows PIN читается с клавиатуры консоли, поэтому сопряжение Apple TV запускается вручную.",
+	pairErrCoreDevicePairingModeKey: "Включите на Apple TV режим сопряжения: «Настройки → Пульты и устройства → Remote App and Devices»",
+	pairErrCoreDeviceNotPairedKey:   "CoreDevice принял команду, но приставка осталась недоступной. Откройте на Apple TV «Настройки → Пульты и устройства → Remote App and Devices» и повторите сопряжение.",
+	pairErrNoJobKey:                 "Задание сопряжения не найдено — запустите сопряжение заново",
+	pairErrNoPINInputKey:            "Сопряжение уже не ждёт PIN",
+	pairErrPINSendKey:               "Не удалось передать PIN: {error}",
 }
 
 // pairText returns the Russian copy for a key, with {error} filled in when the

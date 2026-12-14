@@ -82,6 +82,13 @@ type wifiDebugReport struct {
 	// tools cannot pass. It is only filled on macOS, where CoreDevice exists at
 	// all; a nil section keeps the block out of the report on Windows.
 	CoreDevice *coreDeviceDebug `json:"coreDevice,omitempty"`
+	// PairableCommand/Pairable show the second service an Apple TV publishes
+	// while it waits for a CoreDevice pairing. That advertisement is the only
+	// handle on such a box: devicectl cannot list it until the pairing exists, so
+	// "the Apple TV is not here" and "the Apple TV is waiting to be paired" look
+	// identical in the device list.
+	PairableCommand string   `json:"pairableCommand,omitempty"`
+	Pairable        []string `json:"pairable,omitempty"`
 	// PairingRecordsReadable says the Lockdown directory could be read, so a
 	// mismatch really means "not paired" instead of "could not look it up".
 	PairingRecordsReadable bool `json:"-"`
@@ -373,6 +380,18 @@ func buildWifiDebugReport() wifiDebugReport {
 	coreChecks, coreSection := coreDeviceSection(runtime.GOOS)
 	report.CoreDevice = coreSection
 	report.Checks = append(report.Checks, coreChecks...)
+
+	// 6b. A set-top box in pairing mode announces itself to nobody devicectl
+	// knows about, so the report asks the air directly.
+	if runtime.GOOS == "darwin" {
+		if browser := findMDNSBrowser(); browser != "" {
+			report.PairableCommand = fmt.Sprintf("%s -B %s local", browser, coreDevicePairableService)
+		}
+
+		for _, box := range browsePairableSetTopBoxes() {
+			report.Pairable = append(report.Pairable, fmt.Sprintf("%s · %s", firstNonEmpty(box.Name, box.Instance), box.Identifier))
+		}
+	}
 
 	report.Verdict = wifiDebugVerdictFor(report)
 

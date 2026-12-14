@@ -933,7 +933,20 @@ func handleAPIInstallPair(w http.ResponseWriter, r *http.Request) {
 	var job *pairJob
 	var err error
 	if req.CoreDevice {
-		job, err = startCoreDevicePairJob(req.UDID, strings.TrimSpace(req.DeviceName))
+		// The identifier, not the UDID: "manage pair" answers "Paired with
+		// device" for a UDID without asking for a PIN and leaves a record the box
+		// does not honour.
+		target, targetErr := pairingTarget(req.UDID, strings.TrimSpace(req.DeviceName))
+		if targetErr != nil {
+			jsonResponse(w, http.StatusConflict, map[string]interface{}{
+				"success":    false,
+				"message":    pairText(pairErrCoreDevicePairingModeKey, ""),
+				"messageKey": pairErrCoreDevicePairingModeKey,
+			})
+			return
+		}
+
+		job, err = startCoreDevicePairJob(target.Identifier, firstNonEmpty(target.Name, strings.TrimSpace(req.DeviceName)))
 	} else {
 		job, err = startPairJob(req.UDID, strings.TrimSpace(req.DeviceName), req.Wireless)
 	}

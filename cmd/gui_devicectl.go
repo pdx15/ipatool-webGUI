@@ -214,7 +214,11 @@ type devicectlSoftware struct {
 }
 
 type devicectlConnection struct {
-	PairingState  string `json:"pairingState"`
+	PairingState string `json:"pairingState"`
+	// State is the one field that tells a working pairing from a leftover
+	// record: CoreDevice keeps pairingState "paired" after an unpair and after a
+	// bogus "manage pair" by UDID, while State reads "unavailable".
+	State         string `json:"state"`
 	TransportType string `json:"transportType"`
 	TunnelState   string `json:"tunnelState"`
 	// PotentialHostnames holds "<udid>.coredevice.local" next to the two names
@@ -266,8 +270,10 @@ func (e devicectlEntry) software() devicectlSoftware {
 func (e devicectlEntry) connection() devicectlConnection {
 	merged := e.Properties.Connection
 
-	fallbacks := []string{e.Connection.PairingState, e.Connection.TransportType, e.Connection.TunnelState}
-	current := []*string{&merged.PairingState, &merged.TransportType, &merged.TunnelState}
+	fallbacks := []string{e.Connection.PairingState, e.Connection.State,
+		e.Connection.TransportType, e.Connection.TunnelState}
+	current := []*string{&merged.PairingState, &merged.State,
+		&merged.TransportType, &merged.TunnelState}
 
 	for i, value := range fallbacks {
 		if *current[i] == "" {
@@ -407,20 +413,42 @@ func coreDevicesFromList(list devicectlDeviceList) []installDevice {
 		}
 
 		devices = append(devices, installDevice{
-			UDID:           udid,
-			Name:           strings.TrimSpace(software.Name),
-			ProductType:    productType,
-			ModelName:      modelName,
-			ProductVersion: strings.TrimSpace(software.OSVersion.Value),
-			SerialNumber:   strings.TrimSpace(hardware.Serial),
-			Platform:       "tvos",
-			Network:        true,
-			Paired:         strings.EqualFold(strings.TrimSpace(connection.PairingState), "paired"),
-			CoreDevice:     true,
+			UDID:            udid,
+			Name:            strings.TrimSpace(software.Name),
+			ProductType:     productType,
+			ModelName:       modelName,
+			ProductVersion:  strings.TrimSpace(software.OSVersion.Value),
+			SerialNumber:    strings.TrimSpace(hardware.Serial),
+			Platform:        "tvos",
+			Network:         true,
+			Paired:          coreDeviceUsable(connection),
+			CoreDevice:      true,
+			CoreDeviceID:    strings.TrimSpace(entry.Identifier),
+			CoreDeviceState: strings.TrimSpace(connection.State),
 		})
 	}
 
 	return devices
+}
+
+// coreDeviceUsable reports whether this Mac can actually talk to the device.
+// CoreDevice keeps a record after the box was unpaired on the television, and it
+// writes another one when "manage pair" is handed a UDID instead of an
+// identifier; both read pairingState=paired while the device answers nothing.
+// State says "unavailable" for them and "disconnected" (or "connected") for a
+// pairing that works, so the state decides. An empty state is trusted, for the
+// devicectl builds that do not write it at all.
+func coreDeviceUsable(connection devicectlConnection) bool {
+	if !strings.EqualFold(strings.TrimSpace(connection.PairingState), "paired") {
+		return false
+	}
+
+	switch strings.ToLower(strings.TrimSpace(connection.State)) {
+	case "", "connected", "disconnected":
+		return true
+	default:
+		return false
+	}
 }
 
 // devicectlDeviceTypeLabel turns devicectl's deviceType into the label a card can
@@ -729,10 +757,10 @@ const coreDevicePairTimeout = 5 * time.Minute
 // buildCoreDevicePairArgs returns the devicectl arguments that pair an Apple TV
 // over the network ("manage pair" is documented as pairing Apple TV and Vision
 // Pro wirelessly).
-func buildCoreDevicePairArgs(udid string) []string {
+func buildCoreDevicePairArgs(identifier string) []string {
 	args := []string{"manage", "pair"}
-	if udid != "" {
-		args = append(args, "--device", udid)
+	if identifier != "" {
+		args = append(args, "--device", identifier)
 	}
 
 	return args
@@ -743,7 +771,15 @@ func buildCoreDevicePairArgs(udid string) []string {
 // unlike idevicepair, devicectl does not print a prompt this GUI could rely on,
 // and the code is typed on the Mac while the box shows it, so the form is ready
 // the moment the pairing starts.
-func startCoreDevicePairJob(udid, deviceName string) (*pairJob, error) {
+func startCoreDevicePairJob(identifier, deviceName string) (*pairJob, error) {
+	// A UDID is not a pairing key: "manage pair" answers "Paired with device"
+	// for one, without a PIN, and leaves a record the box does not honour. The
+	// dialog resolves the identifier first, so anything else here is a bug - and
+	// a bug that must not turn into a false success.
+	if !looksLikeCoreDeviceIdentifier(identifier) {
+		return nil, errCoreDevicePairingMode
+	}
+
 	candidates := devicectlToolCandidates()
 	if len(candidates) == 0 {
 		if runtime.GOOS != "darwin" {
@@ -756,7 +792,7 @@ func startCoreDevicePairJob(udid, deviceName string) (*pairJob, error) {
 	var lastErr error
 
 	for _, tool := range candidates {
-		job, err := startCoreDevicePairWithTool(tool, udid, deviceName)
+		job, err := startCoreDevicePairWithTool(tool, identifier, deviceName)
 		if err == nil {
 			return job, nil
 		}
@@ -768,10 +804,10 @@ func startCoreDevicePairJob(udid, deviceName string) (*pairJob, error) {
 }
 
 // startCoreDevicePairWithTool runs the pairing with one candidate tool.
-func startCoreDevicePairWithTool(tool devicectlTool, udid, deviceName string) (*pairJob, error) {
+func startCoreDevicePairWithTool(tool devicectlTool, identifier, deviceName string) (*pairJob, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), coreDevicePairTimeout)
 
-	fullArgs := append(append([]string{}, tool.Prefix[1:]...), buildCoreDevicePairArgs(udid)...)
+	fullArgs := append(append([]string{}, tool.Prefix[1:]...), buildCoreDevicePairArgs(identifier)...)
 	cmd := exec.CommandContext(ctx, tool.Prefix[0], fullArgs...)
 	cmd.Env = append(os.Environ(), tool.Env...)
 
@@ -788,7 +824,7 @@ func startCoreDevicePairWithTool(tool devicectlTool, udid, deviceName string) (*
 
 	job := &pairJob{
 		ID:         uniqueID("pair_"),
-		UDID:       udid,
+		UDID:       identifier,
 		DeviceName: deviceName,
 		Wireless:   true,
 		Status:     "pin_required",
@@ -807,11 +843,21 @@ func startCoreDevicePairWithTool(tool devicectlTool, udid, deviceName string) (*
 		_ = stdin.Close()
 		log := writer.String()
 
+		// "manage pair" exits 0 even when all it did was confirm a leftover
+		// record, so a zero exit code is not the answer: the device list is.
+		var confirmErr error
+		if runErr == nil {
+			confirmErr = coreDevicePairConfirm(identifier, deviceName)
+		}
+
 		pairJobs.update(job.ID, func(j *pairJob) {
 			j.stdin = nil
 			j.cancel = nil
 			j.Log = log
 			switch {
+			case confirmErr != nil:
+				j.Status = "error"
+				j.setError(pairErrCoreDeviceNotPairedKey, "")
 			case runErr == nil:
 				j.Status = "completed"
 				j.clearError()
@@ -831,6 +877,11 @@ func startCoreDevicePairWithTool(tool devicectlTool, udid, deviceName string) (*
 
 	return job, nil
 }
+
+// coreDevicePairConfirm is the step that decides whether "manage pair" really
+// paired the box. It is a variable so the pairing job can be tested without a
+// Mac, a television and a device list in the air.
+var coreDevicePairConfirm = confirmCoreDevicePairing
 
 // coreDeviceDebug is the CoreDevice section of the diagnostics panel: which
 // devicectl the GUI would use, what it answered, and which set-top boxes it can

@@ -184,8 +184,8 @@ func TestBuildDevicectlInstallArgs(t *testing.T) {
 }
 
 func TestBuildCoreDevicePairArgs(t *testing.T) {
-	got := buildCoreDevicePairArgs("00008150-001405441EF8401C")
-	want := []string{"manage", "pair", "--device", "00008150-001405441EF8401C"}
+	got := buildCoreDevicePairArgs(coreDeviceTestIdentifier)
+	want := []string{"manage", "pair", "--device", coreDeviceTestIdentifier}
 
 	if len(got) != len(want) {
 		t.Fatalf("args = %v, want %v", got, want)
@@ -206,8 +206,10 @@ func TestStartCoreDevicePairJobWaitsForTheCode(t *testing.T) {
 	tool := writeFakeTool(t, dir, "devicectl", "read code\necho \"paired with $code\"\n")
 
 	t.Setenv(devicectlOverrideEnv, tool)
+	// The device list is not part of this test: the box never appears in it.
+	stubCoreDevicePairConfirm(t, func(string, string) error { return nil })
 
-	job, err := startCoreDevicePairJob("00008150-001405441EF8401C", "Гостиная")
+	job, err := startCoreDevicePairJob(coreDeviceTestIdentifier, "Гостиная")
 	if err != nil {
 		t.Fatalf("pairing did not start: %v", err)
 	}
