@@ -719,7 +719,7 @@ jobs:
       - name: Run the GUI tests
         run: |
           cd ipatool
-          go test ./cmd/ -run 'TestEmbeddedLocalesAreValid|TestDocsLocalesAreValid|TestHandleLocaleAsset|TestSortLibraryItems|TestParseLibraryFileName|TestListLibraryItems|TestLibraryDirectory|TestSaveLibraryDirectory|TestNormalizeLibraryDirectory|TestBrokenSettingsFileKeepsTheDefaultFolder|TestDownloadsWithoutAPathUseTheLibraryFolder|TestHandleAPILibraryDirectory|TestUTF16LE|TestUSB|TestShellQuote' -count=1
+          go test ./cmd/ -run 'TestEmbeddedLocalesAreValid|TestDocsLocalesAreValid|TestHandleLocaleAsset|TestSortLibraryItems|TestParseLibraryFileName|TestListLibraryItems|TestLibraryDirectory|TestSaveLibraryDirectory|TestNormalizeLibraryDirectory|TestBrokenSettingsFileKeepsTheDefaultFolder|TestDownloadsUseTheLibraryFolder|TestDownloadOutputDirectoryFallsBackToTheDefaultFolder|TestPermission|TestHandleAPILibraryDirectory|TestUTF16LE|TestUSB|TestShellQuote' -count=1
 
       - name: Build the Linux binary
         run: |
