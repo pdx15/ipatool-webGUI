@@ -72,9 +72,14 @@ type libraryMetadataCache struct {
 var libraryCache = &libraryMetadataCache{entries: make(map[string]libraryCacheEntry)}
 
 // libraryDirectory is the folder the GUI downloads into; it doubles as the
-// library the user installs from.
+// library the user installs from. It is the folder chosen in the interface and
+// falls back to the "apps" folder next to the executable.
 func libraryDirectory() string {
-	return defaultDownloadDir()
+	if directory := configuredLibraryDirectory(); directory != "" {
+		return directory
+	}
+
+	return defaultLibraryDirectory()
 }
 
 // listLibraryItems scans the download folder for packages. Files that are still

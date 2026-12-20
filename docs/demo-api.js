@@ -131,6 +131,11 @@
 
   const megabytes = size => size * 1024 * 1024;
 
+  // The library folder can be changed on the Library tab; the demo remembers the
+  // choice only for the lifetime of the page.
+  const LIBRARY_FOLDER_DEFAULT = 'C:\\Users\\demo\\Downloads\\ipatool';
+  let libraryFolder = LIBRARY_FOLDER_DEFAULT;
+
   const library = [
     { fileName: 'WhatsApp_24.1.0.ipa', displayName: 'WhatsApp', version: '24.1.0', platform: 'ios', account: 'demo@example.com', extension: '.ipa', sizeBytes: megabytes(204), modifiedAt: 1765450000, metadataSource: 'archive', bundleId: 'net.whatsapp.WhatsApp', minimumOSVersion: '15.1' },
     { fileName: 'Telegram_11.2.3.ipa', displayName: 'Telegram', version: '11.2.3', platform: 'ios', account: 'demo@example.com', extension: '.ipa', sizeBytes: megabytes(113), modifiedAt: 1765440000, metadataSource: 'archive', bundleId: 'ph.telegra.Telegraph', minimumOSVersion: '12.0' },
@@ -454,9 +459,28 @@
     }
 
     // --- local library ---
+    // The demo keeps the chosen folder in memory: reloading the page brings the
+    // default back, which is exactly what a static page can offer.
+    if (path === '/api/library/directory') {
+      if (method === 'POST') {
+        const next = String(body.path || '').trim();
+        libraryFolder = next === '' ? LIBRARY_FOLDER_DEFAULT : next;
+      }
+      return json({
+        success: true,
+        directory: libraryFolder,
+        defaultDirectory: LIBRARY_FOLDER_DEFAULT,
+        isDefault: libraryFolder === LIBRARY_FOLDER_DEFAULT
+      });
+    }
+    if (path === '/api/library/directory/pick') {
+      // There is no native dialog behind a web page, so the demo answers with a
+      // fixed folder to show what the button does.
+      return json({ success: true, path: 'C:\\Users\\demo\\Documents\\ipatool-library' });
+    }
     if (path === '/api/library') {
       const sorted = library.slice().sort((a, b) => b.modifiedAt - a.modifiedAt);
-      return json({ success: true, directory: 'C:\\Users\\demo\\Downloads\\ipatool', sort: params.get('sort') || 'date', order: params.get('order') || 'desc', items: sorted });
+      return json({ success: true, directory: libraryFolder, sort: params.get('sort') || 'date', order: params.get('order') || 'desc', items: sorted });
     }
     if (path === '/api/library/install') {
       if (!body.udid) return fail('udid is required');

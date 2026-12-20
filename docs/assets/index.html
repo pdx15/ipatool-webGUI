@@ -824,6 +824,23 @@
           </div>
         </div>
 
+        <!-- The library folder can be changed: the choice is saved on disk, so a
+             download without an explicit path lands in the same folder after a
+             restart. -->
+        <div class="library-folder-row">
+          <label class="library-label" for="library-folder-input" data-i18n="library_folder_label">Папка библиотеки</label>
+          <input id="library-folder-input" class="library-select library-folder-input" type="text" spellcheck="false" autocomplete="off"
+                 onkeydown="if (event.key === 'Enter') { event.preventDefault(); saveLibraryFolder(); }">
+          <button class="btn btn-outline btn-sm" id="library-folder-pick" onclick="pickLibraryFolder()">
+            📁 <span data-i18n="library_folder_pick">Выбрать…</span>
+          </button>
+          <button class="btn btn-outline btn-sm" id="library-folder-save" onclick="saveLibraryFolder()" data-i18n="library_folder_save">Сохранить</button>
+          <button class="btn btn-outline btn-sm" id="library-folder-reset" onclick="resetLibraryFolder()">
+            ↩ <span data-i18n="library_folder_reset">По умолчанию</span>
+          </button>
+          <span class="library-folder-state" id="library-folder-state"></span>
+        </div>
+
         <div class="library-toolbar">
           <label class="library-label" for="library-sort" data-i18n="library_sort_label">Сортировка</label>
           <select id="library-sort" class="library-select" onchange="setLibrarySort(this.value)">
