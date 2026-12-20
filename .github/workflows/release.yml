@@ -409,12 +409,36 @@ jobs:
 
           find "$PACKAGE" -maxdepth 2 -print >> $GITHUB_STEP_SUMMARY
 
+      - name: Create the release archive
+        run: |
+          set -euo pipefail
+
+          PACKAGE="ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-macOS"
+
+          # The archive is created once, where the package is finished: a second
+          # packaging step in the release job would only wrap the same bytes
+          # again. tar.gz keeps the executable bits of the bundled tools, so an
+          # unpacked package runs without a chmod.
+          find "$PACKAGE" -type f \( -name ipatool -o -name 'idevice*' -o -name netmuxd \) -exec chmod +x {} +
+          tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
+
+          tar -tzf "$PACKAGE.tar.gz" > "$RUNNER_TEMP/package-files.txt"
+          if ! grep -F -x "$PACKAGE/tools/netmuxd" "$RUNNER_TEMP/package-files.txt" > /dev/null; then
+            echo "::error::the archive does not contain tools/netmuxd"
+            exit 1
+          fi
+
+          ls -lh "$PACKAGE.tar.gz"
+
       - name: Upload macOS ${{ matrix.arch }} package
         uses: actions/upload-artifact@v4
         with:
           name: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-macOS
-          path: ipatool-*-${{ matrix.arch }}-macOS
+          path: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-macOS.tar.gz
           if-no-files-found: error
+          # The file is already a compressed archive; store it as-is instead of
+          # compressing it a second time inside the artifact container.
+          compression-level: 0
 
   build_windows:
     name: Build Windows package with WebGUI & libimobiledevice tools
@@ -586,16 +610,27 @@ jobs:
           cp webgui/ipatool-gui.bat "$DIST/"
           cp webgui/resources/Apps_ID_List.txt "$DIST/"
 
-          # The archive is built in the release job, so the artifact itself is
-          # the finished directory instead of a zip inside the artifact zip.
-          ls -la "$DIST"
+          # The archive is created here, once: the release job publishes the
+          # file as it is instead of wrapping the directory a second time.
+          tar -czf "$DIST.tar.gz" "$DIST"
+
+          tar -tzf "$DIST.tar.gz" > "$RUNNER_TEMP/package-files.txt"
+          if ! grep -F -x "$DIST/ipatool.exe" "$RUNNER_TEMP/package-files.txt" > /dev/null; then
+            echo "::error::the archive does not contain ipatool.exe"
+            exit 1
+          fi
+
+          ls -lh "$DIST" "$DIST.tar.gz"
 
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
           name: ipatool-${{ needs.get_version.outputs.release_version }}-windows
-          path: ipatool-*-windows
+          path: ipatool-${{ needs.get_version.outputs.release_version }}-windows.tar.gz
           if-no-files-found: error
+          # The file is already a compressed archive; store it as-is instead of
+          # compressing it a second time inside the artifact container.
+          compression-level: 0
 
   build_linux:
     name: Build Linux package (${{ matrix.arch }})
@@ -759,14 +794,26 @@ jobs:
           find "$PACKAGE/tools" -maxdepth 1 -type f ! -name '*.txt' ! -name '*.rules' -exec chmod +x {} +
 
           "$PACKAGE/ipatool" --version
-          ls -la "$PACKAGE"
+
+          tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
+
+          tar -tzf "$PACKAGE.tar.gz" > "$RUNNER_TEMP/package-files.txt"
+          if ! grep -F "$PACKAGE/tools/lib/" "$RUNNER_TEMP/package-files.txt" > /dev/null; then
+            echo "::error::the archive does not contain the bundled libraries"
+            exit 1
+          fi
+
+          ls -lh "$PACKAGE" "$PACKAGE.tar.gz"
 
       - name: Upload Linux package
         uses: actions/upload-artifact@v4
         with:
           name: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux
-          path: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux
+          path: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux.tar.gz
           if-no-files-found: error
+          # The file is already a compressed archive; store it as-is instead of
+          # compressing it a second time inside the artifact container.
+          compression-level: 0
 
   release:
     name: Publish Release to GitHub
@@ -805,26 +852,6 @@ jobs:
         with:
           name: ipatool-${{ needs.get_version.outputs.release_version }}-arm64-linux
           path: ./dist
-
-      - name: Package the release archives
-        run: |
-          set -euo pipefail
-          cd dist
-
-          for directory in ipatool-*-macOS ipatool-*-windows ipatool-*-linux; do
-            if [ ! -d "$directory" ]; then
-              continue
-            fi
-
-            # Artifact upload and download drop the executable bit, so restore
-            # it before the archives are published.
-            find "$directory" -type f \( -name ipatool -o -name 'idevice*' -o -name netmuxd -o -name usbmuxd -o -name '*.exe' \) -exec chmod +x {} +
-
-            # tar.gz preserves the executable bits and is what the Linux
-            # package already uses, so every platform ships the same format.
-            tar -czf "$directory.tar.gz" "$directory"
-            rm -rf "$directory"
-          done
 
       - name: List release assets
         run: |

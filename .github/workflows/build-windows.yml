@@ -248,6 +248,8 @@ jobs:
 
       - name: Assemble Windows distribution
         run: |
+          set -euo pipefail
+
           DIST="ipatool-${{ needs.get_version.outputs.release_version }}-windows"
           mkdir -p "$DIST"
 
@@ -256,9 +258,23 @@ jobs:
           cp webgui/ipatool-gui.bat "$DIST/"
           cp webgui/resources/Apps_ID_List.txt "$DIST/"
 
+          # One archive, created where the package is assembled; the release job
+          # publishes this file as it is instead of wrapping the tree again.
+          tar -czf "$DIST.tar.gz" "$DIST"
+          tar -tzf "$DIST.tar.gz" > "$RUNNER_TEMP/package-files.txt"
+          if ! grep -F -x "$DIST/ipatool.exe" "$RUNNER_TEMP/package-files.txt" > /dev/null; then
+            echo "::error::the archive does not contain ipatool.exe"
+            exit 1
+          fi
+          sed -n '1,5p' "$RUNNER_TEMP/package-files.txt"
+          ls -lh "$DIST" "$DIST.tar.gz"
+
       - name: Upload Windows package artifact
         uses: actions/upload-artifact@v4
         with:
           name: ipatool-${{ needs.get_version.outputs.release_version }}-windows
-          path: ipatool-${{ needs.get_version.outputs.release_version }}-windows
+          path: ipatool-${{ needs.get_version.outputs.release_version }}-windows.tar.gz
           if-no-files-found: error
+          # The file is already a compressed archive; store it as-is instead of
+          # compressing it a second time inside the artifact container.
+          compression-level: 0

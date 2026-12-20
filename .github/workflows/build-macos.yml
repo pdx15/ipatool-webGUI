@@ -385,14 +385,29 @@ jobs:
           fi
 
           find "$PACKAGE" -maxdepth 2 -print >> $GITHUB_STEP_SUMMARY
-          echo "Artifact upload drops the executable bit: after unpacking run chmod +x ipatool tools/*" >> $GITHUB_STEP_SUMMARY
+
+      - name: Create the release archive
+        run: |
+          set -euo pipefail
+
+          PACKAGE="ipatool-${{ needs.get_version.outputs.release_version }}-arm64-macOS"
+
+          # Create the distributable once here; the artifact upload below only
+          # transports this archive and does not repackage the directory.
+          find "$PACKAGE" -type f \( -name ipatool -o -name 'idevice*' -o -name netmuxd \) -exec chmod +x {} +
+          tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
+          tar -tzf "$PACKAGE.tar.gz" | sed -n '1,5p'
+          ls -lh "$PACKAGE.tar.gz"
 
       - name: Upload macOS arm64 package
         uses: actions/upload-artifact@v4
         with:
           name: ipatool-${{ needs.get_version.outputs.release_version }}-arm64-macOS
-          path: ipatool-*-arm64-macOS
+          path: ipatool-${{ needs.get_version.outputs.release_version }}-arm64-macOS.tar.gz
           if-no-files-found: error
+          # The file is already a compressed archive; store it as-is instead of
+          # compressing it a second time inside the artifact container.
+          compression-level: 0
 
 
   build_macos_amd64:
@@ -700,12 +715,27 @@ jobs:
           fi
 
           find "$PACKAGE" -maxdepth 2 -print >> $GITHUB_STEP_SUMMARY
-          echo "Artifact upload drops the executable bit: after unpacking run chmod +x ipatool tools/*" >> $GITHUB_STEP_SUMMARY
+
+      - name: Create the release archive
+        run: |
+          set -euo pipefail
+
+          PACKAGE="ipatool-${{ needs.get_version.outputs.release_version }}-amd64-macOS"
+
+          # Create the distributable once here; the artifact upload below only
+          # transports this archive and does not repackage the directory.
+          find "$PACKAGE" -type f \( -name ipatool -o -name 'idevice*' -o -name netmuxd \) -exec chmod +x {} +
+          tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
+          tar -tzf "$PACKAGE.tar.gz" | sed -n '1,5p'
+          ls -lh "$PACKAGE.tar.gz"
 
       - name: Upload macOS amd64 package
         uses: actions/upload-artifact@v4
         with:
           name: ipatool-${{ needs.get_version.outputs.release_version }}-amd64-macOS
-          path: ipatool-*-amd64-macOS
+          path: ipatool-${{ needs.get_version.outputs.release_version }}-amd64-macOS.tar.gz
           if-no-files-found: error
+          # The file is already a compressed archive; store it as-is instead of
+          # compressing it a second time inside the artifact container.
+          compression-level: 0
 

@@ -231,7 +231,7 @@ jobs:
       - name: Create the release archive
         run: |
           PACKAGE="ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux"
-          # tar.gz keeps the executable bits that a zip upload may drop.
+          # tar.gz preserves executable bits in the finished distribution.
           tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
           ls -lh "$PACKAGE.tar.gz"
 
@@ -241,3 +241,6 @@ jobs:
           name: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux
           path: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux.tar.gz
           if-no-files-found: error
+          # The file is already a compressed archive; store it as-is instead of
+          # compressing it a second time inside the artifact container.
+          compression-level: 0
