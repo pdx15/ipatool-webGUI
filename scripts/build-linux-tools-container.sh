@@ -183,8 +183,19 @@ collect_runtime_libraries() {
         esac
 
         seen="$seen $dependency"
-        rm -f "$OUT/tools/lib/$(basename "$dependency")"
-        cp -P "$dependency" "$OUT/tools/lib/$(basename "$dependency")"
+
+        # ldd names the soname, which is usually a symlink to the real file, so
+        # the file itself is copied under its own name and the soname is
+        # recreated as a link: copying only the link leaves it dangling.
+        real=$(readlink -f "$dependency")
+        real_name=$(basename "$real")
+        soname=$(basename "$dependency")
+
+        rm -f "$OUT/tools/lib/$real_name" "$OUT/tools/lib/$soname"
+        cp -P "$real" "$OUT/tools/lib/$real_name"
+        if [ "$soname" != "$real_name" ]; then
+          ln -s "$real_name" "$OUT/tools/lib/$soname"
+        fi
         next="$next $OUT/tools/lib/$(basename "$dependency")"
       done
     done
@@ -195,6 +206,12 @@ collect_runtime_libraries() {
 collect_runtime_libraries
 
 for library in "$OUT/tools/lib"/*; do
+  # A versioned name may be a link to a file that was copied under its own name
+  # already; patchelf follows the link, so only the real files are rewritten.
+  if [ -L "$library" ]; then
+    continue
+  fi
+
   patchelf --set-rpath '$ORIGIN' "$library"
 done
 
