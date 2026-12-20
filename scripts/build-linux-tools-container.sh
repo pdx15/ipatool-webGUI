@@ -19,7 +19,9 @@ LIBMUXD_VERSION="${LIBMUXD_VERSION:-2.1.0}"
 LIBTATSU_VERSION="${LIBTATSU_VERSION:-1.0.4}"
 IMOBILEDEVICE_VERSION="${IMOBILEDEVICE_VERSION:-1.4.0}"
 IDEVICEINSTALLER_VERSION="${IDEVICEINSTALLER_VERSION:-1.2.0}"
-USBMUXD_VERSION="${USBMUXD_VERSION:-1.1.1}"
+# usbmuxd 1.1.1 still declares plist_format_t itself, which collides with
+# libplist 2.6, so the daemon is taken from the upstream commit that fixed it.
+USBMUXD_REF="${USBMUXD_REF:-78a75a31a6c016782a7aeb82cc14b331a7adbc83}"
 
 # Where the GUI installs usbmuxd and its systemd unit, so the udev rules that
 # ship in the archive point at the right place.
@@ -71,7 +73,9 @@ clone libusbmuxd "$LIBMUXD_VERSION"
 clone libtatsu "$LIBTATSU_VERSION"
 clone libimobiledevice "$IMOBILEDEVICE_VERSION"
 clone ideviceinstaller "$IDEVICEINSTALLER_VERSION"
-clone usbmuxd "$USBMUXD_VERSION"
+
+git clone --quiet https://github.com/libimobiledevice/usbmuxd.git usbmuxd
+git -C usbmuxd checkout --quiet --detach "$USBMUXD_REF"
 
 # A failing build is far away from the line that caused it, and only a handful of
 # log lines survive into the job annotations, so each stage reports its own tail.
