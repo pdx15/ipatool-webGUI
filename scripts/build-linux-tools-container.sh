@@ -67,17 +67,31 @@ clone libimobiledevice "$IMOBILEDEVICE_VERSION"
 clone ideviceinstaller "$IDEVICEINSTALLER_VERSION"
 clone usbmuxd "$USBMUXD_VERSION"
 
+# A failing build is far away from the line that caused it, and only a handful of
+# log lines survive into the job annotations, so each stage reports its own tail.
+fail() {
+  stage="$1"
+  logfile="$2"
+  echo "::error::$current_project failed at $stage"
+  tail -n 6 "$logfile" | while IFS= read -r line; do
+    echo "::error::$current_project $stage: $line"
+  done
+  exit 1
+}
+
 # The dependency order matters: every project links against the previous ones.
 build() {
-  dir="$1"
+  current_project="$1"
   shift
-  echo "--- building $dir"
+  echo "--- building $current_project"
   (
-    cd "$dir"
-    ./autogen.sh --quiet --prefix="$prefix" "$@" >"$work/$dir.configure.log" 2>&1 ||
-      { cat "$work/$dir.configure.log"; exit 1; }
-    make -j"$(nproc)" >"$work/$dir.build.log" 2>&1 || { tail -n 40 "$work/$dir.build.log"; exit 1; }
-    make install >"$work/$dir.install.log" 2>&1 || { tail -n 40 "$work/$dir.install.log"; exit 1; }
+    cd "$current_project"
+    ./autogen.sh --prefix="$prefix" "$@" >"$work/$current_project.configure.log" 2>&1 ||
+      fail configure "$work/$current_project.configure.log"
+    make -j"$(nproc)" >"$work/$current_project.build.log" 2>&1 ||
+      fail make "$work/$current_project.build.log"
+    make install >"$work/$current_project.install.log" 2>&1 ||
+      fail install "$work/$current_project.install.log"
   )
 }
 

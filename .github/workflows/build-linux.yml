@@ -157,7 +157,7 @@ jobs:
             # A container build fails far away from the failing line, so the end
             # of its log is turned into annotations: they are readable without
             # downloading the whole job log.
-            tail -n 25 "$log" | while IFS= read -r line; do echo "::error::build log: $line"; done
+            tail -n 8 "$log" | while IFS= read -r line; do echo "::error::build log: $line"; done
             exit "$status"
           fi
           tail -n 5 "$log"
