@@ -28,7 +28,20 @@ UNIT_NAME="ipatool-webgui-usbmuxd.service"
 
 echo "Building the Linux tool set for $OUT"
 
-apt-get update -qq
+# Debian 11 is the oldest base whose glibc (2.31) still covers Ubuntu 20.04,
+# Debian 11, RHEL 9 and everything newer. Its packages have left the regular
+# mirrors for the archive, which keeps the same release and needs no signature
+# refresh beyond the expired Release file.
+if grep -q '^11\.' /etc/debian_version 2>/dev/null; then
+  cat > /etc/apt/sources.list <<'ARCHIVE'
+deb http://archive.debian.org/debian bullseye main
+deb http://archive.debian.org/debian-security bullseye-security main
+ARCHIVE
+  apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=3 update -qq
+else
+  apt-get update -qq
+fi
+
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
   build-essential autoconf automake libtool pkg-config make git ca-certificates \
   gettext autopoint libusb-1.0-0-dev libudev-dev libzip-dev libssl-dev \
