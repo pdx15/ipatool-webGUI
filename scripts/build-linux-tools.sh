@@ -58,6 +58,12 @@ docker run --rm \
   "$IMAGE" \
   /bin/sh /src/scripts/build-linux-tools-container.sh "$container_out"
 
+# The container writes as root, so the rest of the script (and the checkout it
+# leaves behind) has to take the files over.
+if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+  sudo chown -R "$(id -u):$(id -g)" "$out_abs"
+fi
+
 echo "--- netmuxd $NETMUXD_VERSION ($NETMUXD_ASSET)"
 temporary=$(mktemp -d)
 
