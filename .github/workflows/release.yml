@@ -83,10 +83,36 @@ jobs:
           echo "Release Version: $RELEASE_VER"
           echo "Release Tag: $RELEASE_TAG"
 
+  prepare_release:
+    name: Prepare draft release
+    runs-on: ubuntu-latest
+    needs: [get_version]
+    # The dry run validates every package but never creates or modifies a release.
+    steps:
+      - name: Create or reuse the draft release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.get_version.outputs.release_tag }}
+          TITLE: ipatool webGUI ${{ needs.get_version.outputs.raw_version }}
+        run: |
+          set -euo pipefail
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Using existing release $TAG"
+          else
+            gh release create "$TAG" \
+              --draft \
+              --title "$TITLE" \
+              --generate-notes \
+              --target "$GITHUB_SHA" \
+              --repo "$GITHUB_REPOSITORY"
+          fi
+
   build_macos:
     name: Build macOS WebGUI binaries (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    needs: [get_version]
+    needs: [get_version, prepare_release]
     strategy:
       fail-fast: false
       matrix:
@@ -430,20 +456,22 @@ jobs:
 
           ls -lh "$PACKAGE.tar.gz"
 
-      - name: Upload macOS ${{ matrix.arch }} package
-        uses: actions/upload-artifact@v4
-        with:
-          name: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-macOS
-          path: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-macOS.tar.gz
-          if-no-files-found: error
-          # The file is already a compressed archive; store it as-is instead of
-          # compressing it a second time inside the artifact container.
-          compression-level: 0
+      - name: Upload macOS ${{ matrix.arch }} release asset
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.get_version.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" \
+            "ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-macOS.tar.gz" \
+            --clobber \
+            --repo "$GITHUB_REPOSITORY"
 
   build_windows:
     name: Build Windows package with WebGUI & libimobiledevice tools
     runs-on: ubuntu-latest
-    needs: [get_version]
+    needs: [get_version, prepare_release]
     steps:
       - name: Checkout WebGUI repository
         uses: actions/checkout@v4
@@ -622,20 +650,22 @@ jobs:
 
           ls -lh "$DIST" "$DIST.tar.gz"
 
-      - name: Upload Windows package
-        uses: actions/upload-artifact@v4
-        with:
-          name: ipatool-${{ needs.get_version.outputs.release_version }}-windows
-          path: ipatool-${{ needs.get_version.outputs.release_version }}-windows.tar.gz
-          if-no-files-found: error
-          # The file is already a compressed archive; store it as-is instead of
-          # compressing it a second time inside the artifact container.
-          compression-level: 0
+      - name: Upload Windows release asset
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.get_version.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" \
+            "ipatool-${{ needs.get_version.outputs.release_version }}-windows.tar.gz" \
+            --clobber \
+            --repo "$GITHUB_REPOSITORY"
 
   build_linux:
     name: Build Linux package (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    needs: [get_version]
+    needs: [get_version, prepare_release]
     strategy:
       fail-fast: false
       matrix:
@@ -805,15 +835,17 @@ jobs:
 
           ls -lh "$PACKAGE" "$PACKAGE.tar.gz"
 
-      - name: Upload Linux package
-        uses: actions/upload-artifact@v4
-        with:
-          name: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux
-          path: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux.tar.gz
-          if-no-files-found: error
-          # The file is already a compressed archive; store it as-is instead of
-          # compressing it a second time inside the artifact container.
-          compression-level: 0
+      - name: Upload Linux ${{ matrix.arch }} release asset
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.get_version.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" \
+            "ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux.tar.gz" \
+            --clobber \
+            --repo "$GITHUB_REPOSITORY"
 
   release:
     name: Publish Release to GitHub
@@ -823,39 +855,27 @@ jobs:
     # broken release is found before a tag creates one.
     if: ${{ !inputs.dry_run }}
     steps:
-      - name: Download macOS ARM64 package
-        uses: actions/download-artifact@v4
-        with:
-          name: ipatool-${{ needs.get_version.outputs.release_version }}-arm64-macOS
-          path: ./dist
-
-      - name: Download macOS AMD64 package
-        uses: actions/download-artifact@v4
-        with:
-          name: ipatool-${{ needs.get_version.outputs.release_version }}-amd64-macOS
-          path: ./dist
-
-      - name: Download Windows package
-        uses: actions/download-artifact@v4
-        with:
-          name: ipatool-${{ needs.get_version.outputs.release_version }}-windows
-          path: ./dist
-
-      - name: Download Linux AMD64 package
-        uses: actions/download-artifact@v4
-        with:
-          name: ipatool-${{ needs.get_version.outputs.release_version }}-amd64-linux
-          path: ./dist
-
-      - name: Download Linux ARM64 package
-        uses: actions/download-artifact@v4
-        with:
-          name: ipatool-${{ needs.get_version.outputs.release_version }}-arm64-linux
-          path: ./dist
-
-      - name: List release assets
+      - name: Verify uploaded release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.get_version.outputs.release_tag }}
+          VERSION: ${{ needs.get_version.outputs.release_version }}
         run: |
-          ls -la ./dist/
+          set -euo pipefail
+
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size) bytes"' | tee "$RUNNER_TEMP/release-assets.txt"
+
+          for asset in \
+            "ipatool-$VERSION-arm64-macOS.tar.gz" \
+            "ipatool-$VERSION-amd64-macOS.tar.gz" \
+            "ipatool-$VERSION-windows.tar.gz" \
+            "ipatool-$VERSION-amd64-linux.tar.gz" \
+            "ipatool-$VERSION-arm64-linux.tar.gz"; do
+            if ! grep -F -q "$asset " "$RUNNER_TEMP/release-assets.txt"; then
+              echo "::error::release asset is missing: $asset"
+              exit 1
+            fi
+          done
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -865,9 +885,3 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
-          files: |
-            ./dist/ipatool-*-arm64-macOS.tar.gz
-            ./dist/ipatool-*-amd64-macOS.tar.gz
-            ./dist/ipatool-*-windows.tar.gz
-            ./dist/ipatool-*-amd64-linux.tar.gz
-            ./dist/ipatool-*-arm64-linux.tar.gz
