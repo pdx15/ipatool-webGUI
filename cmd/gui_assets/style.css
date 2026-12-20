@@ -2970,6 +2970,28 @@ body {
   word-break: break-all;
 }
 
+/* The chosen folder sits on its own row: the path can be long, and the buttons
+   have to stay reachable on a narrow window. */
+.library-folder-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.library-folder-input {
+  flex: 1 1 280px;
+  min-width: 200px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+}
+
+.library-folder-state {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
 .library-toolbar {
   display: flex;
   flex-wrap: wrap;

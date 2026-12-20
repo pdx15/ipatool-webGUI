@@ -280,6 +280,8 @@ func initGUIWithCommand(cmd *cobra.Command) error {
 		return err
 	}
 
+	configureGUISettings(stateDirectory)
+
 	if err := ensureGUIKeychainPassphrase(); err != nil {
 		return err
 	}
@@ -411,6 +413,8 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	mux.HandleFunc("/api/library/install", handleAPILibraryInstall)
 	mux.HandleFunc("/api/library/install-batch", handleAPILibraryInstallBatch)
 	mux.HandleFunc("/api/library/delete", handleAPILibraryDelete)
+	mux.HandleFunc("/api/library/directory", handleAPILibraryDirectory)
+	mux.HandleFunc("/api/library/directory/pick", handleAPILibraryDirectoryPick)
 	mux.HandleFunc("/api/install/cancel", handleAPIInstallCancel)
 	mux.HandleFunc("/api/install/statuses", handleAPIInstallStatuses)
 	mux.HandleFunc("/api/install/wifi-debug", handleAPIWifiDebug)
@@ -1408,7 +1412,9 @@ func defaultDownloadDir() string {
 func resolveDownloadOutputPath(requested string) string {
 	trimmed := strings.TrimSpace(requested)
 	if trimmed == "" {
-		return defaultDownloadDir()
+		// No explicit folder: downloads land in the library the user chose, so a
+		// saved package shows up on the Library tab right away.
+		return libraryDirectory()
 	}
 	return trimmed
 }
@@ -2279,7 +2285,7 @@ func handleAPIOpenFolder(w http.ResponseWriter, r *http.Request) {
 
 	targetPath := strings.TrimSpace(req.Path)
 	if targetPath == "" {
-		targetPath = defaultDownloadDir()
+		targetPath = libraryDirectory()
 	} else {
 		// If path points to a file, get parent dir
 		fi, err := os.Stat(targetPath)

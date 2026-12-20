@@ -403,6 +403,7 @@ function switchTab(tabName) {
   if (tabName === 'library') {
     renderLibrary();
     if (!libraryState.loaded) refreshLibrary(true);
+    loadLibraryFolder();
     refreshLibraryDevices();
   }
 
@@ -2886,6 +2887,109 @@ async function refreshLibrary(reportErrors = false) {
   }
 }
 
+// The library folder is remembered by the server (settings.json in the state
+// directory), not in the browser: a download without an explicit path and the
+// library list have to agree on the same folder, and that survives a restart.
+const libraryFolderState = {
+  loaded: false,
+  busy: false
+};
+
+// applyLibraryFolder paints the folder the server reports.
+function applyLibraryFolder(data) {
+  const input = document.getElementById('library-folder-input');
+  const stateEl = document.getElementById('library-folder-state');
+  const resetBtn = document.getElementById('library-folder-reset');
+  if (input && document.activeElement !== input) input.value = data.directory || '';
+  if (stateEl) {
+    stateEl.textContent = data.isDefault
+      ? batchText('library_folder_state_default')
+      : batchText('library_folder_state_custom');
+  }
+  if (resetBtn) resetBtn.disabled = !!data.isDefault;
+}
+
+async function loadLibraryFolder(force = false) {
+  if (libraryFolderState.loaded && !force) return;
+  try {
+    const res = await fetch('/api/library/directory');
+    const data = await res.json();
+    if (!data.success) return;
+    libraryFolderState.loaded = true;
+    applyLibraryFolder(data);
+  } catch (err) {
+    console.error('Library folder load error:', err);
+  }
+}
+
+// saveLibraryFolder stores the folder and refreshes the list. An empty path
+// means "back to the default folder".
+async function saveLibraryFolder(path, options = {}) {
+  if (libraryFolderState.busy) return false;
+  const input = document.getElementById('library-folder-input');
+  const value = typeof path === 'string' ? path.trim() : (input ? input.value.trim() : '');
+  if (!value && !options.allowEmpty) {
+    showToast(batchText('library_folder_empty'), 'error');
+    return false;
+  }
+
+  libraryFolderState.busy = true;
+  try {
+    const res = await fetch('/api/library/directory', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: value })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || batchText('library_folder_save_failed'), 'error');
+      return false;
+    }
+    libraryFolderState.loaded = true;
+    applyLibraryFolder(data);
+    showToast(options.toast || batchText('library_folder_saved'), 'success');
+    await refreshLibrary(true);
+    return true;
+  } catch (err) {
+    console.error('Library folder save error:', err);
+    showToast(batchText('library_folder_save_failed'), 'error');
+    return false;
+  } finally {
+    libraryFolderState.busy = false;
+  }
+}
+
+function resetLibraryFolder() {
+  return saveLibraryFolder('', { allowEmpty: true, toast: batchText('library_folder_reset_done') });
+}
+
+// pickLibraryFolder opens the dialog of the host system. Cancelling it changes
+// nothing, so an accidental click cannot move the library.
+async function pickLibraryFolder() {
+  if (libraryFolderState.busy) return;
+  libraryFolderState.busy = true;
+  let chosen = '';
+  try {
+    const res = await fetch('/api/library/directory/pick', { method: 'POST' });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || batchText('library_folder_pick_failed'), 'error');
+      return;
+    }
+    chosen = data.path || '';
+  } catch (err) {
+    console.error('Library folder pick error:', err);
+    showToast(batchText('library_folder_pick_failed'), 'error');
+    return;
+  } finally {
+    libraryFolderState.busy = false;
+  }
+  if (!chosen) return;
+  const input = document.getElementById('library-folder-input');
+  if (input) input.value = chosen;
+  await saveLibraryFolder(chosen);
+}
+
 // Install progress is written into the row the user clicked, so the nodes are
 // kept in a map: the rows themselves are rebuilt on every refresh.
 const libraryRowStateNodes = new Map();
@@ -3206,7 +3310,7 @@ async function refreshLibraryTab() {
   setLibraryRefreshBusy(true);
 
   try {
-    await refreshLibrary(true);
+    await Promise.all([refreshLibrary(true), loadLibraryFolder(true)]);
   } finally {
     libraryTabRefreshing = false;
     setLibraryRefreshBusy(false);
