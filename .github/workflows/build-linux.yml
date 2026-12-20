@@ -148,7 +148,19 @@ jobs:
         run: |
           # The C stack is built in a Debian 11 container so the tools keep
           # working on older distributions; netmuxd comes from its own release.
-          ARCH="${{ matrix.arch }}" bash webgui/scripts/build-linux-tools.sh tools-out
+          log="$RUNNER_TEMP/tools-build.log"
+          set +e
+          ARCH="${{ matrix.arch }}" bash webgui/scripts/build-linux-tools.sh tools-out >"$log" 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            # A container build fails far away from the failing line, so the end
+            # of its log is turned into annotations: they are readable without
+            # downloading the whole job log.
+            tail -n 25 "$log" | while IFS= read -r line; do echo "::error::build log: $line"; done
+            exit "$status"
+          fi
+          tail -n 5 "$log"
           mkdir -p ipatool/tools
           cp -a tools-out/tools/. ipatool/tools/
 
