@@ -121,12 +121,21 @@ build usbmuxd --without-systemd
 mkdir -p "$OUT/tools/lib" "$OUT/tools/udev"
 
 for tool in idevice_id ideviceinfo ideviceinstaller idevicepair usbmuxd; do
-  if [ ! -x "$prefix/bin/$tool" ]; then
+  # usbmuxd installs itself into sbin, the client tools into bin.
+  source_path=""
+  for candidate in "$prefix/bin/$tool" "$prefix/sbin/$tool"; do
+    if [ -x "$candidate" ]; then
+      source_path="$candidate"
+      break
+    fi
+  done
+
+  if [ -z "$source_path" ]; then
     echo "::error::$tool was not built"
     exit 1
   fi
 
-  cp "$prefix/bin/$tool" "$OUT/tools/$tool"
+  cp "$source_path" "$OUT/tools/$tool"
   # $ORIGIN/lib keeps the bundle relocatable: the archive can be unpacked
   # anywhere and the tools still find their own libraries.
   patchelf --set-rpath '$ORIGIN/lib' "$OUT/tools/$tool"
