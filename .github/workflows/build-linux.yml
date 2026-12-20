@@ -167,8 +167,9 @@ jobs:
       - name: Verify the GUI builds for Linux
         run: |
           cd ipatool
-          GOOS=linux GOARCH=${{ matrix.goarch }} go build ./...
-          GOOS=linux GOARCH=${{ matrix.goarch }} CGO_ENABLED=0 go build ./...
+          # cgo stays on: part of the App Store handling needs it, and every
+          # runner here builds natively for its own architecture.
+          GOOS=linux GOARCH=${{ matrix.goarch }} CGO_ENABLED=1 go build ./...
 
       - name: Run the GUI tests
         run: |
@@ -180,7 +181,7 @@ jobs:
         run: |
           cd ipatool
           VERSION="${{ needs.get_version.outputs.release_version }}"
-          GOOS=linux GOARCH=${{ matrix.goarch }} \
+          GOOS=linux GOARCH=${{ matrix.goarch }} CGO_ENABLED=1 \
             go build -trimpath -ldflags="-s -w -X github.com/majd/ipatool/v2/cmd.version=$VERSION" \
             -o "../ipatool-linux-${{ matrix.arch }}" .
 

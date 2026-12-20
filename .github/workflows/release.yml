@@ -681,7 +681,7 @@ jobs:
             git diff --stat -- pkg/
             exit 1
           fi
-          GOOS=linux go build ./...
+          GOOS=linux CGO_ENABLED=1 go build ./...
 
       - name: Build the bundled tool set
         run: |
@@ -725,7 +725,7 @@ jobs:
         run: |
           cd ipatool
           VERSION="${{ needs.get_version.outputs.release_version }}"
-          CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.goarch }} \
+          CGO_ENABLED=1 GOOS=linux GOARCH=${{ matrix.goarch }} \
             go build -trimpath -ldflags="-s -w -X github.com/majd/ipatool/v2/cmd.version=$VERSION" \
             -o "../ipatool-linux-${{ matrix.arch }}" .
 
