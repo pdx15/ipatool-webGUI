@@ -79,8 +79,13 @@ fail() {
   stage="$1"
   logfile="$2"
   echo "::error::$current_project failed at $stage"
-  tail -n 6 "$logfile" | while IFS= read -r line; do
+  # The annotations GitHub keeps are few, so the diagnostic lines come first and
+  # only a couple of trailing make lines follow.
+  grep -i -m 6 -E 'error:|error [0-9]|undefined reference|No such file' "$logfile" 2>/dev/null | while IFS= read -r line; do
     echo "::error::$current_project $stage: $line"
+  done
+  tail -n 3 "$logfile" | while IFS= read -r line; do
+    echo "::error::$current_project $stage end: $line"
   done
   exit 1
 }
