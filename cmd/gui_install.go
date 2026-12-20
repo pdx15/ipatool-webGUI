@@ -177,6 +177,12 @@ func findToolInAppBundle(name string) string {
 		}
 		seen[path] = true
 		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
+			// pkexec and service managers may run with a different working
+			// directory than the GUI, so bundled executables must be absolute.
+			if absolutePath, absErr := filepath.Abs(path); absErr == nil {
+				return absolutePath
+			}
+
 			return path
 		}
 	}

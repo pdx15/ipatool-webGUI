@@ -191,6 +191,12 @@ func bundledUsbRules() string {
 
 	for _, path := range candidates {
 		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
+			// pkexec does not preserve the GUI's working directory. The privileged
+			// installer must receive an absolute path to the bundled udev file.
+			if absolutePath, absErr := filepath.Abs(path); absErr == nil {
+				return absolutePath
+			}
+
 			return path
 		}
 	}
