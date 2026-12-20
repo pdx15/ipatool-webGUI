@@ -300,12 +300,12 @@ func usbAccessScript(status usbAccessStatus) (string, error) {
 		if hasSystemd() {
 			fmt.Fprintf(&builder, "cat > /etc/systemd/system/%s.service <<'UNIT'\n", usbAccessServiceName)
 			builder.WriteString("[Unit]\nDescription=usbmuxd for ipatool webGUI\nAfter=network.target\n\n[Service]\n")
-			fmt.Fprintf(&builder, "ExecStart=%s/usbmuxd -f -x\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n", usbAccessInstallDir)
+			fmt.Fprintf(&builder, "ExecStart=%s/usbmuxd %s\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n", usbAccessInstallDir, strings.Join(usbmuxdServiceArgs(), " "))
 			builder.WriteString("UNIT\n")
 			builder.WriteString("systemctl daemon-reload\n")
 			fmt.Fprintf(&builder, "systemctl enable --now %s.service\n", usbAccessServiceName)
 		} else {
-			fmt.Fprintf(&builder, "nohup %s/usbmuxd -f -x >/var/log/ipatool-usbmuxd.log 2>&1 &\n", usbAccessInstallDir)
+			fmt.Fprintf(&builder, "nohup %s/usbmuxd %s >/var/log/ipatool-usbmuxd.log 2>&1 &\n", usbAccessInstallDir, strings.Join(usbmuxdServiceArgs(), " "))
 		}
 	}
 
@@ -313,6 +313,13 @@ func usbAccessScript(status usbAccessStatus) (string, error) {
 	builder.WriteString("exit 0\n")
 
 	return writeTemporaryFile("ipatool-usb-access-*.sh", builder.String())
+}
+
+// usbmuxdServiceArgs keeps the daemon running in the foreground for systemd
+// or nohup. In particular, -x means "ask an existing instance to exit"; it is
+// not a service-start option.
+func usbmuxdServiceArgs() []string {
+	return []string{"-f"}
 }
 
 // hasSystemd reports whether the host is managed by systemd, which decides
