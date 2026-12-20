@@ -793,7 +793,7 @@ jobs:
           set -euo pipefail
           cd dist
 
-          for directory in ipatool-*-macOS ipatool-*-windows; do
+          for directory in ipatool-*-macOS ipatool-*-windows ipatool-*-linux; do
             if [ ! -d "$directory" ]; then
               continue
             fi
