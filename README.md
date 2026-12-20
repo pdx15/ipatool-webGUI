@@ -6,7 +6,7 @@
 ![EN](https://img.shields.io/badge/LOC:-EN-blue) ![RU](https://img.shields.io/badge/RU-blue) ![DE](https://img.shields.io/badge/DE-blue) ![VI](https://img.shields.io/badge/VI-blue) ![HI](https://img.shields.io/badge/HI-blue) ![ZH](https://img.shields.io/badge/ZH-blue) ![JA](https://img.shields.io/badge/JA-blue) ![ES](https://img.shields.io/badge/ES-blue)
 
 # ipatool webGUI
-Download for macOS/windows - https://github.com/pdx15/ipatool-webGUI/releases
+Download for macOS/Windows/Linux - https://github.com/pdx15/ipatool-webGUI/releases
 
 DEMO MODE [pdx15.github.io](https://pdx15.github.io/ipatool-webGUI/)
 
@@ -53,86 +53,11 @@ Vietnamese, Chinese and Hindi.
 
 ## Install
 
-Every archive carries the web GUI, the Apple device tools it uses and the
-libraries those tools need, so there is nothing to install on the machine: no
-Homebrew, no distribution packages. Pick the archive for your system:
-
-| System | Archive |
-| --- | --- |
-| macOS, Apple Silicon | `ipatool-<version>-arm64-macOS.tar.gz` |
-| macOS, Intel | `ipatool-<version>-amd64-macOS.tar.gz` |
-| Windows 10/11 x64 | `ipatool-<version>-windows.tar.gz` |
-| Linux x86_64 | `ipatool-<version>-amd64-linux.tar.gz` |
-| Linux arm64 (Raspberry Pi, ARM servers, ARM VMs) | `ipatool-<version>-arm64-linux.tar.gz` |
-
-Unpack the archive and start the GUI from inside the unpacked folder, because the
-program looks for `tools/` and keeps its library next to itself:
-
-```shell
-tar -xzf ipatool-<version>-arm64-macOS.tar.gz
-cd ipatool-<version>-arm64-macOS
-./ipatool gui
-```
-
-### macOS
-
-macOS marks downloaded files with the quarantine attribute and then refuses to
-start them. Clear it once, and the bundled tools run without Homebrew:
-
-```shell
-xattr -dr com.apple.quarantine .
-./ipatool gui
-```
-
-### Linux
-
-The Linux archive is self-contained: `idevice_id`, `ideviceinfo`,
-`ideviceinstaller`, `idevicepair`, `usbmuxd` and `netmuxd` are inside `tools/`
-together with `tools/lib`, where their own copies of libimobiledevice, libusb,
-libudev and libcurl live. It needs glibc 2.31 or newer — that is Debian 11,
-Ubuntu 20.04, RHEL 9, Fedora and anything newer, including their ARM builds.
-
-```shell
-tar -xzf ipatool-<version>-amd64-linux.tar.gz
-cd ipatool-<version>-amd64-linux
-./ipatool-gui.sh
-```
-
-Two things cannot live inside an archive, because they write to `/etc` and need
-administrator rights: the udev rule that lets your desktop session open the
-cable-connected device, and the mux service that talks to it. The GUI therefore
-checks them on start and offers the **Enable USB access** button; it asks for the
-administrator password once, installs the rule and starts the bundled `usbmuxd`
-as a systemd unit. Without systemd the daemon is started directly.
-
-If you prefer a terminal, the same steps are:
-
-```shell
-sudo install -D -m 0644 tools/udev/39-usbmuxd.rules /etc/udev/rules.d/39-usbmuxd.rules
-sudo udevadm control --reload-rules && sudo udevadm trigger
-./ipatool-gui.sh
-```
-
-No distribution package is required at any point. A distribution `usbmuxd`, if it
-is already running, is reused as is.
-
-### Windows
-
-A Windows build ships as `ipatool.exe`. Double-click `ipatool-gui.bat` (or run
-`ipatool.exe gui`) and the interface opens in your default browser. See
-the [guides](guides/README.md) for a detailed walkthrough in your language.
+Download the `.tar.gz` archive for your system from [Releases](https://github.com/pdx15/ipatool-webGUI/releases), extract it, then start `ipatool-gui.bat` on Windows or `./ipatool-gui.sh` on macOS/Linux. See the [guides](guides/README.md) for system-specific steps and requirements.
 
 ## Requirements and limitations
 
 - App Store authentication in this build requires macOS with cgo enabled.
-- Release binaries are provided for Apple Silicon and Intel Macs, Windows x64,
-  and Linux on x86_64 and arm64.
-- Two features stay macOS-only because they are Apple components and not part of
-  this program: CoreDevice pairing with an Apple TV on tvOS 26.4 or newer needs
-  the Apple Devices package, and iCloud sign-in needs iCloud for Windows.
-- On Linux the App Store session is kept in a file inside the program folder,
-  not in a system keychain: only some desktops provide a Secret Service, and a
-  file works the same everywhere.
 - The App Store protocol is private and can change without notice.
 - Downloaded App Store packages remain encrypted and are tied to the Apple ID
   that acquired them.

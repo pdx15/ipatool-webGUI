@@ -24,6 +24,35 @@
 
 > Linux-сборке нужен glibc 2.31 или новее — это Debian 11, Ubuntu 20.04, RHEL 9, Fedora и всё, что новее, включая ARM-версии.
 
+### Архивы и требования платформ
+
+Все релизные файлы — архивы `.tar.gz`. Выберите архив для своей системы:
+
+| Система | Архив |
+| --- | --- |
+| macOS, Apple Silicon | `ipatool-<version>-arm64-macOS.tar.gz` |
+| macOS, Intel | `ipatool-<version>-amd64-macOS.tar.gz` |
+| Windows 10/11 x64 | `ipatool-<version>-windows.tar.gz` |
+| Linux x86_64 | `ipatool-<version>-amd64-linux.tar.gz` |
+| Linux arm64 (Raspberry Pi, ARM-серверы, ARM-виртуальные машины) | `ipatool-<version>-arm64-linux.tar.gz` |
+
+В Linux-архив уже входят `idevice_id`, `ideviceinfo`, `ideviceinstaller`,
+`idevicepair`, `usbmuxd`, `netmuxd` и их зависимости в `tools/lib`, включая
+libimobiledevice, libusb, libudev и libcurl. Homebrew и пакеты дистрибутива не
+нужны. Кнопка **«Включить доступ к USB»** использует `pkexec`, чтобы установить
+правило udev и запустить встроенный `usbmuxd` с правами администратора (как
+службу systemd, если она доступна, иначе напрямую). Уже работающий системный
+`usbmuxd` используется как есть.
+
+Некоторые компоненты Apple не входят в программу:
+
+- **Apple TV на tvOS 26.4 и новее:** сопряжение выполняется через CoreDevice;
+  эта возможность доступна только на macOS и требует пакет Apple Devices.
+- **Вход в iCloud на Windows:** для него должна быть установлена iCloud for Windows.
+- **Хранение сессии в Linux:** сессия App Store хранится в файле внутри папки
+  программы, а не в системном хранилище ключей. Secret Service есть не во всех
+  окружениях Linux, а файловый вариант работает везде.
+
 ![ipatool GUI Interface](../resources/social-preview.png)
 
 ---

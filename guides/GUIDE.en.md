@@ -24,6 +24,35 @@ The archive already contains everything the program needs: the Apple tools, `usb
 
 > The Linux build needs glibc 2.31 or newer — that is Debian 11, Ubuntu 20.04, RHEL 9, Fedora and anything newer, including their ARM builds.
 
+### Download archive and platform-specific requirements
+
+All release downloads are `.tar.gz` archives. Choose the one matching your system:
+
+| System | Archive |
+| --- | --- |
+| macOS, Apple Silicon | `ipatool-<version>-arm64-macOS.tar.gz` |
+| macOS, Intel | `ipatool-<version>-amd64-macOS.tar.gz` |
+| Windows 10/11 x64 | `ipatool-<version>-windows.tar.gz` |
+| Linux x86_64 | `ipatool-<version>-amd64-linux.tar.gz` |
+| Linux arm64 (Raspberry Pi, ARM servers, ARM VMs) | `ipatool-<version>-arm64-linux.tar.gz` |
+
+The Linux archive includes `idevice_id`, `ideviceinfo`, `ideviceinstaller`,
+`idevicepair`, `usbmuxd`, `netmuxd` and their dependencies under `tools/lib`,
+including libimobiledevice, libusb, libudev and libcurl. No Homebrew or
+distribution packages are needed. The **Enable USB access** button uses
+`pkexec` to install the udev rule and start the bundled `usbmuxd` with
+administrator permission (as a systemd unit when available, directly otherwise).
+An already-running distribution `usbmuxd` is reused.
+
+Some Apple components are not bundled:
+
+- **Apple TV on tvOS 26.4 or newer:** pairing uses CoreDevice, which is available
+  only on macOS and requires the Apple Devices package.
+- **iCloud sign-in on Windows:** requires iCloud for Windows to be installed.
+- **Linux session storage:** the App Store session is kept in a file inside the
+  program folder rather than a system keychain. Secret Service is not available
+  on every Linux desktop, while the file-based storage works across desktops.
+
 ---
 
 ## 🌟 Key Features
