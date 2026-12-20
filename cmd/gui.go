@@ -224,12 +224,21 @@ func newGUIKeychain(stateDirectory string, interactive bool) keychain.Keychain {
 }
 
 func newGUIKeychainWithService(stateDirectory string, interactive bool, serviceName string) keychain.Keychain {
+	// Linux keeps the secret phrase in a file: many desktops have no Secret
+	// Service at all, and the unlock prompt of the ones that do would block a
+	// browser GUI that has no terminal to answer it. The GUI already generates
+	// and stores its own passphrase next to the state files.
+	allowedBackends := []keyring.BackendType{
+		keyring.KeychainBackend,
+		keyring.SecretServiceBackend,
+		keyring.FileBackend,
+	}
+	if runtime.GOOS == "linux" {
+		allowedBackends = []keyring.BackendType{keyring.FileBackend}
+	}
+
 	ring := util.Must(openKeyring(keyring.Config{
-		AllowedBackends: []keyring.BackendType{
-			keyring.KeychainBackend,
-			keyring.SecretServiceBackend,
-			keyring.FileBackend,
-		},
+		AllowedBackends:          allowedBackends,
 		ServiceName:              serviceName,
 		KeychainTrustApplication: true,
 		FileDir:                  stateDirectory,
