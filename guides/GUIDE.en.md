@@ -1,8 +1,8 @@
-# 🖥️ ipatool GUI Guide for Windows Users
+# 🖥️ ipatool GUI Guide (Windows, macOS, Linux)
 
 🌍 Other languages: [guides index](README.md)
 
-The graphical user interface (GUI) for **ipatool** enables any user without technical or command-line skills to effortlessly search, license, and download iOS/iPadOS `.ipa` packages directly from the Apple App Store on Windows.
+The graphical user interface (GUI) for **ipatool** enables any user without technical or command-line skills to effortlessly search, license, and download iOS/iPadOS `.ipa` packages directly from the Apple App Store on Windows, macOS or Linux.
 
 ---
 
@@ -12,6 +12,46 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
 2. **Double-click:**
    - **`ipatool-gui.bat`** (or **`ipatool.exe`**).
 3. The modern GUI opens automatically in your browser or desktop application window.
+
+## 🍎🐧 Running on macOS and Linux
+
+The archive already contains everything the program needs: the Apple tools, `usbmuxd` and their libraries. No Homebrew and no distribution packages are required.
+
+1. **Download the archive for your system:** `…-arm64-macOS.tar.gz`, `…-amd64-macOS.tar.gz`, `…-amd64-linux.tar.gz` (x86_64) or `…-arm64-linux.tar.gz` (ARM: Raspberry Pi, ARM servers, ARM virtual machines).
+2. **Unpack it and start the program from inside the folder:** `./ipatool-gui.sh` — it looks for `tools/` next to itself.
+3. **macOS:** clear the quarantine attribute once: `xattr -dr com.apple.quarantine .`
+4. **Linux:** on the first start press **Enable USB access** — the program asks for the administrator password once, installs the udev rule and starts the bundled `usbmuxd`. Without it the computer sees no iPhone over the cable: this is the only step that cannot live inside the archive, because it writes to `/etc`.
+
+> The Linux build needs glibc 2.31 or newer — that is Debian 11, Ubuntu 20.04, RHEL 9, Fedora and anything newer, including their ARM builds.
+
+### Download archive and platform-specific requirements
+
+All release downloads are `.tar.gz` archives. Choose the one matching your system:
+
+| System | Archive |
+| --- | --- |
+| macOS, Apple Silicon | `ipatool-<version>-arm64-macOS.tar.gz` |
+| macOS, Intel | `ipatool-<version>-amd64-macOS.tar.gz` |
+| Windows 10/11 x64 | `ipatool-<version>-windows.tar.gz` |
+| Linux x86_64 | `ipatool-<version>-amd64-linux.tar.gz` |
+| Linux arm64 (Raspberry Pi, ARM servers, ARM VMs) | `ipatool-<version>-arm64-linux.tar.gz` |
+
+The Linux archive includes `idevice_id`, `ideviceinfo`, `ideviceinstaller`,
+`idevicepair`, `usbmuxd`, `netmuxd` and their dependencies under `tools/lib`,
+including libimobiledevice, libusb, libudev and libcurl. No Homebrew or
+distribution packages are needed. The **Enable USB access** button uses
+`pkexec` to install the udev rule and start the bundled `usbmuxd` with
+administrator permission (as a systemd unit when available, directly otherwise).
+An already-running distribution `usbmuxd` is reused.
+
+Some Apple components are not bundled:
+
+- **Apple TV on tvOS 26.4 or newer:** pairing uses CoreDevice, which is available
+  only on macOS and requires the Apple Devices package.
+- **iCloud sign-in on Windows:** requires iCloud for Windows to be installed.
+- **Linux session storage:** the App Store session is kept in a file inside the
+  program folder rather than a system keychain. Secret Service is not available
+  on every Linux desktop, while the file-based storage works across desktops.
 
 ---
 
@@ -37,10 +77,11 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
 4. **Mass Check & Download:**
    - Paste a list or pick a `.txt` file where every line is a name and a numeric
      App ID (`1Password 7: 568903335`); App Store links are understood too.
-   - Choose the platform, the output folder and whether licences should be
-     acquired automatically, then press **Check with Apple ID**: every ID is
-     checked through Direct Download, so the result shows what can really be
-     downloaded.
+   - Choose the platform and whether licences should be acquired automatically,
+     then press **Check with Apple ID**: every ID is checked through Direct
+     Download, so the result shows what can really be downloaded. Packages are
+     saved into the library folder shown next to the field; that folder is
+     changed on the Library tab.
    - Apps that this account does not own are listed separately as filtered out;
      the rest can be ticked (**Select all** / **Select none**) and downloaded
      with **Download selected**, through the same download queue.

@@ -141,7 +141,19 @@ jobs:
             exit 1
           fi
           GOOS=windows go build ./...
-          go test ./cmd/ -run 'TestRenameDownloaded|TestMacOSSupportsSystemTrust|TestMetadata|TestIsTransientAppleError|TestVersionMetadataCache|TestPersistVersionMetadataCache|TestRememberVersionMetadata|TestEmbeddedLocalesAreValid|TestDocsLocalesAreValid|TestHandleLocaleAsset|TestParsePairToolHelp|TestParseDeviceUDIDList|TestBuildPairArgs|TestBuildInstallArgs|TestInstallDevicePlatform|TestIsTruthyFormValue|TestPairLogWriter|TestPairJobTracker|TestConsolePairJob|TestSummarizePairError|TestManualPairCommand|TestLastLogLine|TestNetworkDeviceFieldsAreSerialised|TestPairingJobLifecycle|TestNetworkDeviceDetection|TestSortLibraryItems|TestParseLibraryFileName|TestListLibraryItems|TestLibraryDirectory|TestSaveLibraryDirectory|TestNormalizeLibraryDirectory|TestBrokenSettingsFileKeepsTheDefaultFolder|TestDownloadsWithoutAPathUseTheLibraryFolder|TestHandleAPILibraryDirectory|TestUTF16LE' -count=1
+          # A failing test is named in the annotations: the job log itself is not
+          # readable from the API, and "exit code 1" says nothing.
+          log="$RUNNER_TEMP/gui-tests.log"
+          set +e
+          go test ./cmd/ -run 'TestRenameDownloaded|TestMacOSSupportsSystemTrust|TestMetadata|TestIsTransientAppleError|TestVersionMetadataCache|TestPersistVersionMetadataCache|TestRememberVersionMetadata|TestEmbeddedLocalesAreValid|TestDocsLocalesAreValid|TestHandleLocaleAsset|TestParsePairToolHelp|TestParseDeviceUDIDList|TestBuildPairArgs|TestBuildInstallArgs|TestInstallDevicePlatform|TestIsTruthyFormValue|TestPairLogWriter|TestPairJobTracker|TestConsolePairJob|TestSummarizePairError|TestManualPairCommand|TestLastLogLine|TestNetworkDeviceFieldsAreSerialised|TestPairingJobLifecycle|TestNetworkDeviceDetection|TestSortLibraryItems|TestParseLibraryFileName|TestListLibraryItems|TestLibraryDirectory|TestSaveLibraryDirectory|TestNormalizeLibraryDirectory|TestBrokenSettingsFileKeepsTheDefaultFolder|TestDownloadsUseTheLibraryFolder|TestDownloadOutputDirectoryFallsBackToTheDefaultFolder|TestPermission|TestHandleAPILibraryDirectory|TestUTF16LE|TestUsbmuxdServiceArgs|TestBundledPathsAreAbsoluteForPkexec|TestNetmuxdLinuxShimUsesLocalMuxAndTCPListener' -count=1 >"$log" 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            grep -E '^(--- FAIL|    --- FAIL|.*_test\.go:[0-9]+:)' "$log" | head -n 8 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -n 3 "$log" | while IFS= read -r line; do echo "::error::end: $line"; done
+            exit "$status"
+          fi
+          tail -n 3 "$log"
 
       - name: Verify package range reads stay off the Store emulator
         run: |
@@ -236,6 +248,8 @@ jobs:
 
       - name: Assemble Windows distribution
         run: |
+          set -euo pipefail
+
           DIST="ipatool-${{ needs.get_version.outputs.release_version }}-windows"
           mkdir -p "$DIST"
 
@@ -244,9 +258,23 @@ jobs:
           cp webgui/ipatool-gui.bat "$DIST/"
           cp webgui/resources/Apps_ID_List.txt "$DIST/"
 
+          # One archive, created where the package is assembled; the release job
+          # publishes this file as it is instead of wrapping the tree again.
+          tar -czf "$DIST.tar.gz" "$DIST"
+          tar -tzf "$DIST.tar.gz" > "$RUNNER_TEMP/package-files.txt"
+          if ! grep -F -x "$DIST/ipatool.exe" "$RUNNER_TEMP/package-files.txt" > /dev/null; then
+            echo "::error::the archive does not contain ipatool.exe"
+            exit 1
+          fi
+          sed -n '1,5p' "$RUNNER_TEMP/package-files.txt"
+          ls -lh "$DIST" "$DIST.tar.gz"
+
       - name: Upload Windows package artifact
         uses: actions/upload-artifact@v4
         with:
           name: ipatool-${{ needs.get_version.outputs.release_version }}-windows
-          path: ipatool-${{ needs.get_version.outputs.release_version }}-windows
+          path: ipatool-${{ needs.get_version.outputs.release_version }}-windows.tar.gz
           if-no-files-found: error
+          # The file is already a compressed archive; store it as-is instead of
+          # compressing it a second time inside the artifact container.
+          compression-level: 0

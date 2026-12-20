@@ -12,6 +12,17 @@ La interfaz gráfica (GUI) de **ipatool** permite buscar, licenciar y descargar 
 2. **Haz doble clic en `ipatool-gui.bat`** (o en `ipatool.exe`).
 3. La interfaz se abre en el navegador.
 
+## 🍎🐧 Ejecución en macOS y Linux
+
+El archivo ya incluye todo lo que el programa necesita: las herramientas de Apple, `usbmuxd` y sus bibliotecas. No hace falta Homebrew ni paquetes de la distribución.
+
+1. **Descarga el archivo de tu sistema:** `…-arm64-macOS.tar.gz`, `…-amd64-macOS.tar.gz`, `…-amd64-linux.tar.gz` (x86_64) o `…-arm64-linux.tar.gz` (ARM: Raspberry Pi, servidores ARM, máquinas virtuales ARM).
+2. **Descomprímelo y ejecuta desde dentro de la carpeta:** `./ipatool-gui.sh` — el programa busca `tools/` a su lado.
+3. **macOS:** quita una vez el atributo de cuarentena: `xattr -dr com.apple.quarantine .`
+4. **Linux:** en el primer inicio pulsa **«Habilitar acceso USB»** — el programa pide la contraseña del administrador una vez, instala la regla udev y arranca el `usbmuxd` incluido. Sin esto el equipo no ve ningún iPhone por cable: es lo único que no puede ir dentro del archivo, porque escribe en `/etc`.
+
+> La compilación para Linux necesita glibc 2.31 o superior: Debian 11, Ubuntu 20.04, RHEL 9, Fedora y todo lo más reciente, también en ARM.
+
 ---
 
 ## 1. Cuenta de Apple ID
@@ -31,13 +42,13 @@ La interfaz gráfica (GUI) de **ipatool** permite buscar, licenciar y descargar 
 
 - Escribe el Bundle ID o el App ID numérico y empieza la descarga.
 - Puedes indicar un ID de versión concreto para bajar una compilación antigua.
-- Elige la carpeta de destino; la licencia se obtiene automáticamente.
+- El paquete se guarda en la carpeta de la biblioteca, que se muestra en el campo; la licencia se obtiene automáticamente.
 - Si no escribes un nombre, el archivo se llama como la app, la versión, la versión mínima de iOS y la parte del Apple ID antes de `@`, por ejemplo `Pinterest_14.39_iOS16.0_spdx15.ipa`.
 
 ## 4. Descarga masiva
 
 - Pega una lista o elige un archivo `.txt`: cada línea lleva el nombre y el App ID numérico (`1Password 7: 568903335`); también se entienden los enlaces de la App Store.
-- Indica la plataforma, la carpeta y si se obtiene la licencia automáticamente, y pulsa **Comprobar con Apple ID**: cada ID pasa por la descarga directa, así que el resultado dice qué se puede descargar de verdad.
+- Indica la plataforma y si se obtiene la licencia automáticamente, y pulsa **Comprobar con Apple ID**: cada ID pasa por la descarga directa, así que el resultado dice qué se puede descargar de verdad. Los paquetes se guardan en la carpeta de la biblioteca que aparece en el campo; se cambia en la pestaña «Biblioteca».
 - Las apps que esta cuenta no posee aparecen aparte como filtradas; el resto se marca y se descarga con **Descargar seleccionadas**, por la misma cola.
 - Una app que no responde más tiempo del configurado se marca como bloqueada y se puede reintentar; la lista se guarda en un `.txt`.
 

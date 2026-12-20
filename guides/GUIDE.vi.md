@@ -12,6 +12,17 @@ Giao diện đồ họa (GUI) của **ipatool** cho phép tìm kiếm, lấy gi�
 2. **Nhấp đúp vào `ipatool-gui.bat`** (hoặc `ipatool.exe`).
 3. Giao diện mở ra trong trình duyệt.
 
+## 🍎🐧 Chạy trên macOS và Linux
+
+Tệp nén đã chứa mọi thứ chương trình cần: các công cụ Apple, `usbmuxd` và thư viện của chúng. Không cần Homebrew hay gói của bản phân phối.
+
+1. **Tải tệp nén cho hệ thống của bạn:** `…-arm64-macOS.tar.gz`, `…-amd64-macOS.tar.gz`, `…-amd64-linux.tar.gz` (x86_64) hoặc `…-arm64-linux.tar.gz` (ARM: Raspberry Pi, máy chủ ARM, máy ảo ARM).
+2. **Giải nén và chạy ngay trong thư mục:** `./ipatool-gui.sh` — chương trình tìm thư mục `tools/` bên cạnh nó.
+3. **macOS:** gỡ thuộc tính cách ly một lần: `xattr -dr com.apple.quarantine .`
+4. **Linux:** lần chạy đầu tiên hãy bấm **“Bật quyền truy cập USB”** — chương trình hỏi mật khẩu quản trị một lần, cài quy tắc udev và khởi động `usbmuxd` đi kèm. Không có bước này máy tính không thấy iPhone qua cáp: đây là bước duy nhất không thể nằm trong tệp nén vì nó ghi vào `/etc`.
+
+> Bản Linux cần glibc 2.31 trở lên — tức Debian 11, Ubuntu 20.04, RHEL 9, Fedora và các bản mới hơn, kể cả bản ARM.
+
 ---
 
 ## 1. Tài khoản Apple ID
@@ -31,13 +42,13 @@ Giao diện đồ họa (GUI) của **ipatool** cho phép tìm kiếm, lấy gi�
 
 - Nhập Bundle ID hoặc App ID dạng số rồi bắt đầu tải.
 - Có thể chỉ định ID phiên bản để lấy bản dựng cũ.
-- Chọn thư mục lưu; giấy phép được lấy tự động.
+- Gói được lưu vào thư mục thư viện hiển thị trong ô; giấy phép được lấy tự động.
 - Nếu không đặt tên, tệp được đặt theo tên ứng dụng, phiên bản, iOS tối thiểu và phần trước `@` của Apple ID, ví dụ `Pinterest_14.39_iOS16.0_spdx15.ipa`.
 
 ## 4. Tải hàng loạt
 
 - Dán danh sách hoặc chọn tệp `.txt`: mỗi dòng gồm tên và App ID dạng số (`1Password 7: 568903335`); liên kết App Store cũng được hiểu.
-- Chọn nền tảng, thư mục và việc tự lấy giấy phép, rồi nhấn **Kiểm tra với Apple ID**: mỗi ID đi qua đường tải trực tiếp nên kết quả cho biết thực sự tải được gì.
+- Chọn nền tảng và việc tự lấy giấy phép, rồi nhấn **Kiểm tra với Apple ID**: mỗi ID đi qua đường tải trực tiếp nên kết quả cho biết thực sự tải được gì.
 - Ứng dụng mà tài khoản không sở hữu được liệt kê riêng là bị lọc ra; phần còn lại có thể chọn và tải bằng **Tải các mục đã chọn**, qua cùng một hàng đợi.
 - Ứng dụng không phản hồi lâu hơn giới hạn đã đặt bị đánh dấu «treo» và có thể thử lại; danh sách lưu được thành tệp `.txt`.
 

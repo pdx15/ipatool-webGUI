@@ -748,21 +748,19 @@ func TestCompareWebGUIVersions(t *testing.T) {
 	}
 }
 
-func TestResolveDownloadOutputPathDefaultsToAppsDir(t *testing.T) {
-	got := resolveDownloadOutputPath("")
+// Without settings.json the download lands in the default library folder, and
+// that folder is created before the first download needs it.
+func TestDownloadOutputDirectoryFallsBackToTheDefaultFolder(t *testing.T) {
+	got := downloadOutputDirectory()
 	if filepath.Base(got) != "apps" {
 		t.Fatalf("expected default download directory base name 'apps', got %q", got)
 	}
+
 	info, err := os.Stat(got)
 	if err != nil || !info.IsDir() {
 		t.Fatalf("expected default download directory %q to exist: %v", got, err)
 	}
 	_ = os.Remove(got)
-
-	custom := resolveDownloadOutputPath("  /custom/output/dir  ")
-	if custom != "/custom/output/dir" {
-		t.Fatalf("expected trimmed custom path, got %q", custom)
-	}
 }
 
 func TestSanitizeTxtFilename(t *testing.T) {

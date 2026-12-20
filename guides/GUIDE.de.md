@@ -12,6 +12,17 @@ Die grafische Oberfläche (GUI) für **ipatool** erlaubt es, ganz ohne Kommandoz
 2. **Doppelklick auf `ipatool-gui.bat`** (oder `ipatool.exe`).
 3. Die Oberfläche öffnet sich im Browser.
 
+## 🍎🐧 Start unter macOS und Linux
+
+Das Archiv enthält bereits alles, was das Programm braucht: die Apple-Werkzeuge, `usbmuxd` und deren Bibliotheken. Homebrew oder Distributionspakete sind nicht nötig.
+
+1. **Laden Sie das Archiv für Ihr System:** `…-arm64-macOS.tar.gz`, `…-amd64-macOS.tar.gz`, `…-amd64-linux.tar.gz` (x86_64) oder `…-arm64-linux.tar.gz` (ARM: Raspberry Pi, ARM-Server, ARM-VMs).
+2. **Entpacken und aus dem Ordner heraus starten:** `./ipatool-gui.sh` — das Programm sucht `tools/` neben sich.
+3. **macOS:** einmal das Quarantäne-Attribut entfernen: `xattr -dr com.apple.quarantine .`
+4. **Linux:** beim ersten Start **„USB-Zugriff aktivieren“** drücken — das Programm fragt einmal nach dem Administratorkennwort, installiert die udev-Regel und startet das mitgelieferte `usbmuxd`. Ohne diesen Schritt sieht der Rechner kein iPhone über das Kabel: das ist der einzige Teil, der nicht im Archiv liegen kann, weil er nach `/etc` schreibt.
+
+> Der Linux-Build braucht glibc 2.31 oder neuer — also Debian 11, Ubuntu 20.04, RHEL 9, Fedora und alles Neuere, auch als ARM-Build.
+
 ---
 
 ## 1. Apple-ID-Konto
@@ -31,13 +42,13 @@ Die grafische Oberfläche (GUI) für **ipatool** erlaubt es, ganz ohne Kommandoz
 
 - Bundle-ID oder numerische App ID eingeben und den Download starten.
 - Optional eine bestimmte Versions-ID angeben, um eine ältere Build zu laden.
-- Der Zielordner lässt sich wählen; die Lizenz wird automatisch erworben.
+- Das Paket landet im Bibliotheksordner, der im Feld steht; die Lizenz wird automatisch erworben.
 - Ohne eigenen Dateinamen heißt die Datei nach App, Version, Mindest-OS und Kontonamen, z. B. `Pinterest_14.39_iOS16.0_spdx15.ipa`.
 
 ## 4. Massen-Download
 
 - Liste einfügen oder eine `.txt`-Datei wählen: jede Zeile enthält Name und numerische App ID (`1Password 7: 568903335`); App-Store-Links werden ebenfalls verstanden.
-- Plattform, Zielordner und automatischen Lizenzerwerb einstellen und **Mit Apple-ID prüfen** drücken: jede ID läuft durch den direkten Download, das Ergebnis zeigt also, was wirklich ladbar ist.
+- Plattform und automatischen Lizenzerwerb einstellen und **Mit Apple-ID prüfen** drücken: jede ID läuft durch den direkten Download, das Ergebnis zeigt also, was wirklich ladbar ist. Gespeichert wird im Bibliotheksordner aus dem Feld — änderbar im Tab „Bibliothek“.
 - Apps, die dieses Konto nicht besitzt, stehen getrennt als herausgefiltert; der Rest lässt sich markieren und mit **Ausgewählte laden** in die Download-Warteschlange geben.
 - Eine App, die länger als die eingestellte Zeit nicht antwortet, gilt als hängend und kann mit **Wiederholen** erneut versucht werden; die Liste lässt sich als `.txt` speichern.
 

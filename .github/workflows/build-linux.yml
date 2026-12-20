@@ -1,0 +1,247 @@
+name: Build Linux WebGUI (Test)
+
+on:
+  # The Linux package is the only one that builds its tools from source, so a
+  # change to the build script or to the GUI is checked before it is merged.
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - 'ipatool-gui.sh'
+      - 'cmd/**'
+      - '.github/workflows/build-linux.yml'
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: 'Upstream majd/ipatool git ref: tag (v2.8.0), branch (main) or commit SHA. Leave blank for DEFAULT_UPSTREAM_REF.'
+        required: false
+        default: ''
+      upstream_version:
+        description: 'WebGUI version (e.g. 2.8.0, 2.8.0b, or 2.8.1). Leave blank to derive it from the ref.'
+        required: false
+        default: ''
+
+env:
+  # The upstream commit the integration patches are written against.
+  # Bump it together with patches/ when moving to a newer upstream commit.
+  DEFAULT_UPSTREAM_REF: 'b352566155a667d8aaeabaa7ecec4966080f92ab'
+
+permissions:
+  contents: read
+
+jobs:
+  get_version:
+    name: Determine version
+    runs-on: ubuntu-latest
+    outputs:
+      raw_version: ${{ steps.version.outputs.raw_version }}
+      upstream_ref: ${{ steps.version.outputs.upstream_ref }}
+      release_version: ${{ steps.version.outputs.release_version }}
+    steps:
+      - name: Fetch version
+        id: version
+        run: |
+          REF="${{ github.event.inputs.upstream_ref || '' }}"
+          if [ -z "$REF" ]; then
+            REF="$DEFAULT_UPSTREAM_REF"
+          fi
+
+          VER="${{ github.event.inputs.upstream_version || '' }}"
+          VER=$(echo "$VER" | sed 's/^v//' | sed 's/-webGUI$//')
+
+          if [ -z "$VER" ]; then
+            if echo "$REF" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+              VER=$(echo "$REF" | sed 's/^v//')
+            else
+              LATEST_TAG=$(curl -s https://api.github.com/repos/majd/ipatool/releases/latest | jq -r '.tag_name // empty')
+              if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "null" ]; then
+                LATEST_TAG="v2.8.0"
+              fi
+              if echo "$REF" | grep -Eq '^[0-9a-f]{7,40}$'; then
+                REF_LABEL=$(echo "$REF" | cut -c1-7)
+              else
+                REF_LABEL=$(echo "$REF" | tr '/' '-' | tr -cd '[:alnum:]._-' | cut -c1-12)
+              fi
+              VER="${LATEST_TAG#v}-${REF_LABEL}"
+            fi
+          fi
+
+          RELEASE_VER="${VER}-webGUI"
+
+          echo "upstream_ref=${REF}" >> $GITHUB_OUTPUT
+          echo "raw_version=${VER}" >> $GITHUB_OUTPUT
+          echo "release_version=${RELEASE_VER}" >> $GITHUB_OUTPUT
+
+          echo "Upstream Ref: $REF"
+          echo "Build Version: $RELEASE_VER"
+
+  build_linux:
+    name: Build Linux package (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    needs: [get_version]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each archive carries the tool set built for its own architecture, so
+          # nothing has to be installed on the target machine.
+          - arch: amd64
+            goarch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout WebGUI repository
+        uses: actions/checkout@v4
+        with:
+          path: webgui
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.5'
+          cache: false
+
+      - name: Clone upstream majd/ipatool
+        run: |
+          UPSTREAM_REF="${{ needs.get_version.outputs.upstream_ref }}"
+          echo "Cloning majd/ipatool @ $UPSTREAM_REF"
+          if echo "$UPSTREAM_REF" | grep -Eq '^[0-9a-f]{7,40}$'; then
+            git clone https://github.com/majd/ipatool.git ipatool
+            git -C ipatool checkout --detach "$UPSTREAM_REF"
+          else
+            git clone --depth 1 --branch "$UPSTREAM_REF" https://github.com/majd/ipatool.git ipatool
+          fi
+
+          RESOLVED=$(git -C ipatool rev-parse HEAD)
+          echo "Resolved upstream commit: $RESOLVED"
+          if echo "$UPSTREAM_REF" | grep -Eq '^[0-9a-f]{40}$' && [ "$RESOLVED" != "$UPSTREAM_REF" ]; then
+            echo "::error::Checked out $RESOLVED but $UPSTREAM_REF was requested"
+            exit 1
+          fi
+
+      - name: Add the WebGUI sources to the upstream tree
+        run: |
+          cd ipatool
+          GUI_PATCH="../webgui/patches/register-gui.patch"
+          METADATA_PATCH="../webgui/patches/minimum-os-version.patch"
+          PRIORITY_PATCH="../webgui/patches/download-product-priority.patch"
+          DIRECT_PATCH="../webgui/patches/direct-package-range-reads.patch"
+
+          for PATCH in "$GUI_PATCH" "$METADATA_PATCH" "$PRIORITY_PATCH" "$DIRECT_PATCH"; do
+            if [ ! -f "$PATCH" ]; then
+              echo "::error::Required upstream patch is missing: $PATCH"
+              exit 1
+            fi
+            if ! git apply "$PATCH"; then
+              echo "::error::$PATCH does not apply to the requested upstream ref; refresh the integration patch for that ref."
+              exit 1
+            fi
+          done
+
+          cp -r ../webgui/cmd/gui* ./cmd/
+          cp -r ../webgui/cmd/gui_assets ./cmd/
+          mkdir -p ./resources
+          cp -r ../webgui/resources/* ./resources/ 2>/dev/null || true
+
+      - name: Build the bundled tool set
+        run: |
+          # The C stack is built in a Debian 11 container so the tools keep
+          # working on older distributions; netmuxd comes from its own release.
+          log="$RUNNER_TEMP/tools-build.log"
+          set +e
+          ARCH="${{ matrix.arch }}" bash webgui/scripts/build-linux-tools.sh webgui/tools-out >"$log" 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            # A container build fails far away from the failing line, so the end
+            # of its log is turned into annotations: they are readable without
+            # downloading the whole job log.
+            tail -n 8 "$log" | while IFS= read -r line; do echo "::error::build log: $line"; done
+            exit "$status"
+          fi
+          tail -n 5 "$log"
+          mkdir -p ipatool/tools
+          cp -a webgui/tools-out/tools/. ipatool/tools/
+
+      - name: Verify the GUI builds for Linux
+        run: |
+          cd ipatool
+          # cgo stays on: part of the App Store handling needs it, and every
+          # runner here builds natively for its own architecture.
+          GOOS=linux GOARCH=${{ matrix.goarch }} CGO_ENABLED=1 go build ./...
+
+      - name: Run the GUI tests
+        run: |
+          cd ipatool
+          go generate ./pkg/...
+          # A failing test is named in the annotations: the job log itself is not
+          # readable from the API, and "exit code 1" says nothing.
+          log="$RUNNER_TEMP/gui-tests.log"
+          set +e
+          go test ./cmd/ -run 'TestEmbeddedLocalesAreValid|TestDocsLocalesAreValid|TestHandleLocaleAsset|TestSortLibraryItems|TestParseLibraryFileName|TestListLibraryItems|TestLibraryDirectory|TestSaveLibraryDirectory|TestNormalizeLibraryDirectory|TestBrokenSettingsFileKeepsTheDefaultFolder|TestDownloadsUseTheLibraryFolder|TestDownloadOutputDirectoryFallsBackToTheDefaultFolder|TestPermission|TestHandleAPILibraryDirectory|TestUTF16LE|TestUSB|TestUsbmuxdServiceArgs|TestBundledPathsAreAbsoluteForPkexec|TestNetmuxdLinuxShimUsesLocalMuxAndTCPListener|TestShellQuote' -count=1 >"$log" 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            grep -E '^(--- FAIL|    --- FAIL|.*_test\.go:[0-9]+:)' "$log" | head -n 8 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -n 3 "$log" | while IFS= read -r line; do echo "::error::end: $line"; done
+            exit "$status"
+          fi
+          tail -n 3 "$log"
+
+      - name: Build the Linux binary
+        run: |
+          cd ipatool
+          VERSION="${{ needs.get_version.outputs.release_version }}"
+          GOOS=linux GOARCH=${{ matrix.goarch }} CGO_ENABLED=1 \
+            go build -trimpath -ldflags="-s -w -X github.com/majd/ipatool/v2/cmd.version=$VERSION" \
+            -o "../ipatool-linux-${{ matrix.arch }}" .
+
+      - name: Assemble the Linux distribution
+        run: |
+          PACKAGE="ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux"
+          mkdir -p "$PACKAGE"
+          cp "ipatool-linux-${{ matrix.arch }}" "$PACKAGE/ipatool"
+          cp -a ipatool/tools "$PACKAGE/tools"
+          cp webgui/resources/Apps_ID_List.txt "$PACKAGE/Apps_ID_List.txt"
+
+          # The launcher goes from the folder it lives in, so the tools and the
+          # default "apps" folder are found next to the binary.
+          cp webgui/ipatool-gui.sh "$PACKAGE/ipatool-gui.sh"
+          chmod +x "$PACKAGE/ipatool-gui.sh" "$PACKAGE/ipatool"
+
+          find "$PACKAGE/tools" -type f -name 'idevice*' -exec chmod +x {} +
+          chmod +x "$PACKAGE/tools/netmuxd" "$PACKAGE/tools/usbmuxd"
+
+          echo "Package contents:"
+          ls -la "$PACKAGE"
+
+      - name: Check the packaged tools start
+        run: |
+          PACKAGE="ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux"
+          "$PACKAGE/ipatool" --version
+          test -s "$PACKAGE/Apps_ID_List.txt"
+          "$PACKAGE/tools/idevice_id" --help >/dev/null
+          "$PACKAGE/tools/idevicepair" --help >/dev/null
+          if "$PACKAGE/tools/idevicepair" --help | grep -q -- '--wireless'; then
+            echo "idevicepair supports --wireless (Apple TV pairing): yes" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "::warning::idevicepair was built without --wireless; Apple TV pairing will be unavailable"
+          fi
+
+      - name: Create the release archive
+        run: |
+          PACKAGE="ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux"
+          # tar.gz preserves executable bits in the finished distribution.
+          tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
+          ls -lh "$PACKAGE.tar.gz"
+
+      - name: Upload Linux package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux
+          path: ipatool-${{ needs.get_version.outputs.release_version }}-${{ matrix.arch }}-linux.tar.gz
+          if-no-files-found: error
+          # The file is already a compressed archive; store it as-is instead of
+          # compressing it a second time inside the artifact container.
+          compression-level: 0

@@ -134,6 +134,14 @@ func permissionChecks(targets permissionTargets) []permissionCheck {
 		}
 	}
 
+	// Linux needs one thing the other systems do not: a udev rule and a running
+	// mux service, otherwise the tools are there but see no cable-connected
+	// device at all.
+	if targets.HostOS == "linux" {
+		checks = append(checks, permissionToolsRuntimeCheck(targets))
+		checks = append(checks, permissionUSBAccessCheck())
+	}
+
 	return append(checks, permissionWorkDirCheck(targets))
 }
 
@@ -194,6 +202,55 @@ func permissionToolsExecutableCheck(targets permissionTargets) permissionCheck {
 
 // permissionQuarantineCheck only reports when the attribute is really there: a
 // check that cannot be answered is left out instead of showing a permanent warning.
+// permissionToolsRuntimeCheck proves that the bundled tools really start. On
+// Linux they link against the libraries that are shipped in tools/lib, and a
+// partially unpacked archive, a bundle copied without its lib folder or a
+// distribution with an incompatible glibc shows up here instead of in the middle
+// of an install.
+func permissionToolsRuntimeCheck(targets permissionTargets) permissionCheck {
+	check := permissionCheck{
+		ID:       "perm_tools_runtime",
+		LabelKey: "permissions_check_tools_runtime",
+		OK:       true,
+	}
+
+	var broken []string
+
+	for _, path := range targets.Tools {
+		out, err := exec.Command(path, "--help").CombinedOutput()
+		if err == nil {
+			continue
+		}
+
+		text := strings.ToLower(string(out))
+		if !strings.Contains(text, "shared librar") &&
+			!strings.Contains(text, "cannot open shared object") &&
+			!strings.Contains(text, "error while loading") &&
+			!strings.Contains(text, "version `glibc") &&
+			!strings.Contains(text, "glibc_2.") {
+			// A tool that rejects --help is not a packaging problem.
+			continue
+		}
+
+		detail := strings.TrimSpace(string(out))
+		if index := strings.IndexByte(detail, '\n'); index >= 0 {
+			detail = detail[:index]
+		}
+
+		broken = append(broken, filepath.Base(path)+": "+detail)
+		check.Paths = append(check.Paths, path)
+	}
+
+	if len(broken) == 0 {
+		return check
+	}
+
+	check.OK = false
+	check.Detail = strings.Join(broken, "\n")
+
+	return check
+}
+
 func permissionQuarantineCheck(targets permissionTargets) (permissionCheck, bool) {
 	check := permissionCheck{
 		ID:       "perm_quarantine",
@@ -299,6 +356,8 @@ func permissionFixCommands(targets permissionTargets, checks []permissionCheck) 
 			commands = append(commands, "xattr -dr com.apple.quarantine .")
 		case "perm_workdir":
 			commands = append(commands, fmt.Sprintf("chmod u+w %q", targets.WorkDir))
+		case "perm_usb_access":
+			commands = append(commands, usbAccessCommands(permissionUSBAccessState())...)
 		}
 	}
 
@@ -361,6 +420,12 @@ func applyPermissionFixes(targets permissionTargets) permissionReport {
 			if out, err := exec.Command("xattr", "-dr", "com.apple.quarantine", dir).CombinedOutput(); err != nil {
 				failures["perm_quarantine"] = append(failures["perm_quarantine"], strings.TrimSpace(string(out)))
 			}
+		}
+	}
+
+	if targets.HostOS == "linux" && !permissionUSBAccessCheck().OK {
+		if _, err := installUSBAccess(); err != nil {
+			failures["perm_usb_access"] = append(failures["perm_usb_access"], err.Error())
 		}
 	}
 
@@ -461,4 +526,36 @@ func handleAPIPermissionsFix(w http.ResponseWriter, r *http.Request) {
 	}
 
 	jsonResponse(w, http.StatusOK, applyPermissionFixes(permissionTargetsNow()))
+}
+
+// permissionUSBAccessState is the seam for the Linux USB check. The real one
+// probes the host, so a test that inspects the rest of the report replaces it
+// instead of depending on whether the machine running the tests has usbmuxd.
+var permissionUSBAccessState = func() usbAccessStatus { return usbAccessStatusNow() }
+
+// permissionUSBAccessCheck reports whether cable-connected devices can be seen:
+// a mux service has to answer and udev has to let the session open the device.
+func permissionUSBAccessCheck() permissionCheck {
+	status := permissionUSBAccessState()
+
+	check := permissionCheck{
+		ID:       "perm_usb_access",
+		LabelKey: "permissions_check_usb_access",
+		OK:       !status.NeedsSetup(),
+		Fixable:  true,
+	}
+
+	service := "no"
+	if status.ServiceRunning {
+		service = "yes"
+	}
+
+	rules := "no"
+	if status.RulesInstalled {
+		rules = "yes"
+	}
+
+	check.Detail = fmt.Sprintf("usbmuxd: %s; udev: %s", service, rules)
+
+	return check
 }

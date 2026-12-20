@@ -18,10 +18,10 @@ import (
 // usbmuxd reimplementation that discovers those devices itself and serves them on
 // its own port, so the tools reach them at all.
 //
-// It runs in shim mode: netmuxd listens on netmuxdPort and forwards everything
-// (USB devices included) to Apple's service on usbmuxdPort, so nothing on the
-// system is replaced and iTunes keeps working. Only the tool processes this GUI
-// spawns get USBMUXD_SOCKET_ADDRESS pointing at the shim.
+// It runs in shim mode: netmuxd listens on netmuxdPort and forwards requests to
+// the system mux without replacing it. Linux uses the local usbmuxd Unix socket
+// so USB devices remain visible; Windows uses Apple's TCP service. Only tools
+// spawned by this GUI get USBMUXD_SOCKET_ADDRESS pointing at the shim.
 const (
 	netmuxdPort     = 27016
 	netmuxdUpstream = "127.0.0.1:27015"
@@ -193,6 +193,31 @@ func tailLines(text string, n int) string {
 	return strings.Join(lines[len(lines)-n:], "\n")
 }
 
+// netmuxdShimArgs builds the user's shim command. On Linux the bundled usbmuxd
+// already owns /var/run/usbmuxd as a system service, so netmuxd must only expose
+// its TCP shim port instead of trying to bind the privileged Unix socket too.
+func netmuxdShimArgs(goos string) []string {
+	upstream := netmuxdUpstream
+	if goos == "linux" {
+		// The system usbmuxd exposes USB devices on its local socket; its TCP
+		// listener is reserved for network devices and would hide USB devices.
+		upstream = usbMuxSocketPath
+	}
+
+	args := []string{
+		"--upstream-usbmuxd", upstream,
+		"-p", fmt.Sprintf("%d", netmuxdPort),
+		"--disable-usb",
+	}
+	if goos == "linux" {
+		// Linux defaults to no TCP host. Without this, the shim logs its startup
+		// banner and exits without binding netmuxdPort.
+		args = append(args, "--disable-unix", "--host", "127.0.0.1")
+	}
+
+	return args
+}
+
 // startNetmuxd launches the shim. An already running daemon is left alone: it may
 // have been started by the user with different options.
 func startNetmuxd() netmuxdStatus {
@@ -226,11 +251,7 @@ func startNetmuxd() netmuxdStatus {
 
 	output := newCappedBuffer(16 * 1024)
 
-	cmd := exec.Command(tool,
-		"--upstream-usbmuxd", netmuxdUpstream,
-		"-p", fmt.Sprintf("%d", netmuxdPort),
-		"--disable-usb",
-	)
+	cmd := exec.Command(tool, netmuxdShimArgs(runtime.GOOS)...)
 	cmd.Stdout = output
 	cmd.Stderr = output
 	// A daemon outliving the GUI would keep the port busy for the next start.

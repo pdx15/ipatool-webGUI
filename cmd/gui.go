@@ -224,12 +224,21 @@ func newGUIKeychain(stateDirectory string, interactive bool) keychain.Keychain {
 }
 
 func newGUIKeychainWithService(stateDirectory string, interactive bool, serviceName string) keychain.Keychain {
+	// Linux keeps the secret phrase in a file: many desktops have no Secret
+	// Service at all, and the unlock prompt of the ones that do would block a
+	// browser GUI that has no terminal to answer it. The GUI already generates
+	// and stores its own passphrase next to the state files.
+	allowedBackends := []keyring.BackendType{
+		keyring.KeychainBackend,
+		keyring.SecretServiceBackend,
+		keyring.FileBackend,
+	}
+	if runtime.GOOS == "linux" {
+		allowedBackends = []keyring.BackendType{keyring.FileBackend}
+	}
+
 	ring := util.Must(openKeyring(keyring.Config{
-		AllowedBackends: []keyring.BackendType{
-			keyring.KeychainBackend,
-			keyring.SecretServiceBackend,
-			keyring.FileBackend,
-		},
+		AllowedBackends:          allowedBackends,
 		ServiceName:              serviceName,
 		KeychainTrustApplication: true,
 		FileDir:                  stateDirectory,
@@ -421,6 +430,7 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	mux.HandleFunc("/api/install/wifi-service/restart", handleAPIWifiServiceRestart)
 	mux.HandleFunc("/api/permissions", handleAPIPermissions)
 	mux.HandleFunc("/api/permissions/fix", handleAPIPermissionsFix)
+	mux.HandleFunc("/api/system/usb-access", handleAPIUSBAccess)
 	mux.HandleFunc("/api/install/netmuxd/start", handleAPINetmuxdStart)
 	mux.HandleFunc("/api/install/netmuxd/stop", handleAPINetmuxdStop)
 	mux.HandleFunc("/api/versions", handleAPIVersions)
@@ -1358,12 +1368,14 @@ func handleAPIPurchase(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// downloadRequestPayload is what the page sends to start a download. The
+// destination is not part of it: the library folder from settings.json decides
+// where the package is written.
 type downloadRequestPayload struct {
 	AccountID         string `json:"accountId"`
 	BundleID          string `json:"bundleId"`
 	AppID             int64  `json:"appId"`
 	AppName           string `json:"appName"`
-	OutputPath        string `json:"outputPath"`
 	ExternalVersionID string `json:"externalVersionId"`
 	Platform          string `json:"platform"`
 	Purchase          bool   `json:"purchase"`
@@ -1404,19 +1416,48 @@ func appWorkingDir() string {
 }
 
 func defaultDownloadDir() string {
+	// A Linux install usually lives in /usr/bin, where nothing may be written;
+	// appWorkingDir() falls back to the current directory there, which would put
+	// the library somewhere random. The XDG data directory is the place a package
+	// is expected to keep its files, so it wins on Linux.
+	if dir := xdgDownloadDir(); dir != "" {
+		_ = os.MkdirAll(dir, 0o755)
+
+		return dir
+	}
+
 	dir := filepath.Join(appWorkingDir(), defaultDownloadFolderName)
 	_ = os.MkdirAll(dir, 0o755)
 	return dir
 }
 
-func resolveDownloadOutputPath(requested string) string {
-	trimmed := strings.TrimSpace(requested)
-	if trimmed == "" {
-		// No explicit folder: downloads land in the library the user chose, so a
-		// saved package shows up on the Library tab right away.
-		return libraryDirectory()
+// xdgDownloadDir returns the library folder for Linux, or "" on other systems.
+// XDG_DATA_HOME is honoured, so a user who moved their data directory keeps the
+// library next to the rest of the application state.
+func xdgDownloadDir() string {
+	if runtime.GOOS != "linux" {
+		return ""
 	}
-	return trimmed
+
+	base := strings.TrimSpace(os.Getenv("XDG_DATA_HOME"))
+	if base == "" || !filepath.IsAbs(base) {
+		home, err := os.UserHomeDir()
+		if err != nil || strings.TrimSpace(home) == "" {
+			return ""
+		}
+
+		base = filepath.Join(home, ".local", "share")
+	}
+
+	return filepath.Join(base, "ipatool-webgui", defaultDownloadFolderName)
+}
+
+// downloadOutputDirectory is where every download lands: the library folder
+// chosen in the interface, or the default folder when settings.json holds no
+// choice or does not exist at all. There is deliberately no per-download
+// override, so a package is always saved where the Library tab looks for it.
+func downloadOutputDirectory() string {
+	return libraryDirectory()
 }
 
 func handleAPIDownload(w http.ResponseWriter, r *http.Request) {
@@ -1442,7 +1483,7 @@ func handleAPIDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	outputPath := resolveDownloadOutputPath(req.OutputPath)
+	outputPath := downloadOutputDirectory()
 
 	jobID := uniqueID("job_")
 	job := &DownloadJob{
@@ -1489,7 +1530,7 @@ func executeDownloadJobContext(ctx context.Context, job *DownloadJob, req downlo
 	platform, _ := appstore.ParsePlatform(req.Platform)
 	job.Platform = string(platform)
 	app := appstore.App{ID: req.AppID}
-	outputPath := resolveDownloadOutputPath(req.OutputPath)
+	outputPath := downloadOutputDirectory()
 	if job.OutputPath == "" {
 		job.OutputPath = outputPath
 	}
@@ -1696,6 +1737,9 @@ func handleAPIICloudStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// iCloud for Windows is a Windows-only component, and the page only asks for
+	// its state on Windows: on macOS the system already syncs with the device and
+	// on Linux the card is hidden, so the answer stays the same everywhere.
 	status := iCloudStatus{
 		Installed:   true,
 		Variant:     "built-in",

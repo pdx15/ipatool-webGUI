@@ -320,16 +320,17 @@
           </div>
 
           <div class="form-group">
-            <label for="direct-output-path" data-i18n="output_folder_label">Папка для сохранения:</label>
+            <label for="direct-save-folder" data-i18n="output_folder_label">Папка для сохранения:</label>
             <div class="input-with-button">
-              <input 
-                type="text" 
-                id="direct-output-path" 
-                class="input-control" 
-                data-i18n-placeholder="output_folder_placeholder"
-                placeholder="По умолчанию: папка apps в текущей папке"
+              <input
+                type="text"
+                id="direct-save-folder"
+                class="input-control"
+                readonly
+                data-i18n-title="output_folder_fixed_hint"
+                title="Изменяется на вкладке «Библиотека»"
               >
-              <button type="button" class="btn btn-outline" onclick="openOutputFolder(document.getElementById('direct-output-path').value.trim())" title="Open output folder" data-i18n-title="open_output_folder_title">
+              <button type="button" class="btn btn-outline" onclick="openOutputFolder('')" title="Open output folder" data-i18n-title="open_output_folder_title">
                 📂 <span data-i18n="open_folder_btn">Открыть</span>
               </button>
             </div>
@@ -413,16 +414,17 @@
             </div>
 
             <div class="form-group col">
-              <label for="batch-output-path" data-i18n="output_folder_label">Папка для сохранения:</label>
+              <label for="batch-save-folder" data-i18n="output_folder_label">Папка для сохранения:</label>
               <div class="input-with-button">
                 <input
                   type="text"
-                  id="batch-output-path"
+                  id="batch-save-folder"
                   class="input-control"
-                  data-i18n-placeholder="output_folder_placeholder"
-                  placeholder="По умолчанию: папка apps в текущей папке"
+                  readonly
+                  data-i18n-title="output_folder_fixed_hint"
+                  title="Изменяется на вкладке «Библиотека»"
                 >
-                <button type="button" class="btn btn-outline" onclick="openOutputFolder(document.getElementById('batch-output-path').value.trim())" title="Open output folder" data-i18n-title="open_output_folder_title">
+                <button type="button" class="btn btn-outline" onclick="openOutputFolder('')" title="Open output folder" data-i18n-title="open_output_folder_title">
                   📂 <span data-i18n="open_folder_btn">Открыть</span>
                 </button>
               </div>

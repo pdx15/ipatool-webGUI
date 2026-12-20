@@ -26,9 +26,11 @@ type wifiDebugCheck struct {
 	ID string `json:"id"`
 	// LabelKey replaces ID as the row title when the same check is worded
 	// differently in some state, e.g. whoever answers the tool call.
-	LabelKey string `json:"labelKey,omitempty"`
-	OK       bool   `json:"ok"`
-	Detail   string `json:"detail,omitempty"`
+	LabelKey       string `json:"labelKey,omitempty"`
+	OK             bool   `json:"ok"`
+	Informational  bool   `json:"informational,omitempty"`
+	InfoKey        string `json:"infoKey,omitempty"`
+	Detail         string `json:"detail,omitempty"`
 }
 
 // wifiDebugDevice is one network device with the raw probe results.
@@ -270,6 +272,18 @@ func buildWifiDebugReport() wifiDebugReport {
 	// "-l" alone hides network devices (the tool skips CONNECTION_NETWORK unless
 	// -n is given), so ask for every transport the mux service knows about.
 	report.Netmuxd = netmuxdStatusNow()
+	if runtime.GOOS == "linux" {
+		if report.Netmuxd.Running && len(result.UDIDs) > 0 {
+			// On Linux netmuxd uses Avahi's mDNS discovery. A successful `-n` list
+			// through its live shim proves the useful network path even when this
+			// host has no Bonjour-compatible dns-sd browser or IPv4 classic service.
+			markLinuxNetmuxdChecksInformational(report.Checks)
+		} else if browse.Detail == "dns-sd not found" {
+			// Without a Bonjour browser, zero advertisements means "not checked",
+			// not that the phone failed to announce itself.
+			markLinuxBrowseChecksUnavailable(report.Checks)
+		}
+	}
 
 	localRaw, _ := runInstallCommand(networkListTimeout, chooseNetworkTool(listTool), "-l", "-n")
 	report.LocalList = strings.TrimSpace(localRaw)
@@ -396,6 +410,45 @@ func buildWifiDebugReport() wifiDebugReport {
 	report.Verdict = wifiDebugVerdictFor(report)
 
 	return report
+}
+
+// markLinuxNetmuxdChecksInformational prevents Apple Bonjour-specific probes from
+// reading as failures when Linux netmuxd has already returned network devices.
+// The original details stay intact so the raw diagnostics remain useful.
+func markLinuxNetmuxdChecksInformational(checks []wifiDebugCheck) {
+	informationalIDs := map[string]struct{}{
+		"wifi_check_mdns":            {},
+		"wifi_check_advert":          {},
+		"wifi_check_advert_classic":  {},
+		"wifi_check_advert_host":     {},
+		"wifi_check_advert_ipv4":     {},
+	}
+	for i := range checks {
+		if _, ok := informationalIDs[checks[i].ID]; ok && !checks[i].OK {
+			checks[i].OK = true
+			checks[i].Informational = true
+			checks[i].InfoKey = "wifi_check_linux_netmuxd_info"
+		}
+	}
+}
+
+// markLinuxBrowseChecksUnavailable records that the Bonjour-specific browser is
+// absent on Linux. The raw "dns-sd not found" detail remains visible, but it is
+// not treated as evidence that the phone did not advertise itself.
+func markLinuxBrowseChecksUnavailable(checks []wifiDebugCheck) {
+	informationalIDs := map[string]struct{}{
+		"wifi_check_advert":         {},
+		"wifi_check_advert_classic": {},
+		"wifi_check_advert_host":    {},
+		"wifi_check_advert_ipv4":    {},
+	}
+	for i := range checks {
+		if _, ok := informationalIDs[checks[i].ID]; ok && !checks[i].OK {
+			checks[i].OK = true
+			checks[i].Informational = true
+			checks[i].InfoKey = "wifi_check_linux_dns_sd_info"
+		}
+	}
 }
 
 // wifiDebugVerdictFor reduces the checklist to the first thing worth fixing. The

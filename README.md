@@ -6,7 +6,7 @@
 ![EN](https://img.shields.io/badge/LOC:-EN-blue) ![RU](https://img.shields.io/badge/RU-blue) ![DE](https://img.shields.io/badge/DE-blue) ![VI](https://img.shields.io/badge/VI-blue) ![HI](https://img.shields.io/badge/HI-blue) ![ZH](https://img.shields.io/badge/ZH-blue) ![JA](https://img.shields.io/badge/JA-blue) ![ES](https://img.shields.io/badge/ES-blue)
 
 # ipatool webGUI
-Download for macOS/windows - https://github.com/pdx15/ipatool-webGUI/releases
+Download for macOS/Windows/Linux - https://github.com/pdx15/ipatool-webGUI/releases
 
 DEMO MODE [pdx15.github.io](https://pdx15.github.io/ipatool-webGUI/)
 
@@ -42,6 +42,9 @@ upstream `ipatool` maintainers.
   showing an empty list.
 - **Apple ID login** with two-factor support.
 - **Developer mode** tab that records what the browser and the server exchange.
+- **One library folder**, chosen once on the Library tab and remembered in
+  `settings.json`: every download is saved there, so a package is in place for
+  installation straight away. Without the file the default folder is used.
 - **8 interface languages**, dark and light themes.
 
 Step-by-step walkthroughs of every tab, in all eight interface languages:
@@ -50,37 +53,20 @@ Vietnamese, Chinese and Hindi.
 
 ## Install
 
-Download the release archive, extract it, and grant execute permissions:
-
-```shell
-chmod +x ipatool-webGUI-arm64-macOS
-xattr -d com.apple.quarantine ipatool-webGUI-arm64-macOS
-```
-
-Run the GUI:
-
-```shell
-./ipatool-webGUI-arm64-macOS gui
-```
-
-If you want to install it as the `ipatool` command:
-
-```shell
-sudo install -m 0755 ipatool-webGUI-arm64-macOS /usr/local/bin/ipatool
-ipatool gui
-ipatool --version
-```
-
-### Windows
-
-A Windows build ships as `ipatool.exe`. Double-click `ipatool-gui.bat` (or run
-`ipatool.exe gui`) and the interface opens in your default browser. See
-the [guides](guides/README.md) for a detailed walkthrough in your language.
+1. Download the `.tar.gz` archive for your system from [Releases](https://github.com/pdx15/ipatool-webGUI/releases) and extract it.
+2. Start the program from the extracted folder:
+   - **Windows:** double-click `ipatool-gui.bat`.
+   - **macOS:** open Terminal in the folder, clear the quarantine attribute, then run:
+     ```shell
+     xattr -dr com.apple.quarantine .
+     ./ipatool gui
+     ```
+   - **Linux:** run `./ipatool-gui.sh`.
+3. See the [guides](guides/README.md) for system-specific steps and requirements.
 
 ## Requirements and limitations
 
 - App Store authentication in this build requires macOS with cgo enabled.
-- Release binaries are provided for Apple Silicon and Intel Macs.
 - The App Store protocol is private and can change without notice.
 - Downloaded App Store packages remain encrypted and are tied to the Apple ID
   that acquired them.

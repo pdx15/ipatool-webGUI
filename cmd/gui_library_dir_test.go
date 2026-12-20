@@ -188,21 +188,43 @@ func TestBrokenSettingsFileKeepsTheDefaultFolder(t *testing.T) {
 	}
 }
 
-func TestDownloadsWithoutAPathUseTheLibraryFolder(t *testing.T) {
+// Every download lands in the folder settings.json holds, so a saved package is
+// visible in the Library tab without a copy. A different folder for one download
+// is not an option the interface offers.
+func TestDownloadsUseTheLibraryFolder(t *testing.T) {
 	useTemporaryGUISettings(t)
+
+	if got, want := downloadOutputDirectory(), defaultLibraryDirectory(); got != want {
+		t.Errorf("downloadOutputDirectory() without settings = %q, want the default %q", got, want)
+	}
 
 	target := filepath.Join(t.TempDir(), "downloads")
 	if _, err := saveLibraryDirectory(target); err != nil {
 		t.Fatalf("saveLibraryDirectory(%q) failed: %v", target, err)
 	}
 
-	if got := resolveDownloadOutputPath("   "); got != target {
-		t.Errorf("resolveDownloadOutputPath(\"\") = %q, want %q", got, target)
+	if got := downloadOutputDirectory(); got != target {
+		t.Errorf("downloadOutputDirectory() = %q, want %q", got, target)
 	}
 
-	explicit := filepath.Join(t.TempDir(), "elsewhere")
-	if got := resolveDownloadOutputPath(explicit); got != explicit {
-		t.Errorf("resolveDownloadOutputPath(%q) = %q, want the explicit folder", explicit, got)
+	// A second choice has to be picked up as well: the folder is read per
+	// request, not cached in the download code.
+	second := filepath.Join(t.TempDir(), "second")
+	if _, err := saveLibraryDirectory(second); err != nil {
+		t.Fatalf("saveLibraryDirectory(%q) failed: %v", second, err)
+	}
+
+	if got := downloadOutputDirectory(); got != second {
+		t.Errorf("downloadOutputDirectory() after a second choice = %q, want %q", got, second)
+	}
+
+	// Resetting the setting moves downloads back to the default folder.
+	if _, err := saveLibraryDirectory(""); err != nil {
+		t.Fatalf("saveLibraryDirectory(\"\") failed: %v", err)
+	}
+
+	if got, want := downloadOutputDirectory(), defaultLibraryDirectory(); got != want {
+		t.Errorf("downloadOutputDirectory() after the reset = %q, want the default %q", got, want)
 	}
 }
 
