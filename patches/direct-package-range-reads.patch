@@ -16,7 +16,7 @@ index 469cd23..bbf3d8f 100644
  					Send()
  
 diff --git a/internal/store/backend.go b/internal/store/backend.go
-index 03c9846..1e3fd2f 100644
+index 03c9846..ca497d6 100644
 --- a/internal/store/backend.go
 +++ b/internal/store/backend.go
 @@ -11,8 +11,10 @@ import (
@@ -30,7 +30,7 @@ index 03c9846..1e3fd2f 100644
  	"time"
  
  	"github.com/majd/ipatool/v2/internal/sap/assets"
-@@ -33,6 +35,209 @@ type Backend struct {
+@@ -33,11 +35,215 @@ type Backend struct {
  	pool          []*emulator.Runtime
  	transport     *http.Transport
  	authTransport *http.Transport
@@ -240,7 +240,51 @@ index 03c9846..1e3fd2f 100644
  }
  
  type executor struct {
-@@ -106,6 +311,12 @@ func (e *executor) Do(request *http.Request) (*http.Response, error) {
+-	backend   *Backend
+-	operation string
++	backend      *Backend
++	operation    string
++	reuseRuntime bool
+ }
+ 
+ func New(jar http.CookieJar, macAddress func() (string, error)) *Backend {
+@@ -50,11 +256,25 @@ func New(jar http.CookieJar, macAddress func() (string, error)) *Backend {
+ 	return &Backend{jar: jar, macAddress: macAddress, transport: transport, authTransport: authTransport}
+ }
+ 
+-// Client shares session cookies and bag data while isolating each guest VM.
++// Client shares session cookies and bag data while reusing healthy guest runtimes.
+ func (b *Backend) Client(operation string) apphttp.Executor {
++	return &executor{backend: b, operation: operation, reuseRuntime: true}
++}
++
++// ClientWithoutRuntimeReuse creates an executor for requests whose guest state
++// must not be carried into a later request. Storefront HTML pages use this path.
++func (b *Backend) ClientWithoutRuntimeReuse(operation string) apphttp.Executor {
+ 	return &executor{backend: b, operation: operation}
+ }
+ 
++func (e *executor) execute(ctx context.Context, input emulator.Request) (*http.Response, error) {
++	if e.reuseRuntime {
++		return e.backend.execute(ctx, input)
++	}
++
++	return e.backend.executeWithoutRuntimeReuse(ctx, input)
++}
++
+ func (e *executor) Send(request apphttp.Request, body []byte) (*http.Response, error) {
+ 	ctx := request.Context
+ 	if ctx == nil {
+@@ -94,7 +314,7 @@ func (e *executor) Send(request apphttp.Request, body []byte) (*http.Response, e
+ 		input.Sign = request.ActionSigner.Sign
+ 	}
+ 
+-	return e.backend.execute(ctx, input)
++	return e.execute(ctx, input)
+ }
+ 
+ func (e *executor) Do(request *http.Request) (*http.Response, error) {
+@@ -106,6 +326,12 @@ func (e *executor) Do(request *http.Request) (*http.Response, error) {
  		return e.backend.requestTransport(emulator.Request{Operation: "sap"})(request)
  	}
  
@@ -253,7 +297,27 @@ index 03c9846..1e3fd2f 100644
  	var body []byte
  
  	var err error
-@@ -221,7 +432,9 @@ func (b *Backend) acquireRuntime(ctx context.Context, operation string) (*emulat
+@@ -122,7 +348,7 @@ func (e *executor) Do(request *http.Request) (*http.Response, error) {
+ 		}
+ 	}
+ 
+-	return e.backend.execute(request.Context(), emulator.Request{URL: request.URL.String(), Method: request.Method, Headers: request.Header.Clone(), Body: body, Operation: e.operation, Stream: e.operation == "transfer"})
++	return e.execute(request.Context(), emulator.Request{URL: request.URL.String(), Method: request.Method, Headers: request.Header.Clone(), Body: body, Operation: e.operation, Stream: e.operation == "transfer"})
+ }
+ 
+ func (b *Backend) hardware(parameters map[string]any) ([]byte, error) {
+@@ -200,8 +426,8 @@ func (b *Backend) prepare(ctx context.Context) ([]byte, profile.Data, error) {
+ 	return image, prepared, nil
+ }
+ 
+-func (b *Backend) acquireRuntime(ctx context.Context, operation string) (*emulator.Runtime, error) {
+-	if operation != "authenticate" {
++func (b *Backend) acquireRuntime(ctx context.Context, operation string, reuseRuntime bool) (*emulator.Runtime, error) {
++	if reuseRuntime && operation != "authenticate" {
+ 		b.poolMu.Lock()
+ 		if n := len(b.pool); n > 0 {
+ 			guest := b.pool[n-1]
+@@ -221,7 +447,9 @@ func (b *Backend) acquireRuntime(ctx context.Context, operation string) (*emulat
  		return nil, fmt.Errorf("prepare Store framework: %w", err)
  	}
  
@@ -263,7 +327,34 @@ index 03c9846..1e3fd2f 100644
  	if err != nil {
  		return nil, fmt.Errorf("open Store framework: %w", err)
  	}
-@@ -259,6 +472,18 @@ func (b *Backend) execute(ctx context.Context, input emulator.Request) (*http.Re
+@@ -229,12 +457,12 @@ func (b *Backend) acquireRuntime(ctx context.Context, operation string) (*emulat
+ 	return guest, nil
+ }
+ 
+-func (b *Backend) releaseRuntime(guest *emulator.Runtime, operation string, failed bool) {
++func (b *Backend) releaseRuntime(guest *emulator.Runtime, operation string, failed, reuseRuntime bool) {
+ 	if guest == nil {
+ 		return
+ 	}
+ 
+-	if failed || operation == "authenticate" || operation == "purchase" || guest.ShouldDiscard() {
++	if failed || !reuseRuntime || operation == "authenticate" || operation == "purchase" || guest.ShouldDiscard() {
+ 		_ = guest.Close()
+ 
+ 		return
+@@ -255,10 +483,30 @@ func (b *Backend) releaseRuntime(guest *emulator.Runtime, operation string, fail
+ }
+ 
+ func (b *Backend) execute(ctx context.Context, input emulator.Request) (*http.Response, error) {
++	return b.executeWithRuntimeReuse(ctx, input, true)
++}
++
++func (b *Backend) executeWithoutRuntimeReuse(ctx context.Context, input emulator.Request) (*http.Response, error) {
++	return b.executeWithRuntimeReuse(ctx, input, false)
++}
++
++func (b *Backend) executeWithRuntimeReuse(ctx context.Context, input emulator.Request, reuseRuntime bool) (*http.Response, error) {
+ 	if err := ctx.Err(); err != nil {
  		return nil, fmt.Errorf("store request: %w", err)
  	}
  
@@ -271,18 +362,36 @@ index 03c9846..1e3fd2f 100644
 +
 +	record := &openRecord{}
 +	started := time.Now()
-+	response, err := b.executeRequest(withOpenRecord(ctx, record), input)
++	response, err := b.executeRequest(withOpenRecord(ctx, record), input, reuseRuntime)
 +
 +	b.appendTrace(storeTraceEntry(input, response, err, time.Since(started), *record))
 +
 +	return response, err
 +}
 +
-+func (b *Backend) executeRequest(ctx context.Context, input emulator.Request) (*http.Response, error) {
++func (b *Backend) executeRequest(ctx context.Context, input emulator.Request, reuseRuntime bool) (*http.Response, error) {
  	hardware, err := b.hardware(input.Parameters)
  	if err != nil {
  		return nil, fmt.Errorf("store request: %w", err)
-@@ -367,8 +592,27 @@ func (b *Backend) execute(ctx context.Context, input emulator.Request) (*http.Re
+@@ -296,7 +544,7 @@ func (b *Backend) execute(ctx context.Context, input emulator.Request) (*http.Re
+ 
+ 	input.Bag = bag
+ 
+-	guest, err := b.acquireRuntime(ctx, input.Operation)
++	guest, err := b.acquireRuntime(ctx, input.Operation, reuseRuntime)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -304,7 +552,7 @@ func (b *Backend) execute(ctx context.Context, input emulator.Request) (*http.Re
+ 	failed := true
+ 
+ 	defer func() {
+-		b.releaseRuntime(guest, input.Operation, failed)
++		b.releaseRuntime(guest, input.Operation, failed, reuseRuntime)
+ 	}()
+ 
+ 	input.Transport = b.requestTransport(input)
+@@ -367,8 +615,27 @@ func (b *Backend) execute(ctx context.Context, input emulator.Request) (*http.Re
  	return response, nil
  }
  
@@ -361,10 +470,10 @@ index 0000000..103fd24
 +}
 diff --git a/internal/store/backend_trace_test.go b/internal/store/backend_trace_test.go
 new file mode 100644
-index 0000000..d20308e
+index 0000000..ec0f4ce
 --- /dev/null
 +++ b/internal/store/backend_trace_test.go
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,96 @@
 +package store
 +
 +import (
@@ -435,6 +544,30 @@ index 0000000..d20308e
 +	}, &http.Response{StatusCode: http.StatusOK}, nil, time.Second, *record)
 +	if entry.Opens != 1 || entry.OpenMs != 90 {
 +		t.Fatalf("trace entry = %+v", entry)
++	}
++}
++
++
++func TestClientWithoutRuntimeReuse(t *testing.T) {
++	backend := New(nil, nil)
++
++	pooled, ok := backend.Client("request").(*executor)
++	if !ok {
++		t.Fatal("pooled client is not a Store executor")
++	}
++	if !pooled.reuseRuntime {
++		t.Fatal("regular Store clients should reuse healthy guest runtimes")
++	}
++
++	storefront, ok := backend.ClientWithoutRuntimeReuse("request").(*executor)
++	if !ok {
++		t.Fatal("storefront client is not a Store executor")
++	}
++	if storefront.reuseRuntime {
++		t.Fatal("storefront requests must close their guest runtime after each request")
++	}
++	if storefront.operation != "request" {
++		t.Fatalf("storefront operation = %q, want request to preserve existing trace metrics", storefront.operation)
 +	}
 +}
 diff --git a/pkg/appstore/appstore_emulator_trace_test.go b/pkg/appstore/appstore_emulator_trace_test.go

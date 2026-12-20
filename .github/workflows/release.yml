@@ -192,7 +192,7 @@ jobs:
           cd ipatool
           # The v2.8.2 integration intentionally touches the App Store download,
           # version metadata, lookup, and package-read paths only.
-          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/appstore.go$|^pkg/appstore/(appstore\.go|appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_range(_test)?|macos_version_lookup(_test)?|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
+          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/appstore.go$|^pkg/appstore/(appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_range(_test)?|macos_version_lookup(_test)?|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
           if [ -n "$unexpected_pkg_changes" ]; then
             echo "::error::Unexpected changes to upstream package sources:"
             echo "$unexpected_pkg_changes"
@@ -528,7 +528,7 @@ jobs:
       - name: Verify the WebGUI integration builds against upstream
         run: |
           cd ipatool
-          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/appstore.go$|^pkg/appstore/(appstore\.go|appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_range(_test)?|macos_version_lookup(_test)?|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
+          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/appstore.go$|^pkg/appstore/(appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_range(_test)?|macos_version_lookup(_test)?|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
           if [ -n "$unexpected_pkg_changes" ]; then
             echo "::error::Unexpected changes to upstream package sources:"
             echo "$unexpected_pkg_changes"
@@ -725,7 +725,7 @@ jobs:
       - name: Verify the WebGUI integration builds against upstream
         run: |
           cd ipatool
-          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/appstore.go$|^pkg/appstore/(appstore\.go|appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_range(_test)?|macos_version_lookup(_test)?|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
+          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/appstore.go$|^pkg/appstore/(appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_range(_test)?|macos_version_lookup(_test)?|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
           if [ -n "$unexpected_pkg_changes" ]; then
             echo "::error::Unexpected changes to upstream package sources:"
             echo "$unexpected_pkg_changes"
