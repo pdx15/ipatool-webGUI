@@ -687,9 +687,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          ARCH="${{ matrix.arch }}" bash webgui/scripts/build-linux-tools.sh tools-out
+          ARCH="${{ matrix.arch }}" bash webgui/scripts/build-linux-tools.sh webgui/tools-out
           mkdir -p ipatool/tools
-          cp -a tools-out/tools/. ipatool/tools/
+          cp -a webgui/tools-out/tools/. ipatool/tools/
 
           # The package must be complete: a missing tool turns into an install
           # failure on the user's machine, not here.
