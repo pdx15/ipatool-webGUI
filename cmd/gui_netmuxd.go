@@ -193,6 +193,22 @@ func tailLines(text string, n int) string {
 	return strings.Join(lines[len(lines)-n:], "\n")
 }
 
+// netmuxdShimArgs builds the user's shim command. On Linux the bundled usbmuxd
+// already owns /var/run/usbmuxd as a system service, so netmuxd must only expose
+// its TCP shim port instead of trying to bind the privileged Unix socket too.
+func netmuxdShimArgs(goos string) []string {
+	args := []string{
+		"--upstream-usbmuxd", netmuxdUpstream,
+		"-p", fmt.Sprintf("%d", netmuxdPort),
+		"--disable-usb",
+	}
+	if goos == "linux" {
+		args = append(args, "--disable-unix")
+	}
+
+	return args
+}
+
 // startNetmuxd launches the shim. An already running daemon is left alone: it may
 // have been started by the user with different options.
 func startNetmuxd() netmuxdStatus {
@@ -226,11 +242,7 @@ func startNetmuxd() netmuxdStatus {
 
 	output := newCappedBuffer(16 * 1024)
 
-	cmd := exec.Command(tool,
-		"--upstream-usbmuxd", netmuxdUpstream,
-		"-p", fmt.Sprintf("%d", netmuxdPort),
-		"--disable-usb",
-	)
+	cmd := exec.Command(tool, netmuxdShimArgs(runtime.GOOS)...)
 	cmd.Stdout = output
 	cmd.Stderr = output
 	// A daemon outliving the GUI would keep the port busy for the next start.

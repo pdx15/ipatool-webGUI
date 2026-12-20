@@ -11,6 +11,26 @@ import (
 	"time"
 )
 
+func TestNetmuxdLinuxShimDisablesUnixSocket(t *testing.T) {
+	args := netmuxdShimArgs("linux")
+	found := false
+	for _, arg := range args {
+		if arg == "--disable-unix" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("Linux netmuxd args %v must disable the privileged Unix socket", args)
+	}
+
+	for _, arg := range netmuxdShimArgs("darwin") {
+		if arg == "--disable-unix" {
+			t.Fatalf("macOS service has its own Unix socket configuration: %v", args)
+		}
+	}
+}
+
 func TestFindNetmuxdToolHonoursTheEnvOverride(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake tools are shell scripts")
