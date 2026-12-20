@@ -445,32 +445,88 @@ index 0000000..8148013
 +	}
 +}
 diff --git a/pkg/appstore/appstore_macos_version_lookup.go b/pkg/appstore/appstore_macos_version_lookup.go
-index 1a678d3..34f3b1b 100644
+index 1a678d3..27686a1 100644
 --- a/pkg/appstore/appstore_macos_version_lookup.go
 +++ b/pkg/appstore/appstore_macos_version_lookup.go
-@@ -21,11 +21,18 @@ func (t *appstore) lookupLatestMacOSExternalVersionID(acc Account, app App) (str
+@@ -19,22 +19,64 @@ func (t *appstore) lookupLatestMacOSExternalVersionID(acc Account, app App) (str
+ 		return "", fmt.Errorf("failed to resolve the country code: %w", err)
+ 	}
  
- 	// The legacy MDM lookup can return an iOS offer even with platform=osx.
- 	// Use the Mac product page to select the native Mac offer instead.
+-	// The legacy MDM lookup can return an iOS offer even with platform=osx.
+-	// Use the Mac product page to select the native Mac offer instead.
 -	res, err := t.storefrontClient.Send(http.Request{
-+	request := http.Request{
- 		URL:            fmt.Sprintf("https://apps.apple.com/%s/app/id%d?platform=mac", strings.ToLower(countryCode), app.ID),
- 		Method:         http.MethodGET,
- 		ResponseFormat: http.ResponseFormatRaw,
+-		URL:            fmt.Sprintf("https://apps.apple.com/%s/app/id%d?platform=mac", strings.ToLower(countryCode), app.ID),
+-		Method:         http.MethodGET,
+-		ResponseFormat: http.ResponseFormatRaw,
 -	})
+-	if err != nil {
+-		return "", fmt.Errorf("macOS version lookup request failed: %w", err)
++	var firstErr error
++	for _, candidateCountry := range macVersionLookupCountries(countryCode) {
++		request := http.Request{
++			URL:            fmt.Sprintf("https://apps.apple.com/%s/app/id%d?platform=mac", strings.ToLower(candidateCountry), app.ID),
++			Method:         http.MethodGET,
++			ResponseFormat: http.ResponseFormatRaw,
++		}
++
++		res, requestErr := t.storefrontClient.Send(request)
++		if requestErr != nil {
++			// A failed Store guest is discarded by the backend. Retry this safe GET
++			// once so an intermittent guest-bridge failure gets a fresh runtime.
++			res, requestErr = t.storefrontClient.Send(request)
++		}
++		if requestErr != nil {
++			if firstErr == nil {
++				firstErr = fmt.Errorf("macOS version lookup request failed: %w", requestErr)
++			}
++
++			continue
++		}
++
++		if res.StatusCode != gohttp.StatusOK {
++			if firstErr == nil {
++				firstErr = fmt.Errorf("macOS version lookup returned HTTP %d", res.StatusCode)
++			}
++
++			continue
++		}
++
++		version, parseErr := macOSExternalVersionID(res.Data, app)
++		if parseErr == nil && version != "" {
++			return version, nil
++		}
++		if firstErr == nil {
++			firstErr = parseErr
++		}
+ 	}
+ 
+-	if res.StatusCode != gohttp.StatusOK {
+-		return "", fmt.Errorf("macOS version lookup returned HTTP %d", res.StatusCode)
++	if firstErr == nil {
++		firstErr = errors.New("macOS version lookup did not find a product page with a matching offer")
 +	}
 +
-+	res, err := t.storefrontClient.Send(request)
-+	if err != nil {
-+		// A failed Store guest is discarded by the backend. Retry this safe GET
-+		// once so an intermittent guest-bridge failure gets a fresh runtime.
-+		res, err = t.storefrontClient.Send(request)
-+	}
- 	if err != nil {
- 		return "", fmt.Errorf("macOS version lookup request failed: %w", err)
++	return "", firstErr
++}
++
++// macVersionLookupCountries tries the account storefront first, then US and GB
++// product pages. Apple's localized page can omit serialized server data in one
++// storefront while exposing the same app offer in another.
++func macVersionLookupCountries(primary string) []string {
++	countries := []string{primary}
++	for _, candidate := range []string{"US", "GB"} {
++		if !strings.EqualFold(primary, candidate) {
++			countries = append(countries, candidate)
++		}
  	}
+ 
+-	return macOSExternalVersionID(res.Data, app)
++	return countries
+ }
+ 
+ func macOSExternalVersionID(body []byte, app App) (string, error) {
 diff --git a/pkg/appstore/appstore_macos_version_lookup_test.go b/pkg/appstore/appstore_macos_version_lookup_test.go
-index ddb1dee..5bef95e 100644
+index ddb1dee..6b76d61 100644
 --- a/pkg/appstore/appstore_macos_version_lookup_test.go
 +++ b/pkg/appstore/appstore_macos_version_lookup_test.go
 @@ -4,6 +4,7 @@ import (
@@ -481,7 +537,7 @@ index ddb1dee..5bef95e 100644
  
  	"github.com/majd/ipatool/v2/pkg/http"
  	. "github.com/onsi/ginkgo/v2"
-@@ -112,3 +113,28 @@ var _ = Describe("Mac purchase version selection", func() {
+@@ -112,3 +113,59 @@ var _ = Describe("Mac purchase version selection", func() {
  		Entry("missing Mac offer", 200, macVersionPage(`{}`), nil),
  	)
  })
@@ -505,6 +561,37 @@ index ddb1dee..5bef95e 100644
 +	version, err := store.lookupLatestMacOSExternalVersionID(Account{StoreFront: "143443-2,34"}, app)
 +	if err != nil {
 +		t.Fatalf("Mac version lookup after retry: %v", err)
++	}
++	if version != "876660716" {
++		t.Errorf("external version ID = %q, want 876660716", version)
++	}
++}
++
++func TestMacVersionLookupFallsBackWhenStorefrontPageHasNoSerializedData(t *testing.T) {
++	ctrl := gomock.NewController(t)
++	pages := http.NewMockClient[[]byte](ctrl)
++	store := &appstore{
++		storefrontClient:       pages,
++		storefrontCountryCodes: map[string]string{"143443": "DE"},
++	}
++	app := App{ID: 6472431552, BundleID: "com.nebula.karing"}
++
++	gomock.InOrder(
++		pages.EXPECT().Send(gomock.Any()).Do(func(req http.Request) {
++			if req.URL != "https://apps.apple.com/de/app/id6472431552?platform=mac" {
++				t.Errorf("first page URL = %q, want the account storefront", req.URL)
++			}
++		}).Return(http.Result[[]byte]{StatusCode: gohttp.StatusOK, Data: []byte("<html>localized page without serialized data</html>")}, nil),
++		pages.EXPECT().Send(gomock.Any()).Do(func(req http.Request) {
++			if req.URL != "https://apps.apple.com/us/app/id6472431552?platform=mac" {
++				t.Errorf("fallback page URL = %q, want US storefront", req.URL)
++			}
++		}).Return(http.Result[[]byte]{StatusCode: gohttp.StatusOK, Data: macVersionPage(karingMacConfiguration)}, nil),
++	)
++
++	version, err := store.lookupLatestMacOSExternalVersionID(Account{StoreFront: "143443-2,34"}, app)
++	if err != nil {
++		t.Fatalf("Mac version lookup with storefront fallback: %v", err)
 +	}
 +	if version != "876660716" {
 +		t.Errorf("external version ID = %q, want 876660716", version)
