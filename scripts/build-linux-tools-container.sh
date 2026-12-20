@@ -144,9 +144,12 @@ done
 for library in "$prefix"/lib/libplist*.so* "$prefix"/lib/libimobiledevice*.so* \
                  "$prefix"/lib/libusbmuxd*.so* "$prefix"/lib/libtatsu*.so*; do
   [ -e "$library" ] || continue
-  # -P keeps the versioned names and their symlinks; -f replaces a link that
-  # already points at the file being copied instead of failing on "same file".
-  cp -Pf "$library" "$OUT/tools/lib/"
+  # -P keeps the versioned names and their symlinks; the destination is removed
+  # first so an existing link that points back at the source cannot make cp
+  # stop with "same file".
+  name=$(basename "$library")
+  rm -f "$OUT/tools/lib/$name"
+  cp -P "$library" "$OUT/tools/lib/$name"
 done
 
 # Libraries that were linked from the distribution (libusb, libudev, libcurl
@@ -175,7 +178,8 @@ collect_runtime_libraries() {
         esac
 
         seen="$seen $dependency"
-        cp -Pf "$dependency" "$OUT/tools/lib/"
+        rm -f "$OUT/tools/lib/$(basename "$dependency")"
+        cp -P "$dependency" "$OUT/tools/lib/$(basename "$dependency")"
         next="$next $OUT/tools/lib/$(basename "$dependency")"
       done
     done
