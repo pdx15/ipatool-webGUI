@@ -42,13 +42,13 @@ Das Archiv enthält bereits alles, was das Programm braucht: die Apple-Werkzeuge
 
 - Bundle-ID oder numerische App ID eingeben und den Download starten.
 - Optional eine bestimmte Versions-ID angeben, um eine ältere Build zu laden.
-- Der Zielordner lässt sich wählen; die Lizenz wird automatisch erworben.
+- Das Paket landet im Bibliotheksordner, der im Feld steht; die Lizenz wird automatisch erworben.
 - Ohne eigenen Dateinamen heißt die Datei nach App, Version, Mindest-OS und Kontonamen, z. B. `Pinterest_14.39_iOS16.0_spdx15.ipa`.
 
 ## 4. Massen-Download
 
 - Liste einfügen oder eine `.txt`-Datei wählen: jede Zeile enthält Name und numerische App ID (`1Password 7: 568903335`); App-Store-Links werden ebenfalls verstanden.
-- Plattform, Zielordner und automatischen Lizenzerwerb einstellen und **Mit Apple-ID prüfen** drücken: jede ID läuft durch den direkten Download, das Ergebnis zeigt also, was wirklich ladbar ist.
+- Plattform und automatischen Lizenzerwerb einstellen und **Mit Apple-ID prüfen** drücken: jede ID läuft durch den direkten Download, das Ergebnis zeigt also, was wirklich ladbar ist. Gespeichert wird im Bibliotheksordner aus dem Feld — änderbar im Tab „Bibliothek“.
 - Apps, die dieses Konto nicht besitzt, stehen getrennt als herausgefiltert; der Rest lässt sich markieren und mit **Ausgewählte laden** in die Download-Warteschlange geben.
 - Eine App, die länger als die eingestellte Zeit nicht antwortet, gilt als hängend und kann mit **Wiederholen** erneut versucht werden; die Liste lässt sich als `.txt` speichern.
 

@@ -48,10 +48,11 @@ The archive already contains everything the program needs: the Apple tools, `usb
 4. **Mass Check & Download:**
    - Paste a list or pick a `.txt` file where every line is a name and a numeric
      App ID (`1Password 7: 568903335`); App Store links are understood too.
-   - Choose the platform, the output folder and whether licences should be
-     acquired automatically, then press **Check with Apple ID**: every ID is
-     checked through Direct Download, so the result shows what can really be
-     downloaded.
+   - Choose the platform and whether licences should be acquired automatically,
+     then press **Check with Apple ID**: every ID is checked through Direct
+     Download, so the result shows what can really be downloaded. Packages are
+     saved into the library folder shown next to the field; that folder is
+     changed on the Library tab.
    - Apps that this account does not own are listed separately as filtered out;
      the rest can be ticked (**Select all** / **Select none**) and downloaded
      with **Download selected**, through the same download queue.

@@ -223,7 +223,7 @@
     "direct_id_hint": "You can provide a Bundle Identifier (e.g. com.example.app), numeric Track ID (e.g. 686449807), or an App Store web link.",
     "version_id_label": "Version ID (optional):",
     "output_folder_label": "Output Folder:",
-    "output_folder_placeholder": "Default: the library folder",
+    "output_folder_fixed_hint": "Change it on the Library tab",
     "open_folder_btn": "Open",
     "auto_purchase_title": "Auto-acquire license (Purchase)",
     "auto_purchase_desc": "Required if this app was never downloaded with this Apple ID before (free apps only)",

@@ -1368,12 +1368,14 @@ func handleAPIPurchase(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// downloadRequestPayload is what the page sends to start a download. The
+// destination is not part of it: the library folder from settings.json decides
+// where the package is written.
 type downloadRequestPayload struct {
 	AccountID         string `json:"accountId"`
 	BundleID          string `json:"bundleId"`
 	AppID             int64  `json:"appId"`
 	AppName           string `json:"appName"`
-	OutputPath        string `json:"outputPath"`
 	ExternalVersionID string `json:"externalVersionId"`
 	Platform          string `json:"platform"`
 	Purchase          bool   `json:"purchase"`
@@ -1450,14 +1452,12 @@ func xdgDownloadDir() string {
 	return filepath.Join(base, "ipatool-webgui", defaultDownloadFolderName)
 }
 
-func resolveDownloadOutputPath(requested string) string {
-	trimmed := strings.TrimSpace(requested)
-	if trimmed == "" {
-		// No explicit folder: downloads land in the library the user chose, so a
-		// saved package shows up on the Library tab right away.
-		return libraryDirectory()
-	}
-	return trimmed
+// downloadOutputDirectory is where every download lands: the library folder
+// chosen in the interface, or the default folder when settings.json holds no
+// choice or does not exist at all. There is deliberately no per-download
+// override, so a package is always saved where the Library tab looks for it.
+func downloadOutputDirectory() string {
+	return libraryDirectory()
 }
 
 func handleAPIDownload(w http.ResponseWriter, r *http.Request) {
@@ -1483,7 +1483,7 @@ func handleAPIDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	outputPath := resolveDownloadOutputPath(req.OutputPath)
+	outputPath := downloadOutputDirectory()
 
 	jobID := uniqueID("job_")
 	job := &DownloadJob{
@@ -1530,7 +1530,7 @@ func executeDownloadJobContext(ctx context.Context, job *DownloadJob, req downlo
 	platform, _ := appstore.ParsePlatform(req.Platform)
 	job.Platform = string(platform)
 	app := appstore.App{ID: req.AppID}
-	outputPath := resolveDownloadOutputPath(req.OutputPath)
+	outputPath := downloadOutputDirectory()
 	if job.OutputPath == "" {
 		job.OutputPath = outputPath
 	}

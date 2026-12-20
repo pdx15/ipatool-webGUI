@@ -223,7 +223,7 @@
     "direct_id_hint": "您可以填写 Bundle Identifier（例如 <code>com.example.app</code>）、数字 Track ID（例如 <code>686449807</code>）或 App Store 页面链接。",
     "version_id_label": "版本 ID（可选）：",
     "output_folder_label": "保存文件夹：",
-    "output_folder_placeholder": "默认：资料库文件夹",
+    "output_folder_fixed_hint": "在“库”标签页中更改",
     "open_folder_btn": "打开",
     "auto_purchase_title": "自动获取许可证（Purchase）",
     "auto_purchase_desc": "如果该应用从未用此 Apple ID 下载过则需要勾选（仅限免费应用）",

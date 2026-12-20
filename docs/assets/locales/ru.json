@@ -223,7 +223,7 @@
     "direct_id_hint": "Вы можете указать Bundle Identifier (например com.example.app), цифровой Track ID (например 686449807) или ссылку на страницу в App Store.",
     "version_id_label": "ID версии (необязательно):",
     "output_folder_label": "Папка для сохранения:",
-    "output_folder_placeholder": "По умолчанию: папка библиотеки",
+    "output_folder_fixed_hint": "Изменяется на вкладке «Библиотека»",
     "open_folder_btn": "Открыть",
     "auto_purchase_title": "Автоматически получить лицензию (Purchase)",
     "auto_purchase_desc": "Необходимо, если приложение ещё ни разу не скачивалось с этого Apple ID (только для бесплатных)",

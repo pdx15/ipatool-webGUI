@@ -42,13 +42,13 @@ Tệp nén đã chứa mọi thứ chương trình cần: các công cụ Apple,
 
 - Nhập Bundle ID hoặc App ID dạng số rồi bắt đầu tải.
 - Có thể chỉ định ID phiên bản để lấy bản dựng cũ.
-- Chọn thư mục lưu; giấy phép được lấy tự động.
+- Gói được lưu vào thư mục thư viện hiển thị trong ô; giấy phép được lấy tự động.
 - Nếu không đặt tên, tệp được đặt theo tên ứng dụng, phiên bản, iOS tối thiểu và phần trước `@` của Apple ID, ví dụ `Pinterest_14.39_iOS16.0_spdx15.ipa`.
 
 ## 4. Tải hàng loạt
 
 - Dán danh sách hoặc chọn tệp `.txt`: mỗi dòng gồm tên và App ID dạng số (`1Password 7: 568903335`); liên kết App Store cũng được hiểu.
-- Chọn nền tảng, thư mục và việc tự lấy giấy phép, rồi nhấn **Kiểm tra với Apple ID**: mỗi ID đi qua đường tải trực tiếp nên kết quả cho biết thực sự tải được gì.
+- Chọn nền tảng và việc tự lấy giấy phép, rồi nhấn **Kiểm tra với Apple ID**: mỗi ID đi qua đường tải trực tiếp nên kết quả cho biết thực sự tải được gì.
 - Ứng dụng mà tài khoản không sở hữu được liệt kê riêng là bị lọc ra; phần còn lại có thể chọn và tải bằng **Tải các mục đã chọn**, qua cùng một hàng đợi.
 - Ứng dụng không phản hồi lâu hơn giới hạn đã đặt bị đánh dấu «treo» và có thể thử lại; danh sách lưu được thành tệp `.txt`.
 

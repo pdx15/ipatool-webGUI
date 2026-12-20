@@ -223,7 +223,7 @@
     "direct_id_hint": "Puedes indicar un Bundle Identifier (p. ej. com.example.app), un Track ID numérico (p. ej. 686449807) o un enlace web de App Store.",
     "version_id_label": "Version ID (opcional):",
     "output_folder_label": "Carpeta de salida:",
-    "output_folder_placeholder": "Predeterminada: la carpeta de la biblioteca",
+    "output_folder_fixed_hint": "Se cambia en la pestaña «Biblioteca»",
     "open_folder_btn": "Abrir",
     "auto_purchase_title": "Obtener licencia automáticamente (Purchase)",
     "auto_purchase_desc": "Necesario si esta app nunca se descargó con este Apple ID (solo apps gratuitas)",

@@ -223,7 +223,7 @@
     "direct_id_hint": "Sie können einen Bundle Identifier (z. B. <code>com.example.app</code>), eine numerische Track ID (z. B. <code>686449807</code>) oder einen App-Store-Link angeben.",
     "version_id_label": "Versions-ID (optional):",
     "output_folder_label": "Zielordner:",
-    "output_folder_placeholder": "Standard: der Bibliotheksordner",
+    "output_folder_fixed_hint": "Änderbar im Tab „Bibliothek“",
     "open_folder_btn": "Öffnen",
     "auto_purchase_title": "Lizenz automatisch erwerben (Purchase)",
     "auto_purchase_desc": "Erforderlich, wenn die App mit dieser Apple-ID noch nie geladen wurde (nur kostenlose Apps)",

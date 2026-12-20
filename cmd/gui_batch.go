@@ -528,9 +528,8 @@ func (t *batchDownloadTracker) get(id string) (*batchDownloadJob, bool) {
 }
 
 type batchDownloadRequestPayload struct {
-	AccountID  string `json:"accountId"`
-	Platform   string `json:"platform"`
-	OutputPath string `json:"outputPath"`
+	AccountID string `json:"accountId"`
+	Platform  string `json:"platform"`
 	// Purchase is a pointer so an API client that omits the field keeps the
 	// previous default behaviour (auto-acquiring licenses).
 	Purchase *bool `json:"purchase"`
@@ -670,7 +669,7 @@ func runBatchDownloadItem(
 	profile *guiAccountProfile,
 	stallTimeout, itemTimeout time.Duration,
 ) appstore.Account {
-	outputPath := resolveDownloadOutputPath(req.OutputPath)
+	outputPath := downloadOutputDirectory()
 
 	downloadJob := &DownloadJob{
 		ID:           uniqueID("job_"),
@@ -690,7 +689,6 @@ func runBatchDownloadItem(
 		AccountID:         profile.ID,
 		AppID:             item.AppID,
 		AppName:           item.Name,
-		OutputPath:        outputPath,
 		ExternalVersionID: item.VersionID,
 		Platform:          req.Platform,
 		Purchase:          batchAutoPurchase(req.Purchase),

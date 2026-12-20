@@ -42,6 +42,9 @@ upstream `ipatool` maintainers.
   showing an empty list.
 - **Apple ID login** with two-factor support.
 - **Developer mode** tab that records what the browser and the server exchange.
+- **One library folder**, chosen once on the Library tab and remembered in
+  `settings.json`: every download is saved there, so a package is in place for
+  installation straight away. Without the file the default folder is used.
 - **8 interface languages**, dark and light themes.
 
 Step-by-step walkthroughs of every tab, in all eight interface languages:

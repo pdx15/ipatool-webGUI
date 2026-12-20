@@ -1251,7 +1251,7 @@ async function purchaseApp(bundleId, platform = 'iphone') {
 // Download Execution & Real-Time Progress
 // ==========================================
 
-async function startAppDownload(bundleId, appId, platform, appName, iconUrl, versionId = '', outputPath = '') {
+async function startAppDownload(bundleId, appId, platform, appName, iconUrl, versionId = '') {
   if (!state.isAuthenticated) {
     showToast(t('need_account_for_download'), 'error');
     switchTab('account');
@@ -1278,7 +1278,6 @@ async function startAppDownload(bundleId, appId, platform, appName, iconUrl, ver
         appName: appName || '',
         platform: platform || 'iphone',
         externalVersionId: versionId || '',
-        outputPath: outputPath || '',
         purchase: true // auto purchase enabled
       })
     });
@@ -1553,7 +1552,6 @@ async function handleDirectDownload(e) {
   const rawId = document.getElementById('direct-app-id').value.trim();
   const platform = document.getElementById('direct-platform').value;
   const versionId = document.getElementById('direct-version-id').value.trim();
-  const outputPath = document.getElementById('direct-output-path').value.trim();
   const purchase = document.getElementById('direct-purchase').checked;
 
   if (!rawId) {
@@ -1567,7 +1565,7 @@ async function handleDirectDownload(e) {
   const bundleId = isNumeric ? '' : parsedId;
   const appId = isNumeric ? parsedId : 0;
 
-  await startAppDownload(bundleId, appId, platform, parsedId, '', versionId, outputPath);
+  await startAppDownload(bundleId, appId, platform, parsedId, '', versionId);
 }
 
 // ==========================================
@@ -2908,6 +2906,13 @@ function applyLibraryFolder(data) {
       : batchText('library_folder_state_custom');
   }
   if (resetBtn) resetBtn.disabled = !!data.isDefault;
+
+  // The download tabs show the same folder read-only: the destination is a
+  // library setting, not something each download types in.
+  for (const id of ['direct-save-folder', 'batch-save-folder']) {
+    const field = document.getElementById(id);
+    if (field) field.value = data.directory || '';
+  }
 }
 
 async function loadLibraryFolder(force = false) {
@@ -4030,7 +4035,6 @@ function renderBatchResults(job) {
   const filteredBox = document.getElementById('batch-filtered-box');
   const filteredEl = document.getElementById('batch-filtered-list');
   const platform = document.getElementById('batch-platform')?.value || 'iphone';
-  const outputPath = document.getElementById('batch-output-path')?.value.trim() || '';
 
   const available = (job.items || []).filter(i => i.status === 'available');
   const filtered = (job.items || []).filter(i => i.status !== 'available');
@@ -4089,7 +4093,7 @@ function renderBatchResults(job) {
 
       const details = card.querySelector('.batch-versions-details');
       details.addEventListener('toggle', () => {
-        if (details.open) loadBatchVersions(item, platform, outputPath);
+        if (details.open) loadBatchVersions(item, platform);
       });
 
       availableEl.appendChild(card);
@@ -4125,7 +4129,7 @@ function renderBatchResults(job) {
 // the standalone Version History tab (which has a per-row "Download" button),
 // the batch variant shows a checkbox per version plus a "Download selected"
 // button so several builds can be queued at once.
-async function loadBatchVersions(item, platform, outputPath) {
+async function loadBatchVersions(item, platform) {
   const container = document.getElementById(`batch-versions-${item.appId}`);
   if (!container || container.dataset.loaded === '1') return;
   container.dataset.loaded = '1';
@@ -4348,7 +4352,6 @@ async function startBatchDownload() {
 // previous run gave up on.
 async function startBatchDownloadFor(items, btnId, requestedAccountId = '') {
   const platform = document.getElementById('batch-platform')?.value || 'iphone';
-  const outputPath = document.getElementById('batch-output-path')?.value.trim() || '';
   const purchase = document.getElementById('batch-purchase')?.checked !== false;
   const accountId = requestedAccountId || batchState.accountId || state.activeAccountId;
   const accountEmail = btnId === 'batch-retry-btn'
@@ -4365,7 +4368,6 @@ async function startBatchDownloadFor(items, btnId, requestedAccountId = '') {
       body: JSON.stringify({
         ...activeAccountField(accountId),
         platform,
-        outputPath,
         purchase,
         ...batchWatchdogSettings(),
         items: items.map(i => ({
@@ -6632,6 +6634,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   checkPermissions(true);
   renderDownloadsTab();
   refreshActiveDownloads();
+  // The download tabs show the library folder read-only, so it is loaded once
+  // on start instead of waiting for the Library tab to be opened.
+  loadLibraryFolder();
 
   // Search input typing listeners
   const searchInput = document.getElementById('search-input');

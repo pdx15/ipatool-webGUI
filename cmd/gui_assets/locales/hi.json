@@ -223,7 +223,7 @@
     "direct_id_hint": "आप Bundle Identifier (जैसे <code>com.example.app</code>), संख्यात्मक Track ID (जैसे <code>686449807</code>) या App Store पेज का लिंक दे सकते हैं।",
     "version_id_label": "संस्करण ID (वैकल्पिक):",
     "output_folder_label": "सहेजने का फ़ोल्डर:",
-    "output_folder_placeholder": "डिफ़ॉल्ट: लाइब्रेरी फ़ोल्डर",
+    "output_folder_fixed_hint": "इसे “लाइब्रेरी” टैब में बदलें",
     "open_folder_btn": "खोलें",
     "auto_purchase_title": "स्वतः लाइसेंस प्राप्त करें (Purchase)",
     "auto_purchase_desc": "अगर यह ऐप इस Apple ID से कभी डाउनलोड नहीं हुआ तो आवश्यक (केवल मुफ़्त ऐप)",

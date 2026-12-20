@@ -223,7 +223,7 @@
     "direct_id_hint": "Bundle Identifier（例: com.example.app）、数値の Track ID（例: 686449807）、App Store の URL のいずれかを指定できます。",
     "version_id_label": "バージョン ID（任意）:",
     "output_folder_label": "出力フォルダー:",
-    "output_folder_placeholder": "既定: ライブラリのフォルダ",
+    "output_folder_fixed_hint": "「ライブラリ」タブで変更できます",
     "open_folder_btn": "開く",
     "auto_purchase_title": "ライセンスを自動取得（Purchase）",
     "auto_purchase_desc": "この Apple ID で一度もダウンロードしていない場合に必要です（無料アプリのみ）",
