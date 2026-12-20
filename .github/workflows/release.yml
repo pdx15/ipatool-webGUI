@@ -782,10 +782,16 @@ jobs:
           name: ipatool-${{ needs.get_version.outputs.release_version }}-windows
           path: ./dist
 
-      - name: Download Linux packages
+      - name: Download Linux AMD64 package
         uses: actions/download-artifact@v4
         with:
-          pattern: ipatool-${{ needs.get_version.outputs.release_version }}-*-linux
+          name: ipatool-${{ needs.get_version.outputs.release_version }}-amd64-linux
+          path: ./dist
+
+      - name: Download Linux ARM64 package
+        uses: actions/download-artifact@v4
+        with:
+          name: ipatool-${{ needs.get_version.outputs.release_version }}-arm64-linux
           path: ./dist
 
       - name: Package the release archives
