@@ -119,6 +119,19 @@ index 8649602..6ff1fad 100644
  }
  
  func (p setupProtocol) send(request *http.Request) ([]byte, error) {
+diff --git a/pkg/appstore/appstore.go b/pkg/appstore/appstore.go
+index d058fcc..b69f117 100644
+--- a/pkg/appstore/appstore.go
++++ b/pkg/appstore/appstore.go
+@@ -57,6 +57,8 @@ type appstore struct {
+ 	storefrontsMu          sync.Mutex
+ 	storefrontCountryCodes map[string]string
+ 	storefrontListLoaded   bool
++	macVersionLookupMu     sync.Mutex
++	macVersionLookups      map[string]macVersionLookupCacheEntry
+ 	bagClient              http.Client[bagResult]
+ 	ownedAppsClient        http.Client[[]byte]
+ 	httpClient             http.Client[interface{}]
 diff --git a/pkg/appstore/appstore_download_product.go b/pkg/appstore/appstore_download_product.go
 index 31bcd8c..c7dc2df 100644
 --- a/pkg/appstore/appstore_download_product.go
@@ -445,10 +458,28 @@ index 0000000..8148013
 +	}
 +}
 diff --git a/pkg/appstore/appstore_macos_version_lookup.go b/pkg/appstore/appstore_macos_version_lookup.go
-index 1a678d3..27686a1 100644
+index 1a678d3..542d46b 100644
 --- a/pkg/appstore/appstore_macos_version_lookup.go
 +++ b/pkg/appstore/appstore_macos_version_lookup.go
-@@ -19,22 +19,64 @@ func (t *appstore) lookupLatestMacOSExternalVersionID(acc Account, app App) (str
+@@ -9,32 +9,118 @@ import (
+ 	"slices"
+ 	"strconv"
+ 	"strings"
++	"time"
+ 
+ 	"github.com/majd/ipatool/v2/pkg/http"
+ )
+ 
++const macVersionLookupCacheTTL = 10 * time.Minute
++
++type macVersionLookupCacheEntry struct {
++	externalVersionID string
++	expiresAt         time.Time
++}
++
+ func (t *appstore) lookupLatestMacOSExternalVersionID(acc Account, app App) (string, error) {
+ 	countryCode, err := t.countryCodeFromStoreFront(acc.StoreFront)
+ 	if err != nil {
  		return "", fmt.Errorf("failed to resolve the country code: %w", err)
  	}
  
@@ -461,6 +492,11 @@ index 1a678d3..27686a1 100644
 -	})
 -	if err != nil {
 -		return "", fmt.Errorf("macOS version lookup request failed: %w", err)
++	cacheKey := strings.ToLower(countryCode) + ":" + strconv.FormatInt(app.ID, 10)
++	if version := t.cachedMacVersionLookup(cacheKey); version != "" {
++		return version, nil
++	}
++
 +	var firstErr error
 +	for _, candidateCountry := range macVersionLookupCountries(countryCode) {
 +		request := http.Request{
@@ -493,20 +529,51 @@ index 1a678d3..27686a1 100644
 +
 +		version, parseErr := macOSExternalVersionID(res.Data, app)
 +		if parseErr == nil && version != "" {
++			t.cacheMacVersionLookup(cacheKey, version)
 +			return version, nil
 +		}
 +		if firstErr == nil {
 +			firstErr = parseErr
 +		}
- 	}
- 
--	if res.StatusCode != gohttp.StatusOK {
--		return "", fmt.Errorf("macOS version lookup returned HTTP %d", res.StatusCode)
++	}
++
 +	if firstErr == nil {
 +		firstErr = errors.New("macOS version lookup did not find a product page with a matching offer")
 +	}
 +
 +	return "", firstErr
++}
++
++func (t *appstore) cachedMacVersionLookup(key string) string {
++	now := time.Now()
++	t.macVersionLookupMu.Lock()
++	defer t.macVersionLookupMu.Unlock()
++
++	entry, ok := t.macVersionLookups[key]
++	if !ok {
++		return ""
+ 	}
++	if !now.Before(entry.expiresAt) {
++		delete(t.macVersionLookups, key)
++		return ""
++	}
++
++	return entry.externalVersionID
++}
+ 
+-	if res.StatusCode != gohttp.StatusOK {
+-		return "", fmt.Errorf("macOS version lookup returned HTTP %d", res.StatusCode)
++func (t *appstore) cacheMacVersionLookup(key, version string) {
++	t.macVersionLookupMu.Lock()
++	defer t.macVersionLookupMu.Unlock()
++
++	if t.macVersionLookups == nil {
++		t.macVersionLookups = make(map[string]macVersionLookupCacheEntry)
++	}
++	t.macVersionLookups[key] = macVersionLookupCacheEntry{
++		externalVersionID: version,
++		expiresAt:         time.Now().Add(macVersionLookupCacheTTL),
++	}
 +}
 +
 +// macVersionLookupCountries tries the account storefront first, then US and GB
@@ -526,7 +593,7 @@ index 1a678d3..27686a1 100644
  
  func macOSExternalVersionID(body []byte, app App) (string, error) {
 diff --git a/pkg/appstore/appstore_macos_version_lookup_test.go b/pkg/appstore/appstore_macos_version_lookup_test.go
-index ddb1dee..6b76d61 100644
+index ddb1dee..ad11fbd 100644
 --- a/pkg/appstore/appstore_macos_version_lookup_test.go
 +++ b/pkg/appstore/appstore_macos_version_lookup_test.go
 @@ -4,6 +4,7 @@ import (
@@ -537,7 +604,7 @@ index ddb1dee..6b76d61 100644
  
  	"github.com/majd/ipatool/v2/pkg/http"
  	. "github.com/onsi/ginkgo/v2"
-@@ -112,3 +113,59 @@ var _ = Describe("Mac purchase version selection", func() {
+@@ -112,3 +113,85 @@ var _ = Describe("Mac purchase version selection", func() {
  		Entry("missing Mac offer", 200, macVersionPage(`{}`), nil),
  	)
  })
@@ -595,5 +662,31 @@ index ddb1dee..6b76d61 100644
 +	}
 +	if version != "876660716" {
 +		t.Errorf("external version ID = %q, want 876660716", version)
++	}
++}
++
++
++func TestMacVersionLookupReusesRecentSuccessfulResult(t *testing.T) {
++	ctrl := gomock.NewController(t)
++	pages := http.NewMockClient[[]byte](ctrl)
++	store := &appstore{
++		storefrontClient:       pages,
++		storefrontCountryCodes: map[string]string{"143443": "DE"},
++	}
++	app := App{ID: 6472431552, BundleID: "com.nebula.karing"}
++
++	pages.EXPECT().Send(gomock.Any()).Return(http.Result[[]byte]{
++		StatusCode: gohttp.StatusOK,
++		Data:       macVersionPage(karingMacConfiguration),
++	}, nil)
++
++	for i := 0; i < 2; i++ {
++		version, err := store.lookupLatestMacOSExternalVersionID(Account{StoreFront: "143443-2,34"}, app)
++		if err != nil {
++			t.Fatalf("Mac version lookup #%d: %v", i+1, err)
++		}
++		if version != "876660716" {
++			t.Errorf("lookup #%d external version ID = %q, want 876660716", i+1, version)
++		}
 +	}
 +}
