@@ -731,6 +731,59 @@ func TestWifiDebugVerdictNamesThePhoneWithoutAPairingRecord(t *testing.T) {
 	}
 }
 
+func TestMarkLinuxNetmuxdChecksInformational(t *testing.T) {
+	checks := []wifiDebugCheck{
+		bad("wifi_check_mdns", "avahi-daemon not found"),
+		bad("wifi_check_advert", "dns-sd not found"),
+		bad("wifi_check_advert_classic", "0/0"),
+		bad("wifi_check_advert_host", ""),
+		bad("wifi_check_advert_ipv4", "no IPv4 address"),
+		bad("wifi_check_pairing", "0/1"),
+		ok("wifi_check_devices"),
+	}
+
+	markLinuxNetmuxdChecksInformational(checks)
+
+	for _, check := range checks[:5] {
+		if !check.OK || !check.Informational {
+			t.Errorf("%s = %+v, want a passing informational check", check.ID, check)
+		}
+	}
+	if checks[0].Detail != "avahi-daemon not found" || checks[1].Detail != "dns-sd not found" || checks[2].Detail != "0/0" || checks[4].Detail != "no IPv4 address" {
+		t.Errorf("raw diagnostic details were changed: %+v", checks[:5])
+	}
+	if checks[5].OK || checks[5].Informational {
+		t.Errorf("pairing failure must remain actionable: %+v", checks[5])
+	}
+	if !checks[6].OK || checks[6].Informational {
+		t.Errorf("existing successful checks must remain unchanged: %+v", checks[6])
+	}
+}
+
+func TestMarkLinuxBrowseChecksUnavailable(t *testing.T) {
+	checks := []wifiDebugCheck{
+		bad("wifi_check_advert", "dns-sd not found"),
+		bad("wifi_check_advert_classic", "0/0"),
+		bad("wifi_check_advert_host", ""),
+		bad("wifi_check_advert_ipv4", "no IPv4 address"),
+		bad("wifi_check_mdns", "avahi-daemon not found"),
+	}
+
+	markLinuxBrowseChecksUnavailable(checks)
+
+	for _, check := range checks[:4] {
+		if !check.OK || !check.Informational || check.InfoKey != "wifi_check_linux_dns_sd_info" {
+			t.Errorf("%s = %+v, want informational unavailable-browser result", check.ID, check)
+		}
+	}
+	if checks[0].Detail != "dns-sd not found" || checks[1].Detail != "0/0" || checks[3].Detail != "no IPv4 address" {
+		t.Errorf("raw browser diagnostics were changed: %+v", checks[:4])
+	}
+	if checks[4].OK || checks[4].Informational {
+		t.Errorf("Avahi service check must remain independent: %+v", checks[4])
+	}
+}
+
 func TestWifiDebugVerdictSpotsRemotePairingOnly(t *testing.T) {
 	verdict := verdictWithChecks(
 		ok("wifi_check_tools"),

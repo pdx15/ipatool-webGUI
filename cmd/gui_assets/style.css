@@ -3245,6 +3245,12 @@ body {
   color: var(--warning-color, #f59e0b);
 }
 
+.wifi-debug-note {
+  margin-top: 3px;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
 .wifi-debug-icon {
   flex: 0 0 auto;
   line-height: 1.2;

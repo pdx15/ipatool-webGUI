@@ -136,6 +136,8 @@
     "wifi_check_tools": "Herramientas de libimobiledevice encontradas",
     "wifi_check_network_flag": "idevice_id admite búsqueda en red (-n)",
     "wifi_check_mdns": "El servicio mDNS/Bonjour está en marcha",
+    "wifi_check_linux_netmuxd_info": "En Linux, netmuxd ya ha encontrado un dispositivo Wi-Fi; las comprobaciones específicas de Bonjour son solo informativas.",
+    "wifi_check_linux_dns_sd_info": "dns-sd no está disponible en Linux; sin un navegador Bonjour, esta comprobación no puede determinar si el dispositivo se anuncia.",
     "wifi_check_devices": "idevice_id -n encontró dispositivos",
     "wifi_check_pairing": "El equipo está emparejado con el dispositivo por Wi-Fi",
     "wifi_check_coredevice_tool": "CoreDevice (devicectl) está instalado",

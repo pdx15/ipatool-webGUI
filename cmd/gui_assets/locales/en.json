@@ -136,6 +136,8 @@
     "wifi_check_tools": "libimobiledevice tools found",
     "wifi_check_network_flag": "idevice_id supports network discovery (-n)",
     "wifi_check_mdns": "mDNS/Bonjour responder is running",
+    "wifi_check_linux_netmuxd_info": "On Linux, netmuxd has already listed a Wi-Fi device; Bonjour-specific checks are informational only.",
+    "wifi_check_linux_dns_sd_info": "dns-sd is not available on Linux; without a Bonjour browser, this check cannot determine whether the device is advertising.",
     "wifi_check_devices": "idevice_id -n found devices",
     "wifi_check_pairing": "The computer is paired with the device over Wi-Fi",
     "wifi_check_coredevice_tool": "CoreDevice (devicectl) is installed",

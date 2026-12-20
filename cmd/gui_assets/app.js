@@ -5367,11 +5367,11 @@ function renderWifiDebug(report) {
   const checks = Array.isArray(report.checks) ? report.checks : [];
   checks.forEach(check => {
     const row = document.createElement('div');
-    row.className = 'wifi-debug-check ' + (check.ok ? 'is_ok' : 'is_warn');
+    row.className = 'wifi-debug-check ' + (check.informational ? 'is_info' : (check.ok ? 'is_ok' : 'is_warn'));
 
     const icon = document.createElement('span');
     icon.className = 'wifi-debug-icon';
-    icon.textContent = check.ok ? '✅' : '⚠️';
+    icon.textContent = check.informational ? 'ℹ️' : (check.ok ? '✅' : '⚠️');
     row.appendChild(icon);
 
     const text = document.createElement('div');
@@ -5385,6 +5385,12 @@ function renderWifiDebug(report) {
       detail.className = 'wifi-debug-detail';
       detail.textContent = String(check.detail);
       text.appendChild(detail);
+    }
+    if (check.informational) {
+      const note = document.createElement('div');
+      note.className = 'wifi-debug-note';
+      note.textContent = batchText(check.infoKey || 'wifi_check_linux_netmuxd_info');
+      text.appendChild(note);
     }
 
     row.appendChild(text);

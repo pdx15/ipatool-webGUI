@@ -136,6 +136,8 @@
     "wifi_check_tools": "Инструменты libimobiledevice найдены",
     "wifi_check_network_flag": "idevice_id поддерживает поиск по сети (-n)",
     "wifi_check_mdns": "Служба mDNS/Bonjour запущена",
+    "wifi_check_linux_netmuxd_info": "В Linux netmuxd уже обнаружил Wi‑Fi-устройство; проверки Bonjour носят справочный характер.",
+    "wifi_check_linux_dns_sd_info": "В Linux нет dns-sd; без Bonjour-браузера эта проверка не может определить, объявляет ли телефон себя в сети.",
     "wifi_check_devices": "idevice_id -n нашёл устройства",
     "wifi_check_pairing": "Компьютер сопряжён с устройством по Wi-Fi",
     "wifi_check_coredevice_tool": "CoreDevice (devicectl) найден",

@@ -136,6 +136,8 @@
     "wifi_check_tools": "libimobiledevice टूल मिले",
     "wifi_check_network_flag": "idevice_id नेटवर्क खोज (-n) सपोर्ट करता है",
     "wifi_check_mdns": "mDNS/Bonjour सेवा चल रही है",
+    "wifi_check_linux_netmuxd_info": "Linux पर netmuxd पहले ही Wi-Fi डिवाइस ढूँढ़ चुका है; Bonjour से जुड़ी जाँचें केवल जानकारी के लिए हैं।",
+    "wifi_check_linux_dns_sd_info": "Linux पर dns-sd उपलब्ध नहीं है; Bonjour ब्राउज़र के बिना यह जाँच नहीं बता सकती कि डिवाइस नेटवर्क पर घोषणा कर रहा है या नहीं।",
     "wifi_check_devices": "idevice_id -n ने डिवाइस ढूँढे",
     "wifi_check_pairing": "कंप्यूटर Wi-Fi पर डिवाइस से पेयर है",
     "wifi_check_coredevice_tool": "CoreDevice (devicectl) मौजूद है",

@@ -136,6 +136,8 @@
     "wifi_check_tools": "libimobiledevice のツールが見つかりました",
     "wifi_check_network_flag": "idevice_id がネットワーク検索（-n）に対応",
     "wifi_check_mdns": "mDNS/Bonjour サービスが動作中",
+    "wifi_check_linux_netmuxd_info": "Linux では netmuxd が Wi-Fi デバイスを検出済みです。Bonjour 固有の確認は参考情報です。",
+    "wifi_check_linux_dns_sd_info": "Linux では dns-sd を利用できません。Bonjour ブラウザーがないため、この確認ではデバイスの広告状態を判定できません。",
     "wifi_check_devices": "idevice_id -n がデバイスを検出",
     "wifi_check_pairing": "この PC は Wi-Fi でデバイスとペアリング済み",
     "wifi_check_coredevice_tool": "CoreDevice（devicectl）が見つかりました",

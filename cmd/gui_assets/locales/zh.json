@@ -136,6 +136,8 @@
     "wifi_check_tools": "已找到 libimobiledevice 工具",
     "wifi_check_network_flag": "idevice_id 支持网络发现（-n）",
     "wifi_check_mdns": "mDNS/Bonjour 服务正在运行",
+    "wifi_check_linux_netmuxd_info": "在 Linux 上，netmuxd 已找到 Wi-Fi 设备；Bonjour 专属检查仅供参考。",
+    "wifi_check_linux_dns_sd_info": "Linux 上没有 dns-sd；缺少 Bonjour 浏览器时，此检查无法判断设备是否正在发布服务。",
     "wifi_check_devices": "idevice_id -n 找到了设备",
     "wifi_check_pairing": "电脑已通过 Wi-Fi 与设备配对",
     "wifi_check_coredevice_tool": "已找到 CoreDevice（devicectl）",

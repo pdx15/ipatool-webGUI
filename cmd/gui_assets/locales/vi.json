@@ -136,6 +136,8 @@
     "wifi_check_tools": "Đã tìm thấy công cụ libimobiledevice",
     "wifi_check_network_flag": "idevice_id hỗ trợ tìm thiết bị mạng (-n)",
     "wifi_check_mdns": "Dịch vụ mDNS/Bonjour đang chạy",
+    "wifi_check_linux_netmuxd_info": "Trên Linux, netmuxd đã tìm thấy thiết bị Wi-Fi; các kiểm tra riêng của Bonjour chỉ mang tính thông tin.",
+    "wifi_check_linux_dns_sd_info": "Linux không có dns-sd; khi thiếu trình duyệt Bonjour, bước kiểm tra này không thể xác định thiết bị có phát quảng bá hay không.",
     "wifi_check_devices": "idevice_id -n đã tìm thấy thiết bị",
     "wifi_check_pairing": "Máy tính đã ghép đôi với thiết bị qua Wi-Fi",
     "wifi_check_coredevice_tool": "Đã tìm thấy CoreDevice (devicectl)",
