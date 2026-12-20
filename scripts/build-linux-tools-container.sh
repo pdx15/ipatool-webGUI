@@ -157,6 +157,7 @@ done
 # packages that the archive is supposed to replace. glibc itself is left alone:
 # the container's glibc is the floor, not part of the bundle.
 collect_runtime_libraries() {
+  out_dir=$(cd "$OUT/tools" && pwd -P)
   pending=$(ls -1 "$OUT/tools"/* "$OUT/tools"/lib/* 2>/dev/null)
   seen=""
 
@@ -172,6 +173,10 @@ collect_runtime_libraries() {
             libresolv.so.2 | libanl.so.1 | libutil.so.1 | libnsl.so.1 | \
             libgcc_s.so.1 | ld-linux*.so* | linux-vdso.so.1) continue ;;
         esac
+
+        # ldd reports dependencies through the RPATH, so the ones that are
+        # already in the bundle resolve into the bundle itself.
+        case "$dependency" in "$out_dir"/*) continue ;; esac
 
         case " $seen " in
           *" $dependency "*) continue ;;
