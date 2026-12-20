@@ -131,7 +131,7 @@ jobs:
       - name: Verify the WebGUI integration builds against upstream
         run: |
           cd ipatool
-          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/(appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_version_lookup|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
+          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/(appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_range(_test)?|macos_version_lookup|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
           if [ -n "$unexpected_pkg_changes" ]; then
             echo "::error::Unexpected changes to upstream package sources:"
             echo "$unexpected_pkg_changes"
@@ -153,7 +153,7 @@ jobs:
           fi
           tail -n 3 "$log"
 
-      - name: Verify package range reads stay off the Store emulator
+      - name: Verify Mac range reads and Store runtime retry
         run: |
           cd ipatool
           # Version metadata tests need the generated gomock doubles.
@@ -161,7 +161,7 @@ jobs:
           # The run log is not always reachable, so surface compiler and test
           # failures as annotations instead.
           status=0
-          go test ./pkg/appstore/ -run 'TestDirectPackageRangeRead|TestPackageRangeReadFallsBack|TestMacPackage|TestVersionHistory|TestRegularDownload|TestPackageReadRecorder|TestLookupStage|TestVersionMetadataTraceAttribution' -count=1 > appstore-test.log 2>&1 || status=$?
+          go test ./pkg/appstore/ -run 'TestDirectPackageRangeRead|TestPackageRangeReadFallsBack|TestMacPackage|TestMacVersionLookupRetries|TestVersionHistory|TestRegularDownload|TestPackageReadRecorder|TestLookupStage|TestVersionMetadataTraceAttribution' -count=1 > appstore-test.log 2>&1 || status=$?
           go test ./internal/store/ -run 'TestTransferDirectSkipsTheStoreEmulator|TestRecordTraceKeepsExternalReads|TestEmulatorOpenLandsOnTheRequest' -count=1 >> appstore-test.log 2>&1 || status=$?
           cat appstore-test.log
           if [ "$status" -ne 0 ]; then

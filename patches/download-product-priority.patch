@@ -444,3 +444,69 @@ index 0000000..8148013
 +		t.Fatalf("pin without a payload = %q", pin)
 +	}
 +}
+diff --git a/pkg/appstore/appstore_macos_version_lookup.go b/pkg/appstore/appstore_macos_version_lookup.go
+index 1a678d3..34f3b1b 100644
+--- a/pkg/appstore/appstore_macos_version_lookup.go
++++ b/pkg/appstore/appstore_macos_version_lookup.go
+@@ -21,11 +21,18 @@ func (t *appstore) lookupLatestMacOSExternalVersionID(acc Account, app App) (str
+ 
+ 	// The legacy MDM lookup can return an iOS offer even with platform=osx.
+ 	// Use the Mac product page to select the native Mac offer instead.
+-	res, err := t.storefrontClient.Send(http.Request{
++	request := http.Request{
+ 		URL:            fmt.Sprintf("https://apps.apple.com/%s/app/id%d?platform=mac", strings.ToLower(countryCode), app.ID),
+ 		Method:         http.MethodGET,
+ 		ResponseFormat: http.ResponseFormatRaw,
+-	})
++	}
++
++	res, err := t.storefrontClient.Send(request)
++	if err != nil {
++		// A failed Store guest is discarded by the backend. Retry this safe GET
++		// once so an intermittent guest-bridge failure gets a fresh runtime.
++		res, err = t.storefrontClient.Send(request)
++	}
+ 	if err != nil {
+ 		return "", fmt.Errorf("macOS version lookup request failed: %w", err)
+ 	}
+diff --git a/pkg/appstore/appstore_macos_version_lookup_test.go b/pkg/appstore/appstore_macos_version_lookup_test.go
+index ddb1dee..5bef95e 100644
+--- a/pkg/appstore/appstore_macos_version_lookup_test.go
++++ b/pkg/appstore/appstore_macos_version_lookup_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"errors"
+ 	gohttp "net/http"
++	"testing"
+ 
+ 	"github.com/majd/ipatool/v2/pkg/http"
+ 	. "github.com/onsi/ginkgo/v2"
+@@ -112,3 +113,28 @@ var _ = Describe("Mac purchase version selection", func() {
+ 		Entry("missing Mac offer", 200, macVersionPage(`{}`), nil),
+ 	)
+ })
++
++
++func TestMacVersionLookupRetriesFailedStoreRuntime(t *testing.T) {
++	ctrl := gomock.NewController(t)
++	pages := http.NewMockClient[[]byte](ctrl)
++	store := &appstore{
++		storefrontClient:       pages,
++		storefrontCountryCodes: map[string]string{"143443": "DE"},
++	}
++	app := App{ID: 6472431552, BundleID: "com.nebula.karing"}
++
++	pages.EXPECT().Send(gomock.Any()).Return(http.Result[[]byte]{}, errors.New("guest bridge runtime failed"))
++	pages.EXPECT().Send(gomock.Any()).Return(http.Result[[]byte]{
++		StatusCode: gohttp.StatusOK,
++		Data:       macVersionPage(karingMacConfiguration),
++	}, nil)
++
++	version, err := store.lookupLatestMacOSExternalVersionID(Account{StoreFront: "143443-2,34"}, app)
++	if err != nil {
++		t.Fatalf("Mac version lookup after retry: %v", err)
++	}
++	if version != "876660716" {
++		t.Errorf("external version ID = %q, want 876660716", version)
++	}
++}

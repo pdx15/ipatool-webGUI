@@ -16,7 +16,7 @@ index 469cd23..bbf3d8f 100644
  					Send()
  
 diff --git a/internal/store/backend.go b/internal/store/backend.go
-index 03c9846..cf49a30 100644
+index 03c9846..1e3fd2f 100644
 --- a/internal/store/backend.go
 +++ b/internal/store/backend.go
 @@ -11,8 +11,10 @@ import (
@@ -240,7 +240,20 @@ index 03c9846..cf49a30 100644
  }
  
  type executor struct {
-@@ -221,7 +426,9 @@ func (b *Backend) acquireRuntime(ctx context.Context, operation string) (*emulat
+@@ -106,6 +311,12 @@ func (e *executor) Do(request *http.Request) (*http.Response, error) {
+ 		return e.backend.requestTransport(emulator.Request{Operation: "sap"})(request)
+ 	}
+ 
++	// Signed Mac package ranges can be read over ordinary HTTP without opening
++	// a Store guest. Keep this separate from the upstream Store transfer path.
++	if e.operation == "transfer-direct" {
++		return e.backend.directTransport(request)
++	}
++
+ 	var body []byte
+ 
+ 	var err error
+@@ -221,7 +432,9 @@ func (b *Backend) acquireRuntime(ctx context.Context, operation string) (*emulat
  		return nil, fmt.Errorf("prepare Store framework: %w", err)
  	}
  
@@ -250,7 +263,7 @@ index 03c9846..cf49a30 100644
  	if err != nil {
  		return nil, fmt.Errorf("open Store framework: %w", err)
  	}
-@@ -259,6 +466,18 @@ func (b *Backend) execute(ctx context.Context, input emulator.Request) (*http.Re
+@@ -259,6 +472,18 @@ func (b *Backend) execute(ctx context.Context, input emulator.Request) (*http.Re
  		return nil, fmt.Errorf("store request: %w", err)
  	}
  
@@ -269,15 +282,83 @@ index 03c9846..cf49a30 100644
  	hardware, err := b.hardware(input.Parameters)
  	if err != nil {
  		return nil, fmt.Errorf("store request: %w", err)
-@@ -367,8 +586,6 @@ func (b *Backend) execute(ctx context.Context, input emulator.Request) (*http.Re
+@@ -367,8 +592,27 @@ func (b *Backend) execute(ctx context.Context, input emulator.Request) (*http.Re
  	return response, nil
  }
  
 -// CloseIdleConnections releases pooled sockets and idle guest runtimes
 -// without interrupting active streams.
++// directTransport serves signed package URLs without opening a Store guest.
++// It reuses the backend transport and session cookies, and follows CDN redirects.
++func (b *Backend) directTransport(request *http.Request) (*http.Response, error) {
++	if request.Header.Get("User-Agent") == "" {
++		request.Header.Set("User-Agent", apphttp.DefaultUserAgent)
++	}
++
++	if b.jar != nil && request.Header.Get("Cookie") == "" {
++		for _, cookie := range b.jar.Cookies(request.URL) {
++			request.AddCookie(cookie)
++		}
++	}
++
++	response, err := (&http.Client{Transport: b.transport}).Do(request)
++	if err != nil {
++		return nil, fmt.Errorf("store HTTP transport: %w", err)
++	}
++
++	return response, nil
++}
++
  func (b *Backend) CloseIdleConnections() {
  	b.transport.CloseIdleConnections()
  	b.authTransport.CloseIdleConnections()
+diff --git a/internal/store/backend_direct_test.go b/internal/store/backend_direct_test.go
+new file mode 100644
+index 0000000..103fd24
+--- /dev/null
++++ b/internal/store/backend_direct_test.go
+@@ -0,0 +1,41 @@
++package store
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++)
++
++func TestTransferDirectSkipsTheStoreEmulator(t *testing.T) {
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.Header.Get("User-Agent") == "" {
++			t.Error("direct request has no User-Agent")
++		}
++		_, _ = io.WriteString(w, "range bytes")
++	}))
++	defer server.Close()
++
++	backend := New(nil, nil)
++	request, err := http.NewRequest(http.MethodGet, server.URL, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	response, err := backend.Client("transfer-direct").Do(request)
++	if err != nil {
++		t.Fatalf("direct HTTP request: %v", err)
++	}
++	defer response.Body.Close()
++
++	body, err := io.ReadAll(response.Body)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if string(body) != "range bytes" {
++		t.Errorf("response body = %q, want range bytes", body)
++	}
++	if stats := backend.EmulatorStats(); stats.Opens != 0 {
++		t.Errorf("direct transfer opened %d Store guests, want 0", stats.Opens)
++	}
++}
 diff --git a/internal/store/backend_trace_test.go b/internal/store/backend_trace_test.go
 new file mode 100644
 index 0000000..d20308e
@@ -393,7 +474,7 @@ index 0000000..52515ce
 +	}
 +}
 diff --git a/pkg/appstore/appstore_get_version_metadata.go b/pkg/appstore/appstore_get_version_metadata.go
-index 562270f..603727f 100644
+index 562270f..40bc16a 100644
 --- a/pkg/appstore/appstore_get_version_metadata.go
 +++ b/pkg/appstore/appstore_get_version_metadata.go
 @@ -6,6 +6,8 @@ import (
@@ -458,15 +539,23 @@ index 562270f..603727f 100644
  	res, _, err := t.sendDownloadProduct(input.Context, input.Account, input.App, guid, input.VersionID, platform)
  	if err != nil {
  		return GetVersionMetadataOutput{}, err
-@@ -96,17 +130,218 @@ func (t *appstore) GetVersionMetadata(input GetVersionMetadataInput) (GetVersion
+@@ -91,22 +125,225 @@ func (t *appstore) GetVersionMetadata(input GetVersionMetadataInput) (GetVersion
+ 				return GetVersionMetadataOutput{}, err
+ 			}
+ 
+-			metadata, err := t.readVersionMetadataFromMacPackage(input.Context, item, hardwareID, input.App.BundleID)
++			metadata, err := t.readVersionMetadataFromMacPackage(input.Context, item, hardwareID, input.App.BundleID, input.VersionID)
+ 			if err != nil {
  				return GetVersionMetadataOutput{}, fmt.Errorf("failed to read macOS version metadata: %w", err)
  			}
  
 -			return GetVersionMetadataOutput(metadata), nil
-+			if !hasMacDPInfo(item.Sinfs) && item.PreflightPackageURL != "" {
-+				metadata.PackageReadSource = packageReadSourcePreflight
-+			} else {
-+				metadata.PackageReadSource = packageReadSourcePackage
++			if metadata.PackageReadSource == "" {
++				if !hasMacDPInfo(item.Sinfs) && item.PreflightPackageURL != "" {
++					metadata.PackageReadSource = packageReadSourcePreflight
++				} else {
++					metadata.PackageReadSource = packageReadSourcePackage
++				}
 +			}
 +
 +			output := versionMetadataOutput(metadata)
@@ -858,9 +947,342 @@ index 84343e6..b8b82bd 100644
  	)
  
  	It("rejects corrupted installer metadata", func() {
+diff --git a/pkg/appstore/appstore_macos_range_test.go b/pkg/appstore/appstore_macos_range_test.go
+new file mode 100644
+index 0000000..8526c21
+--- /dev/null
++++ b/pkg/appstore/appstore_macos_range_test.go
+@@ -0,0 +1,116 @@
++package appstore
++
++import (
++	"bytes"
++	"compress/zlib"
++	"crypto/sha1" // #nosec G505 -- XAR test archives use SHA-1 checksums.
++	"encoding/binary"
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++
++	apphttp "github.com/majd/ipatool/v2/pkg/http"
++)
++
++type macRangeTestEntry struct {
++	name  string
++	data  []byte
++	mtime string
++}
++
++func makeMacRangeTestXAR(t *testing.T) []byte {
++	t.Helper()
++	entries := []macRangeTestEntry{
++		{
++			name:  "Distribution",
++			data:  []byte(`<installer-gui-script><volume-check><allowed-os-versions><os-version min="10.13"/></allowed-os-versions></volume-check></installer-gui-script>`),
++			mtime: "2025-07-24T08:38:42Z",
++		},
++		{
++			name:  "PackageInfo",
++			data:  []byte(`<pkg-info><bundle id="com.example.mac" CFBundleShortVersionString="1.2.1"/></pkg-info>`),
++			mtime: "2025-07-24T08:38:42Z",
++		},
++		{
++			name:  "Payload",
++			data:  []byte("test payload"),
++			mtime: "2025-07-24T08:38:42Z",
++		},
++	}
++
++	var files string
++	heap := make([]byte, 0)
++	offset := sha1.Size
++	for index, entry := range entries {
++		checksum := sha1.Sum(entry.data) // #nosec G401 -- XAR test archives use SHA-1 checksums.
++		files += fmt.Sprintf(`<file id="%d"><type>file</type><name>%s</name><mtime>%s</mtime><data><length>%d</length><offset>%d</offset><size>%d</size><encoding style="application/octet-stream"/><archived-checksum style="sha1">%x</archived-checksum><extracted-checksum style="sha1">%x</extracted-checksum></data></file>`,
++			index+1, entry.name, entry.mtime, len(entry.data), offset, len(entry.data), checksum, checksum)
++		offset += len(entry.data)
++		heap = append(heap, entry.data...)
++	}
++
++	toc := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?><xar><toc><checksum style="sha1"><offset>0</offset><size>%d</size></checksum>%s</toc></xar>`, sha1.Size, files)
++	var compressed bytes.Buffer
++	writer := zlib.NewWriter(&compressed)
++	if _, err := writer.Write([]byte(toc)); err != nil {
++		t.Fatal(err)
++	}
++	if err := writer.Close(); err != nil {
++		t.Fatal(err)
++	}
++
++	compressedTOC := compressed.Bytes()
++	tocChecksum := sha1.Sum(compressedTOC) // #nosec G401 -- XAR test archives use SHA-1 checksums.
++	archive := make([]byte, 28+len(compressedTOC)+sha1.Size+len(heap))
++	binary.BigEndian.PutUint32(archive[0:4], 0x78617221)
++	binary.BigEndian.PutUint16(archive[4:6], 28)
++	binary.BigEndian.PutUint16(archive[6:8], 1)
++	binary.BigEndian.PutUint64(archive[8:16], uint64(len(compressedTOC)))
++	binary.BigEndian.PutUint64(archive[16:24], uint64(len(toc)))
++	binary.BigEndian.PutUint32(archive[24:28], 1)
++	copy(archive[28:], compressedTOC)
++	copy(archive[28+len(compressedTOC):], tocChecksum[:])
++	copy(archive[28+len(compressedTOC)+sha1.Size:], heap)
++
++	return archive
++}
++
++func TestMacPackageRangeReadRestoresMinimumOSWithoutStoreGuest(t *testing.T) {
++	data := makeMacRangeTestXAR(t)
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		var start, end int
++		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); err != nil {
++			http.Error(w, "missing/invalid range", http.StatusBadRequest)
++			return
++		}
++		if start < 0 || end < start || end >= len(data) {
++			http.Error(w, "range outside archive", http.StatusRequestedRangeNotSatisfiable)
++			return
++		}
++		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(data)))
++		w.Header().Set("Content-Length", fmt.Sprint(end-start+1))
++		w.WriteHeader(http.StatusPartialContent)
++		_, _ = w.Write(data[start : end+1])
++	}))
++	defer server.Close()
++
++	oldFactory := directMacPackageReadClientFactory
++	directMacPackageReadClientFactory = func(*appstore) apphttp.Client[interface{}] { return newDownloadTestClient() }
++	t.Cleanup(func() { directMacPackageReadClientFactory = oldFactory })
++
++	client := &appstore{httpClient: newDownloadTestClient()}
++	metadata, err := client.readMacPackageMetadataFromRanges(server.URL, false, "com.example.mac", "892759993")
++	if err != nil {
++		t.Fatalf("ranged Mac metadata read: %v", err)
++	}
++	if metadata.PackageReadSource != packageReadSourceDirect {
++		t.Errorf("source = %q, want %q", metadata.PackageReadSource, packageReadSourceDirect)
++	}
++	if metadata.DisplayVersion != "1.2.1" {
++		t.Errorf("display version = %q, want 1.2.1", metadata.DisplayVersion)
++	}
++	if metadata.MinimumOSVersion != "10.13" {
++		t.Errorf("minimum OS version = %q, want 10.13", metadata.MinimumOSVersion)
++	}
++}
+diff --git a/pkg/appstore/appstore_macos_version_metadata.go b/pkg/appstore/appstore_macos_version_metadata.go
+index c894fe8..227c5f1 100644
+--- a/pkg/appstore/appstore_macos_version_metadata.go
++++ b/pkg/appstore/appstore_macos_version_metadata.go
+@@ -17,6 +17,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/blacktop/go-macho/pkg/xar"
++	apphttp "github.com/majd/ipatool/v2/pkg/http"
+ )
+ 
+ const (
+@@ -28,35 +29,187 @@ const (
+ 
+ var errMacMetadataComplete = errors.New("macOS metadata extracted")
+ 
+-func (t *appstore) readVersionMetadataFromMacPackage(ctx context.Context, item downloadItemResult, hardwareID []byte, bundleID string) (versionMetadata, error) {
++func (t *appstore) readVersionMetadataFromMacPackage(ctx context.Context, item downloadItemResult, hardwareID []byte, bundleID, pinned string) (versionMetadata, error) {
+ 	if bundleID == "" {
+ 		bundleID = downloadMetadataString(item.Metadata, "softwareVersionBundleId")
+ 	}
+ 
+-	// Older device-based downloads omit dpInfo but include a small, readable
+-	// preflight archive containing the selected build's installer metadata.
+-	preflight := !hasMacDPInfo(item.Sinfs) && item.PreflightPackageURL != ""
+-	if !preflight {
+-		return t.readVersionMetadataFromMacPackageStream(ctx, item, hardwareID, bundleID)
++	// Mac package history only needs a few metadata entries. Try the small
++	// preflight archive and installer through HTTP ranges before streaming and
++	// decrypting the package through the Store transfer client.
++	var rangeErr error
++	for _, candidate := range macPackageMetadataCandidates(item) {
++		metadata, err := t.readMacPackageMetadataFromRanges(candidate.url, candidate.preflight, bundleID, pinned)
++		if err == nil {
++			return metadata, nil
++		}
++
++		rangeErr = errors.Join(rangeErr, fmt.Errorf("%s: %w", candidate.label(), err))
++	}
++
++	if item.PreflightPackageURL != "" {
++		metadata, err := t.readMacPreflightPackage(ctx, item.PreflightPackageURL, bundleID)
++		if err == nil {
++			metadata.PackageReadSource = packageReadSourcePreflight
++			metadata.PackageReadError = joinMacPackageReadErrors(rangeErr)
++
++			return metadata, nil
++		}
++
++		rangeErr = errors.Join(rangeErr, fmt.Errorf("preflight package: %w", err))
++	}
++
++	metadata, err := t.readVersionMetadataFromMacPackageStream(ctx, item, hardwareID, bundleID)
++	if err != nil {
++		return versionMetadata{}, fmt.Errorf("%w (ranged read failed: %v)", err, rangeErr)
++	}
++
++	metadata.PackageReadSource = packageReadSourcePackage
++	metadata.PackageReadError = joinMacPackageReadErrors(rangeErr)
++
++	return metadata, nil
++}
++
++// macPackageMetadataCandidate is a URL that may carry the installer metadata.
++type macPackageMetadataCandidate struct {
++	url       string
++	preflight bool
++}
++
++func (c macPackageMetadataCandidate) label() string {
++	if c.preflight {
++		return "preflight package"
++	}
++
++	return "installer package"
++}
++
++// macPackageMetadataCandidates tries the small preflight archive first, then
++// the installer package itself if Apple did not provide a preflight archive.
++func macPackageMetadataCandidates(item downloadItemResult) []macPackageMetadataCandidate {
++	candidates := make([]macPackageMetadataCandidate, 0, 2)
++	if item.PreflightPackageURL != "" {
++		candidates = append(candidates, macPackageMetadataCandidate{url: item.PreflightPackageURL, preflight: true})
++	}
++	if item.URL != "" {
++		candidates = append(candidates, macPackageMetadataCandidate{url: item.URL})
++	}
++
++	return candidates
++}
++
++func joinMacPackageReadErrors(err error) string {
++	if err == nil {
++		return ""
++	}
++
++	return err.Error()
++}
++
++// directMacPackageReadClientFactory returns a pooled HTTP transport for signed
++// Mac package URLs. IPA reads deliberately continue to use the upstream Store
++// client; this client is used only by Mac package metadata range reads.
++var directMacPackageReadClientFactory = func(t *appstore) apphttp.Client[interface{}] {
++	if t.authBackend == nil {
++		return nil
++	}
++
++	return apphttp.NewClient[interface{}](apphttp.Args{Executor: t.authBackend.Client("transfer-direct")})
++}
++
++// readMacPackageMetadataFromRanges extracts PackageInfo and, for the minimum OS
++// badge, Distribution directly from the package's XAR table of contents.
++func (t *appstore) readMacPackageMetadataFromRanges(rawURL string, preflight bool, bundleID, pinned string) (versionMetadata, error) {
++	if rawURL == "" {
++		return versionMetadata{}, errors.New("package URL is empty")
++	}
++
++	attempts := make([]macPackageRangeReadAttempt, 0, 2)
++	if direct := directMacPackageReadClientFactory(t); direct != nil {
++		attempts = append(attempts, macPackageRangeReadAttempt{client: direct, source: packageReadSourceDirect})
++	}
++	if t.httpClient != nil {
++		attempts = append(attempts, macPackageRangeReadAttempt{client: t.httpClient, source: packageReadSourceEmulated})
++	}
++	if len(attempts) == 0 {
++		return versionMetadata{}, errors.New("package read client is not configured")
++	}
++
++	record := t.packageReadRecorder(pinned)
++	var failures []string
++	for _, attempt := range attempts {
++		metadata, err := readMacPackageMetadataOverRanges(attempt.client, rawURL, preflight, bundleID, record)
++		if err == nil {
++			metadata.PackageReadSource = attempt.source
++
++			return metadata, nil
++		}
++
++		failures = append(failures, fmt.Sprintf("%s read failed: %v", attempt.source, err))
++		if !isPackageReadTransportError(err) {
++			break
++		}
+ 	}
+ 
++	return versionMetadata{}, errors.New(strings.Join(failures, "; "))
++}
++
++type macPackageRangeReadAttempt struct {
++	client apphttp.Client[interface{}]
++	source string
++}
++
++func readMacPackageMetadataOverRanges(client apphttp.Client[interface{}], rawURL string, preflight bool, bundleID string, record packageReadRecorder) (versionMetadata, error) {
++	reader, size, err := newHTTPRangeReaderAt(withPackageReadRecorder(client, record), rawURL)
++	if err != nil {
++		return versionMetadata{}, err
++	}
++
++	archive, err := xar.NewReader(reader, size)
++	if err != nil {
++		var header [8]byte
++		read, _ := reader.ReadAt(header[:], 0)
++
++		return versionMetadata{}, fmt.Errorf("failed to parse XAR archive: %w (served bytes: % x)", err, header[:read])
++	}
++
++	if preflight {
++		return macPreflightVersionMetadata(archive, bundleID)
++	}
++
++	return macPackageVersionMetadata(archive, bundleID)
++}
++
++func isPackageReadTransportError(err error) bool {
++	if err == nil {
++		return false
++	}
++
++	message := err.Error()
++
++	return strings.Contains(message, "failed to read remote file size") ||
++		strings.Contains(message, "expected partial content response") ||
++		strings.Contains(message, "request failed") ||
++		strings.Contains(message, "failed to read response body") ||
++		strings.Contains(message, "unexpected content range")
++}
++
++func (t *appstore) readMacPreflightPackage(ctx context.Context, rawURL, bundleID string) (versionMetadata, error) {
+ 	directory, err := os.MkdirTemp("", "ipatool-version-metadata-*")
+ 	if err != nil {
+ 		return versionMetadata{}, fmt.Errorf("failed to create metadata staging: %w", err)
+ 	}
+-
+ 	defer os.RemoveAll(directory)
+ 
+-	destination := filepath.Join(directory, "app.pkg")
+-	if err := t.downloadFile(ctx, item.PreflightPackageURL, destination, nil); err != nil {
++	destination := filepath.Join(directory, "preflight.pkg")
++	if err := t.downloadFile(ctx, rawURL, destination, nil); err != nil {
+ 		return versionMetadata{}, fmt.Errorf("failed to download Mac preflight package: %w", err)
+ 	}
+ 
+ 	archive, err := xar.Open(destination)
+ 	if err != nil {
+-		return versionMetadata{}, fmt.Errorf("failed to open Mac package: %w", err)
++		return versionMetadata{}, fmt.Errorf("failed to open Mac preflight package: %w", err)
+ 	}
+-
+ 	defer archive.Close()
+ 
+ 	return macPreflightVersionMetadata(&archive.Reader, bundleID)
 diff --git a/pkg/appstore/appstore_package_read_trace.go b/pkg/appstore/appstore_package_read_trace.go
 new file mode 100644
-index 0000000..4667e56
+index 0000000..6a2bb1e
 --- /dev/null
 +++ b/pkg/appstore/appstore_package_read_trace.go
 @@ -0,0 +1,156 @@
@@ -903,8 +1325,8 @@ index 0000000..4667e56
 +}
 +
 +// withPackageReadRecorder wraps a client so every ranged read it serves lands in
-+// the trace with its window, status, bytes received and elapsed time. In
-+// production the wrapped client is the upstream Store client.
++// the trace with its window, status, bytes received and elapsed time. It records
++// upstream Store reads and direct macOS package reads with the same format.
 +func withPackageReadRecorder(client apphttp.Client[interface{}], record packageReadRecorder) apphttp.Client[interface{}] {
 +	if client == nil || record == nil {
 +		return client
@@ -1187,7 +1609,7 @@ index 0000000..1eba6ee
 +	}))
 +}
 diff --git a/pkg/appstore/appstore_partial_zip.go b/pkg/appstore/appstore_partial_zip.go
-index ac1c382..c5265de 100644
+index ac1c382..90f62aa 100644
 --- a/pkg/appstore/appstore_partial_zip.go
 +++ b/pkg/appstore/appstore_partial_zip.go
 @@ -37,6 +37,10 @@ type versionMetadata struct {
@@ -1201,12 +1623,13 @@ index ac1c382..c5265de 100644
  }
  
  // rangeReaderReadAhead is the minimum size of a remote read. archive/zip parses the central
-@@ -49,6 +53,16 @@ const rangeReaderReadAhead int64 = 1 << 20
+@@ -49,6 +53,17 @@ const rangeReaderReadAhead int64 = 1 << 20
  // Content-Range) and the entire ZIP EOCD + central directory in a single request.
  const ipaTailProbeBytes int64 = 256 << 10
  
 +const (
-+	// The IPA package ranges are served by the upstream Store client.
++	packageReadSourceDirect   = "direct"
++	// The IPA package ranges remain served by the upstream Store client.
 +	packageReadSourceEmulated = "emulated"
 +	// packageReadSourcePreflight marks a macOS read served by the small
 +	// preflight archive, which needs no payload download and no decryption.
@@ -1218,7 +1641,7 @@ index ac1c382..c5265de 100644
  type httpRangeReaderAt struct {
  	client    apphttp.Client[interface{}]
  	url       string
-@@ -101,10 +115,7 @@ func newIPATailRangeReaderAt(client apphttp.Client[interface{}], url string) (*h
+@@ -101,10 +116,7 @@ func newIPATailRangeReaderAt(client apphttp.Client[interface{}], url string) (*h
  	}
  
  	if res != nil && res.Body != nil {
@@ -1230,7 +1653,7 @@ index ac1c382..c5265de 100644
  	}
  
  	if res.StatusCode != http.StatusPartialContent {
-@@ -146,10 +157,7 @@ func remoteFileSize(client apphttp.Client[interface{}], url string) (int64, erro
+@@ -146,10 +158,7 @@ func remoteFileSize(client apphttp.Client[interface{}], url string) (int64, erro
  	}
  
  	if res != nil && res.Body != nil {
@@ -1242,7 +1665,7 @@ index ac1c382..c5265de 100644
  	}
  
  	if res.StatusCode != http.StatusPartialContent {
-@@ -295,8 +303,19 @@ func (r *httpRangeReaderAt) fetch(start, stop int64) ([]byte, error) {
+@@ -295,8 +304,19 @@ func (r *httpRangeReaderAt) fetch(start, stop int64) ([]byte, error) {
  	return data, nil
  }
  
@@ -1264,7 +1687,7 @@ index ac1c382..c5265de 100644
  	if err != nil {
  		return versionMetadata{}, err
  	}
-@@ -311,8 +330,8 @@ func (t *appstore) readVersionMetadataFromIPA(url string) (versionMetadata, erro
+@@ -311,8 +331,8 @@ func (t *appstore) readVersionMetadataFromIPA(url string) (versionMetadata, erro
  			continue
  		}
  
