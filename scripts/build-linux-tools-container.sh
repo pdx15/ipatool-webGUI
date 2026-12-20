@@ -51,6 +51,12 @@ work=$(mktemp -d)
 prefix="$work/prefix"
 trap 'rm -rf "$work"' EXIT
 
+# Each project is installed into $prefix and the next one has to find it there,
+# which pkg-config and the compiler only do when told about that prefix.
+export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
+export CPPFLAGS="-I$prefix/include"
+export LDFLAGS="-L$prefix/lib"
+
 cd "$work"
 
 clone() {
