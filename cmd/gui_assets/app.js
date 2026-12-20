@@ -5017,7 +5017,10 @@ function renderInstallNetworkIssue(devices) {
   const issueText = document.getElementById('install-network-issue-text');
   if (!issue) return;
 
-  const hasNetworkDevice = (devices || []).some(dev => dev.network);
+  // `network` selects the transport for installs; a merged USB + Wi-Fi phone
+  // keeps that false so installs prefer USB, while `wireless` still records that
+  // Wi-Fi discovery succeeded and should suppress the empty-network notice.
+  const hasNetworkDevice = (devices || []).some(dev => dev.network || dev.wireless);
   const network = installState.network || null;
   const listSupported = !(network && network.listSupported === false);
   const listError = installState.listError || (network && network.listError) || '';
