@@ -11,17 +11,23 @@ import (
 	"time"
 )
 
-func TestNetmuxdLinuxShimDisablesUnixSocket(t *testing.T) {
+func TestNetmuxdLinuxShimDisablesUnixSocketAndSetsTCPHost(t *testing.T) {
 	args := netmuxdShimArgs("linux")
-	found := false
-	for _, arg := range args {
+	foundDisableUnix := false
+	foundHost := false
+	for i, arg := range args {
 		if arg == "--disable-unix" {
-			found = true
-			break
+			foundDisableUnix = true
+		}
+		if arg == "--host" && i+1 < len(args) && args[i+1] == "127.0.0.1" {
+			foundHost = true
 		}
 	}
-	if !found {
+	if !foundDisableUnix {
 		t.Fatalf("Linux netmuxd args %v must disable the privileged Unix socket", args)
+	}
+	if !foundHost {
+		t.Fatalf("Linux netmuxd args %v must bind the TCP shim on 127.0.0.1", args)
 	}
 
 	for _, arg := range netmuxdShimArgs("darwin") {

@@ -203,7 +203,9 @@ func netmuxdShimArgs(goos string) []string {
 		"--disable-usb",
 	}
 	if goos == "linux" {
-		args = append(args, "--disable-unix")
+		// Linux defaults to no TCP host. Without this, the shim logs its startup
+		// banner and exits without binding netmuxdPort.
+		args = append(args, "--disable-unix", "--host", "127.0.0.1")
 	}
 
 	return args
