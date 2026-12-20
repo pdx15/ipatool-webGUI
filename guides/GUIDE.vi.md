@@ -12,6 +12,17 @@ Giao diện đồ họa (GUI) của **ipatool** cho phép tìm kiếm, lấy gi�
 2. **Nhấp đúp vào `ipatool-gui.bat`** (hoặc `ipatool.exe`).
 3. Giao diện mở ra trong trình duyệt.
 
+## 🍎🐧 Chạy trên macOS và Linux
+
+Tệp nén đã chứa mọi thứ chương trình cần: các công cụ Apple, `usbmuxd` và thư viện của chúng. Không cần Homebrew hay gói của bản phân phối.
+
+1. **Tải tệp nén cho hệ thống của bạn:** `…-arm64-macOS.tar.gz`, `…-amd64-macOS.tar.gz`, `…-amd64-linux.tar.gz` (x86_64) hoặc `…-arm64-linux.tar.gz` (ARM: Raspberry Pi, máy chủ ARM, máy ảo ARM).
+2. **Giải nén và chạy ngay trong thư mục:** `./ipatool-gui.sh` — chương trình tìm thư mục `tools/` bên cạnh nó.
+3. **macOS:** gỡ thuộc tính cách ly một lần: `xattr -dr com.apple.quarantine .`
+4. **Linux:** lần chạy đầu tiên hãy bấm **“Bật quyền truy cập USB”** — chương trình hỏi mật khẩu quản trị một lần, cài quy tắc udev và khởi động `usbmuxd` đi kèm. Không có bước này máy tính không thấy iPhone qua cáp: đây là bước duy nhất không thể nằm trong tệp nén vì nó ghi vào `/etc`.
+
+> Bản Linux cần glibc 2.31 trở lên — tức Debian 11, Ubuntu 20.04, RHEL 9, Fedora và các bản mới hơn, kể cả bản ARM.
+
 ---
 
 ## 1. Tài khoản Apple ID

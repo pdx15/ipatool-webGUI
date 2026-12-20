@@ -503,17 +503,18 @@ function withActiveAccountQuery(query = '', accountId = state.activeAccountId) {
 }
 
 // Shows/hides platform-specific pieces of the UI once the server-reported OS
-// is known. The iCloud-for-Windows card is hidden on macOS.
+// is known. The iCloud-for-Windows card exists only on Windows: macOS syncs with
+// the device through the system, and Linux has no such component at all.
 function applyPlatformVisibility() {
-  const isMac = state.os === 'darwin';
+  const isWindows = state.os === 'windows';
 
   const icloudCard = document.getElementById('icloud-presence-card');
-  if (icloudCard) icloudCard.style.display = isMac ? 'none' : '';
+  if (icloudCard) icloudCard.style.display = isWindows ? '' : 'none';
 }
 
 async function checkICloudStatus() {
-  // The iCloud presence check is a Windows-only feature; skip it on macOS.
-  if (state.os === 'darwin') return;
+  // The iCloud presence check is a Windows-only feature.
+  if (state.os !== 'windows') return;
 
   const textEl = document.getElementById('icloud-status-text');
   const iconEl = document.getElementById('icloud-status-icon');
@@ -6456,6 +6457,8 @@ function renderPermissions(report, auto) {
   const body = document.getElementById('permissions-checks');
   const verdict = document.getElementById('permissions-verdict');
   const fixBtn = document.getElementById('permissions-fix-btn');
+  const usbBox = document.getElementById('usb-access-box');
+  const usbCommands = document.getElementById('usb-access-commands');
   const commandsBox = document.getElementById('permissions-commands-box');
   const commandsEl = document.getElementById('permissions-commands');
   const navBtn = document.getElementById('permissions-btn');
@@ -6464,6 +6467,19 @@ function renderPermissions(report, auto) {
 
   const checks = Array.isArray(report.checks) ? report.checks : [];
   const failing = checks.filter(check => !check.ok);
+
+  // The USB block is Linux-only and only appears when something is missing.
+  if (usbBox) {
+    const usbBroken = (report.platform || '') === 'linux'
+      && checks.some(check => check.id === 'perm_usb_access' && !check.ok);
+    usbBox.style.display = usbBroken ? 'flex' : 'none';
+  }
+  if (usbCommands) {
+    const commands = Array.isArray(report.commands) ? report.commands : [];
+    const usbLines = commands.filter(line => line.indexOf('udev') >= 0 || line.indexOf('usbmuxd') >= 0);
+    usbCommands.textContent = usbLines.join('\n');
+    usbCommands.style.display = usbLines.length ? 'block' : 'none';
+  }
 
   body.textContent = '';
 
@@ -6525,6 +6541,36 @@ function renderPermissions(report, auto) {
 
   if (fixBtn) fixBtn.style.display = report.canFix ? '' : 'none';
   if (navBtn) navBtn.style.display = report.needsFix ? '' : 'none';
+}
+
+// Linux: a cable-connected iPhone needs a udev rule and a running mux service.
+// The button installs both with a single administrator prompt, which is the only
+// part of the setup that cannot live inside the archive.
+async function enableUSBAccess(btn) {
+  const box = document.getElementById('usb-access-box');
+  const hint = box ? box.querySelector('p') : null;
+
+  if (btn) btn.disabled = true;
+  if (hint) hint.textContent = t('usb_access_working');
+
+  try {
+    const res = await fetch('/api/system/usb-access', { method: 'POST' });
+    const data = await res.json();
+
+    if (!data.success) {
+      showToast(data.message || t('usb_access_failed'), 'error');
+      return;
+    }
+
+    showToast(t('usb_access_done'), 'success');
+    await checkPermissions(false);
+  } catch (err) {
+    showToast(t('usb_access_failed'), 'error');
+    console.error('USB access setup error:', err);
+  } finally {
+    if (btn) btn.disabled = false;
+    if (hint) hint.textContent = t('usb_access_hint');
+  }
 }
 
 function openPermissionsModal() {

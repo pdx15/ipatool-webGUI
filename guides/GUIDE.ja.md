@@ -12,6 +12,17 @@
 2. **`ipatool-gui.bat`**（または **`ipatool.exe`**）をダブルクリックします。
 3. ブラウザでインターフェースが開きます。
 
+## 🍎🐧 macOS と Linux での起動
+
+アーカイブには必要なものがすべて入っています。Apple のツール、`usbmuxd`、それらのライブラリです。Homebrew やディストリビューションのパッケージは不要です。
+
+1. **お使いのシステム用のアーカイブをダウンロード:** `…-arm64-macOS.tar.gz`、`…-amd64-macOS.tar.gz`、`…-amd64-linux.tar.gz`（x86_64）、`…-arm64-linux.tar.gz`（ARM: Raspberry Pi、ARM サーバー、ARM 仮想マシン）。
+2. **展開し、フォルダーの中で起動:** `./ipatool-gui.sh` — プログラムは隣の `tools/` を探します。
+3. **macOS:** 最初に一度だけ隔離属性を解除します: `xattr -dr com.apple.quarantine .`
+4. **Linux:** 初回起動時に **「USB アクセスを有効にする」** を押します。管理者パスワードを一度だけ尋ね、udev ルールを導入して同梱の `usbmuxd` を起動します。これがないとケーブル接続した iPhone は見えません。`/etc` に書き込むため、アーカイブに入れられない唯一の手順です。
+
+> Linux 版は glibc 2.31 以降が必要です（Debian 11、Ubuntu 20.04、RHEL 9、Fedora 以降。ARM 版も同様）。
+
 ---
 
 ## 1. Apple ID アカウント

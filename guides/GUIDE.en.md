@@ -1,8 +1,8 @@
-# 🖥️ ipatool GUI Guide for Windows Users
+# 🖥️ ipatool GUI Guide (Windows, macOS, Linux)
 
 🌍 Other languages: [guides index](README.md)
 
-The graphical user interface (GUI) for **ipatool** enables any user without technical or command-line skills to effortlessly search, license, and download iOS/iPadOS `.ipa` packages directly from the Apple App Store on Windows.
+The graphical user interface (GUI) for **ipatool** enables any user without technical or command-line skills to effortlessly search, license, and download iOS/iPadOS `.ipa` packages directly from the Apple App Store on Windows, macOS or Linux.
 
 ---
 
@@ -12,6 +12,17 @@ The graphical user interface (GUI) for **ipatool** enables any user without tech
 2. **Double-click:**
    - **`ipatool-gui.bat`** (or **`ipatool.exe`**).
 3. The modern GUI opens automatically in your browser or desktop application window.
+
+## 🍎🐧 Running on macOS and Linux
+
+The archive already contains everything the program needs: the Apple tools, `usbmuxd` and their libraries. No Homebrew and no distribution packages are required.
+
+1. **Download the archive for your system:** `…-arm64-macOS.tar.gz`, `…-amd64-macOS.tar.gz`, `…-amd64-linux.tar.gz` (x86_64) or `…-arm64-linux.tar.gz` (ARM: Raspberry Pi, ARM servers, ARM virtual machines).
+2. **Unpack it and start the program from inside the folder:** `./ipatool-gui.sh` — it looks for `tools/` next to itself.
+3. **macOS:** clear the quarantine attribute once: `xattr -dr com.apple.quarantine .`
+4. **Linux:** on the first start press **Enable USB access** — the program asks for the administrator password once, installs the udev rule and starts the bundled `usbmuxd`. Without it the computer sees no iPhone over the cable: this is the only step that cannot live inside the archive, because it writes to `/etc`.
+
+> The Linux build needs glibc 2.31 or newer — that is Debian 11, Ubuntu 20.04, RHEL 9, Fedora and anything newer, including their ARM builds.
 
 ---
 

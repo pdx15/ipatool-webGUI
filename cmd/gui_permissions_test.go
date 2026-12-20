@@ -268,3 +268,66 @@ func TestPermissionReportIsCleanForAHealthyTree(t *testing.T) {
 		}
 	}
 }
+
+// A tool that cannot load its libraries produces the same "permission denied"
+// confusion as a missing executable bit, only much later, in the middle of an
+// install. The check has to name it up front.
+func TestPermissionChecksReportToolsThatCannotLoadTheirLibraries(t *testing.T) {
+	targets, paths := permissionTestTargets(t, "linux")
+
+	broken := paths["ideviceinstaller"]
+	script := "#!/bin/sh\necho \"$0: error while loading shared libraries: libimobiledevice-1.0.so.6: cannot open shared object file\" >&2\nexit 127\n"
+	if err := os.WriteFile(broken, []byte(script), 0o755); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	report := permissionReportFor(targets)
+
+	check, ok := checkByID(report, "perm_tools_runtime")
+	if !ok {
+		t.Fatal("no perm_tools_runtime check")
+	}
+
+	if check.OK {
+		t.Fatalf("check = %+v", check)
+	}
+
+	if !strings.Contains(check.Detail, "ideviceinstaller") || !strings.Contains(check.Detail, "shared librar") {
+		t.Fatalf("detail does not name the tool and the reason: %q", check.Detail)
+	}
+
+	if check.Fixable {
+		t.Fatal("a tool that cannot load its libraries is not repairable from the GUI")
+	}
+}
+
+// A tool that simply rejects --help is healthy: only a loader error counts.
+func TestPermissionChecksIgnoreToolsThatRejectHelp(t *testing.T) {
+	targets, paths := permissionTestTargets(t, "linux")
+
+	unhappy := paths["idevice_id"]
+	if err := os.WriteFile(unhappy, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	report := permissionReportFor(targets)
+
+	if check, ok := checkByID(report, "perm_tools_runtime"); ok && !check.OK {
+		t.Fatalf("check = %+v", check)
+	}
+}
+
+// The check is about the bundled Linux libraries, so it must not run elsewhere.
+func TestPermissionRuntimeCheckIsLinuxOnly(t *testing.T) {
+	targets, paths := permissionTestTargets(t, "darwin")
+
+	if err := os.WriteFile(paths["ideviceinfo"], []byte("#!/bin/sh\necho 'error while loading shared libraries' >&2\nexit 127\n"), 0o755); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	report := permissionReportFor(targets)
+
+	if _, ok := checkByID(report, "perm_tools_runtime"); ok {
+		t.Fatal("the runtime check ran on macOS")
+	}
+}

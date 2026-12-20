@@ -421,6 +421,7 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	mux.HandleFunc("/api/install/wifi-service/restart", handleAPIWifiServiceRestart)
 	mux.HandleFunc("/api/permissions", handleAPIPermissions)
 	mux.HandleFunc("/api/permissions/fix", handleAPIPermissionsFix)
+	mux.HandleFunc("/api/system/usb-access", handleAPIUSBAccess)
 	mux.HandleFunc("/api/install/netmuxd/start", handleAPINetmuxdStart)
 	mux.HandleFunc("/api/install/netmuxd/stop", handleAPINetmuxdStop)
 	mux.HandleFunc("/api/versions", handleAPIVersions)
@@ -1404,9 +1405,40 @@ func appWorkingDir() string {
 }
 
 func defaultDownloadDir() string {
+	// A Linux install usually lives in /usr/bin, where nothing may be written;
+	// appWorkingDir() falls back to the current directory there, which would put
+	// the library somewhere random. The XDG data directory is the place a package
+	// is expected to keep its files, so it wins on Linux.
+	if dir := xdgDownloadDir(); dir != "" {
+		_ = os.MkdirAll(dir, 0o755)
+
+		return dir
+	}
+
 	dir := filepath.Join(appWorkingDir(), defaultDownloadFolderName)
 	_ = os.MkdirAll(dir, 0o755)
 	return dir
+}
+
+// xdgDownloadDir returns the library folder for Linux, or "" on other systems.
+// XDG_DATA_HOME is honoured, so a user who moved their data directory keeps the
+// library next to the rest of the application state.
+func xdgDownloadDir() string {
+	if runtime.GOOS != "linux" {
+		return ""
+	}
+
+	base := strings.TrimSpace(os.Getenv("XDG_DATA_HOME"))
+	if base == "" || !filepath.IsAbs(base) {
+		home, err := os.UserHomeDir()
+		if err != nil || strings.TrimSpace(home) == "" {
+			return ""
+		}
+
+		base = filepath.Join(home, ".local", "share")
+	}
+
+	return filepath.Join(base, "ipatool-webgui", defaultDownloadFolderName)
 }
 
 func resolveDownloadOutputPath(requested string) string {
@@ -1696,6 +1728,9 @@ func handleAPIICloudStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// iCloud for Windows is a Windows-only component, and the page only asks for
+	// its state on Windows: on macOS the system already syncs with the device and
+	// on Linux the card is hidden, so the answer stays the same everywhere.
 	status := iCloudStatus{
 		Installed:   true,
 		Variant:     "built-in",

@@ -12,6 +12,17 @@ Die grafische Oberfläche (GUI) für **ipatool** erlaubt es, ganz ohne Kommandoz
 2. **Doppelklick auf `ipatool-gui.bat`** (oder `ipatool.exe`).
 3. Die Oberfläche öffnet sich im Browser.
 
+## 🍎🐧 Start unter macOS und Linux
+
+Das Archiv enthält bereits alles, was das Programm braucht: die Apple-Werkzeuge, `usbmuxd` und deren Bibliotheken. Homebrew oder Distributionspakete sind nicht nötig.
+
+1. **Laden Sie das Archiv für Ihr System:** `…-arm64-macOS.tar.gz`, `…-amd64-macOS.tar.gz`, `…-amd64-linux.tar.gz` (x86_64) oder `…-arm64-linux.tar.gz` (ARM: Raspberry Pi, ARM-Server, ARM-VMs).
+2. **Entpacken und aus dem Ordner heraus starten:** `./ipatool-gui.sh` — das Programm sucht `tools/` neben sich.
+3. **macOS:** einmal das Quarantäne-Attribut entfernen: `xattr -dr com.apple.quarantine .`
+4. **Linux:** beim ersten Start **„USB-Zugriff aktivieren“** drücken — das Programm fragt einmal nach dem Administratorkennwort, installiert die udev-Regel und startet das mitgelieferte `usbmuxd`. Ohne diesen Schritt sieht der Rechner kein iPhone über das Kabel: das ist der einzige Teil, der nicht im Archiv liegen kann, weil er nach `/etc` schreibt.
+
+> Der Linux-Build braucht glibc 2.31 oder neuer — also Debian 11, Ubuntu 20.04, RHEL 9, Fedora und alles Neuere, auch als ARM-Build.
+
 ---
 
 ## 1. Apple-ID-Konto

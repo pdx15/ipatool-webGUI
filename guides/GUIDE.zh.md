@@ -2,7 +2,7 @@
 
 🌍 其他语言：[说明书目录](README.md)
 
-**ipatool** 的图形界面（GUI）让你无需命令行即可在 Windows 上搜索、获取授权并下载 Apple App Store 的 `.ipa` 安装包，并把它们安装到 iPhone、iPad 或 Apple TV 上。
+**ipatool** 的图形界面（GUI）让你无需命令行即可在 Windows、macOS 和 Linux 上搜索、获取授权并下载 Apple App Store 的 `.ipa` 安装包，并把它们安装到 iPhone、iPad 或 Apple TV 上。
 
 ---
 
@@ -11,6 +11,17 @@
 1. **解压压缩包**到任意文件夹。
 2. **双击 `ipatool-gui.bat`**（或 `ipatool.exe`）。
 3. 界面会在浏览器中自动打开。
+
+## 🍎🐧 在 macOS 和 Linux 上运行
+
+压缩包中已经包含程序需要的全部内容：Apple 工具、`usbmuxd` 及其依赖库。无需 Homebrew，也无需安装发行版软件包。
+
+1. **下载对应系统的压缩包：** `…-arm64-macOS.tar.gz`、`…-amd64-macOS.tar.gz`、`…-amd64-linux.tar.gz`（x86_64）或 `…-arm64-linux.tar.gz`（ARM：树莓派、ARM 服务器、ARM 虚拟机）。
+2. **解压后在文件夹内启动：** `./ipatool-gui.sh` —— 程序会在自身旁边查找 `tools/`。
+3. **macOS：** 首次运行前清除一次隔离属性：`xattr -dr com.apple.quarantine .`
+4. **Linux：** 首次启动时点击 **“启用 USB 访问”** —— 程序只会询问一次管理员密码，安装 udev 规则并启动随包附带的 `usbmuxd`。否则电脑通过数据线看不到 iPhone：这是唯一不能放进压缩包的步骤，因为它要写入 `/etc`。
+
+> Linux 版本需要 glibc 2.31 或更高版本：Debian 11、Ubuntu 20.04、RHEL 9、Fedora 及更新版本，包括 ARM 版本。
 
 ---
 

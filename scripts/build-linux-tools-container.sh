@@ -1,0 +1,163 @@
+#!/bin/sh
+# Builds the libimobiledevice tool set for Linux inside a Debian container.
+#
+# Run through scripts/build-linux-tools.sh, not directly: that script mounts the
+# repository and passes the directory the finished tools go to.
+#
+# The builds are deliberately old-based: Debian 11 carries glibc 2.31, so the
+# binaries also start on Debian 11+, Ubuntu 20.04+, RHEL 9 and anything newer.
+# Every shared library the tools need is copied into tools/lib and the binaries
+# get an RPATH of $ORIGIN/lib, so the archive neither depends on the
+# distribution packages nor needs LD_LIBRARY_PATH.
+set -eu
+
+OUT="$1"
+
+LIBPLIST_VERSION="${LIBPLIST_VERSION:-2.6.0}"
+GLUE_VERSION="${GLUE_VERSION:-1.3.0}"
+LIBMUXD_VERSION="${LIBMUXD_VERSION:-2.1.0}"
+LIBTATSU_VERSION="${LIBTATSU_VERSION:-1.0.4}"
+IMOBILEDEVICE_VERSION="${IMOBILEDEVICE_VERSION:-1.4.0}"
+IDEVICEINSTALLER_VERSION="${IDEVICEINSTALLER_VERSION:-1.2.0}"
+USBMUXD_VERSION="${USBMUXD_VERSION:-1.1.1}"
+
+# Where the GUI installs usbmuxd and its systemd unit, so the udev rules that
+# ship in the archive point at the right place.
+INSTALL_PREFIX="/usr/local/lib/ipatool-webgui"
+UNIT_NAME="ipatool-webgui-usbmuxd.service"
+
+echo "Building the Linux tool set for $OUT"
+
+apt-get update -qq
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+  build-essential autoconf automake libtool pkg-config make git ca-certificates \
+  gettext autopoint libusb-1.0-0-dev libudev-dev libzip-dev libssl-dev \
+  libcurl4-openssl-dev zlib1g-dev patchelf >/dev/null
+
+work=$(mktemp -d)
+prefix="$work/prefix"
+trap 'rm -rf "$work"' EXIT
+
+cd "$work"
+
+clone() {
+  name="$1"
+  version="$2"
+  git clone --quiet --depth 1 --branch "$version" "https://github.com/libimobiledevice/$name.git" "$name"
+}
+
+clone libplist "$LIBPLIST_VERSION"
+clone libimobiledevice-glue "$GLUE_VERSION"
+clone libusbmuxd "$LIBMUXD_VERSION"
+clone libtatsu "$LIBTATSU_VERSION"
+clone libimobiledevice "$IMOBILEDEVICE_VERSION"
+clone ideviceinstaller "$IDEVICEINSTALLER_VERSION"
+clone usbmuxd "$USBMUXD_VERSION"
+
+# The dependency order matters: every project links against the previous ones.
+build() {
+  dir="$1"
+  shift
+  echo "--- building $dir"
+  (
+    cd "$dir"
+    ./autogen.sh --quiet --prefix="$prefix" "$@" >"$work/$dir.configure.log" 2>&1 ||
+      { cat "$work/$dir.configure.log"; exit 1; }
+    make -j"$(nproc)" >"$work/$dir.build.log" 2>&1 || { tail -n 40 "$work/$dir.build.log"; exit 1; }
+    make install >"$work/$dir.install.log" 2>&1 || { tail -n 40 "$work/$dir.install.log"; exit 1; }
+  )
+}
+
+build libplist --without-cython
+build libimobiledevice-glue
+build libusbmuxd
+build libtatsu
+build libimobiledevice --without-cython
+build ideviceinstaller
+build usbmuxd --without-systemd
+
+mkdir -p "$OUT/tools/lib" "$OUT/tools/udev"
+
+for tool in idevice_id ideviceinfo ideviceinstaller idevicepair usbmuxd; do
+  if [ ! -x "$prefix/bin/$tool" ]; then
+    echo "::error::$tool was not built"
+    exit 1
+  fi
+
+  cp "$prefix/bin/$tool" "$OUT/tools/$tool"
+  # $ORIGIN/lib keeps the bundle relocatable: the archive can be unpacked
+  # anywhere and the tools still find their own libraries.
+  patchelf --set-rpath '$ORIGIN/lib' "$OUT/tools/$tool"
+done
+
+for library in "$prefix"/lib/libplist*.so* "$prefix"/lib/libimobiledevice*.so* \
+                 "$prefix"/lib/libusbmuxd*.so* "$prefix"/lib/libtatsu*.so*; do
+  [ -e "$library" ] || continue
+  cp -P "$library" "$OUT/tools/lib/"
+done
+
+# Libraries that were linked from the distribution (libusb, libudev, libcurl
+# and their own dependencies) have to travel too, otherwise the tools need
+# packages that the archive is supposed to replace. glibc itself is left alone:
+# the container's glibc is the floor, not part of the bundle.
+collect_runtime_libraries() {
+  pending=$(ls -1 "$OUT/tools"/* "$OUT/tools"/lib/* 2>/dev/null)
+  seen=""
+
+  while [ -n "$pending" ]; do
+    next=""
+    for file in $pending; do
+      [ -f "$file" ] || continue
+      for dependency in $(ldd "$file" 2>/dev/null | awk '/=>/ {print $3}'); do
+        case "$(basename "$dependency")" in
+          # glibc, the dynamic loader and the compiler runtime are part of every
+          # supported distribution and must never be shadowed.
+          libc.so.6 | libm.so.6 | libpthread.so.0 | libdl.so.2 | librt.so.1 | \
+            libresolv.so.2 | libanl.so.1 | libutil.so.1 | libnsl.so.1 | \
+            libgcc_s.so.1 | ld-linux*.so* | linux-vdso.so.1) continue ;;
+        esac
+
+        case " $seen " in
+          *" $dependency "*) continue ;;
+        esac
+
+        seen="$seen $dependency"
+        cp -P "$dependency" "$OUT/tools/lib/"
+        next="$next $OUT/tools/lib/$(basename "$dependency")"
+      done
+    done
+    pending="$next"
+  done
+}
+
+collect_runtime_libraries
+
+for library in "$OUT/tools/lib"/*; do
+  patchelf --set-rpath '$ORIGIN' "$library"
+done
+
+# The rules come with @sbindir@ placeholders: fill in where the GUI installs
+# usbmuxd and let a plugged-in device pull the bundled service in.
+sed -e "s|@sbindir@|$INSTALL_PREFIX|g" \
+    -e "s|@udev_activation_rule@|TAG+=\"systemd\", ENV{SYSTEMD_WANTS}=\"$UNIT_NAME\"|g" \
+    -e 's|OWNER="usbmux", ||' \
+    usbmuxd/udev/39-usbmuxd.rules.in > "$OUT/tools/udev/39-usbmuxd.rules"
+
+if grep -q '@' "$OUT/tools/udev/39-usbmuxd.rules"; then
+  echo "::error::the udev rules still contain unresolved placeholders:"
+  cat "$OUT/tools/udev/39-usbmuxd.rules"
+  exit 1
+fi
+
+# The licence texts travel with the bundle: the libraries are LGPL and the
+# archive may be redistributed as is.
+for project in libplist libimobiledevice-glue libusbmuxd libtatsu libimobiledevice ideviceinstaller usbmuxd; do
+  for candidate in "$project/COPYING" "$project/COPYING.LESSER" "$project/LICENSE"; do
+    if [ -f "$candidate" ]; then
+      cp "$candidate" "$OUT/tools/LICENSES-$project-$(basename "$candidate")"
+    fi
+  done
+done
+
+echo "Tool set ready:"
+ls -l "$OUT/tools" "$OUT/tools/lib"

@@ -1503,6 +1503,20 @@
 
       <div id="permissions-checks"></div>
 
+      <!-- Linux only: seeing a cable-connected device needs a udev rule and a
+           running mux service, which the button installs with one password
+           prompt. -->
+      <div class="info-alert usb-access-box" id="usb-access-box" style="display:none">
+        <span class="alert-icon">🔌</span>
+        <div>
+          <p data-i18n="usb_access_hint">Чтобы видеть iPhone по кабелю, разрешите доступ к USB один раз — потребуется пароль администратора.</p>
+          <button type="button" id="usb-access-btn" class="btn btn-primary btn-sm" onclick="enableUSBAccess(this)">
+            <span data-i18n="usb_access_btn">Включить доступ к USB</span>
+          </button>
+          <pre id="usb-access-commands" class="wifi-debug-raw" style="display:none"></pre>
+        </div>
+      </div>
+
       <div class="info-alert" id="permissions-commands-box" style="display:none">
         <span class="alert-icon">💻</span>
         <div>
