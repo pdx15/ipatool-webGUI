@@ -23,6 +23,19 @@ func permissionTestTargets(t *testing.T, hostOS string, missing ...string) (perm
 		}
 	}
 
+	// The Linux USB check probes the host, so it is replaced with a healthy
+	// state: the report under test must not depend on the machine's usbmuxd.
+	previousUSB := permissionUSBAccessState
+	permissionUSBAccessState = func() usbAccessStatus {
+		return usbAccessStatus{
+			Supported:      true,
+			ServiceRunning: true,
+			RulesInstalled: true,
+			Daemon:         filepath.Join(root, "tools", "usbmuxd"),
+		}
+	}
+	t.Cleanup(func() { permissionUSBAccessState = previousUSB })
+
 	targets := permissionTargets{HostOS: hostOS, WorkDir: workDir}
 	paths := make(map[string]string, len(permissionToolNames))
 
@@ -329,5 +342,39 @@ func TestPermissionRuntimeCheckIsLinuxOnly(t *testing.T) {
 
 	if _, ok := checkByID(report, "perm_tools_runtime"); ok {
 		t.Fatal("the runtime check ran on macOS")
+	}
+}
+
+// Without a mux service and without the udev rule the panel has to say so: the
+// tools are there, but no cable-connected device can be seen.
+func TestPermissionChecksReportMissingUSBAccess(t *testing.T) {
+	targets, _ := permissionTestTargets(t, "linux")
+
+	permissionUSBAccessState = func() usbAccessStatus {
+		return usbAccessStatus{Supported: true, ServiceRunning: false, RulesInstalled: false}
+	}
+
+	report := permissionReportFor(targets)
+
+	check, ok := checkByID(report, "perm_usb_access")
+	if !ok {
+		t.Fatal("no perm_usb_access check")
+	}
+
+	if check.OK {
+		t.Fatalf("check = %+v", check)
+	}
+
+	if !check.Fixable {
+		t.Fatal("the USB access check has to offer the button")
+	}
+
+	if check.Detail == "" || !strings.Contains(check.Detail, "usbmuxd") {
+		t.Fatalf("detail does not say what is missing: %q", check.Detail)
+	}
+
+	commands := strings.Join(report.Commands, " ")
+	if !strings.Contains(commands, "udevadm") {
+		t.Fatalf("commands = %v", report.Commands)
 	}
 }

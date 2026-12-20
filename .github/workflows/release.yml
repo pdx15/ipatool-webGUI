@@ -719,7 +719,19 @@ jobs:
       - name: Run the GUI tests
         run: |
           cd ipatool
-          go test ./cmd/ -run 'TestEmbeddedLocalesAreValid|TestDocsLocalesAreValid|TestHandleLocaleAsset|TestSortLibraryItems|TestParseLibraryFileName|TestListLibraryItems|TestLibraryDirectory|TestSaveLibraryDirectory|TestNormalizeLibraryDirectory|TestBrokenSettingsFileKeepsTheDefaultFolder|TestDownloadsUseTheLibraryFolder|TestDownloadOutputDirectoryFallsBackToTheDefaultFolder|TestPermission|TestHandleAPILibraryDirectory|TestUTF16LE|TestUSB|TestShellQuote' -count=1
+          # A failing test is named in the annotations: the job log itself is not
+          # readable from the API, and "exit code 1" says nothing.
+          log="$RUNNER_TEMP/gui-tests.log"
+          set +e
+          go test ./cmd/ -run 'TestEmbeddedLocalesAreValid|TestDocsLocalesAreValid|TestHandleLocaleAsset|TestSortLibraryItems|TestParseLibraryFileName|TestListLibraryItems|TestLibraryDirectory|TestSaveLibraryDirectory|TestNormalizeLibraryDirectory|TestBrokenSettingsFileKeepsTheDefaultFolder|TestDownloadsUseTheLibraryFolder|TestDownloadOutputDirectoryFallsBackToTheDefaultFolder|TestPermission|TestHandleAPILibraryDirectory|TestUTF16LE|TestUSB|TestShellQuote' -count=1 >"$log" 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            grep -E '^(--- FAIL|    --- FAIL|.*_test\.go:[0-9]+:)' "$log" | head -n 8 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -n 3 "$log" | while IFS= read -r line; do echo "::error::end: $line"; done
+            exit "$status"
+          fi
+          tail -n 3 "$log"
 
       - name: Build the Linux binary
         run: |

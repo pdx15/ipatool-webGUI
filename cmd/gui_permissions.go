@@ -357,7 +357,7 @@ func permissionFixCommands(targets permissionTargets, checks []permissionCheck) 
 		case "perm_workdir":
 			commands = append(commands, fmt.Sprintf("chmod u+w %q", targets.WorkDir))
 		case "perm_usb_access":
-			commands = append(commands, usbAccessCommands(usbAccessStatusNow())...)
+			commands = append(commands, usbAccessCommands(permissionUSBAccessState())...)
 		}
 	}
 
@@ -528,10 +528,15 @@ func handleAPIPermissionsFix(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, applyPermissionFixes(permissionTargetsNow()))
 }
 
+// permissionUSBAccessState is the seam for the Linux USB check. The real one
+// probes the host, so a test that inspects the rest of the report replaces it
+// instead of depending on whether the machine running the tests has usbmuxd.
+var permissionUSBAccessState = func() usbAccessStatus { return usbAccessStatusNow() }
+
 // permissionUSBAccessCheck reports whether cable-connected devices can be seen:
 // a mux service has to answer and udev has to let the session open the device.
 func permissionUSBAccessCheck() permissionCheck {
-	status := usbAccessStatusNow()
+	status := permissionUSBAccessState()
 
 	check := permissionCheck{
 		ID:       "perm_usb_access",
