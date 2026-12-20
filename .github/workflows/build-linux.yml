@@ -150,7 +150,7 @@ jobs:
           # working on older distributions; netmuxd comes from its own release.
           log="$RUNNER_TEMP/tools-build.log"
           set +e
-          ARCH="${{ matrix.arch }}" bash webgui/scripts/build-linux-tools.sh tools-out >"$log" 2>&1
+          ARCH="${{ matrix.arch }}" bash webgui/scripts/build-linux-tools.sh webgui/tools-out >"$log" 2>&1
           status=$?
           set -e
           if [ "$status" -ne 0 ]; then
@@ -162,7 +162,7 @@ jobs:
           fi
           tail -n 5 "$log"
           mkdir -p ipatool/tools
-          cp -a tools-out/tools/. ipatool/tools/
+          cp -a webgui/tools-out/tools/. ipatool/tools/
 
       - name: Verify the GUI builds for Linux
         run: |
