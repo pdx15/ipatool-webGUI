@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       upstream_ref:
-        description: 'Upstream majd/ipatool git ref: tag (v2.8.0), branch (main) or commit SHA. Leave blank for DEFAULT_UPSTREAM_REF.'
+        description: 'Upstream majd/ipatool git ref: tag (v2.8.2), branch (main) or commit SHA. Leave blank for DEFAULT_UPSTREAM_REF.'
         required: false
         default: ''
       upstream_version:
-        description: 'WebGUI version (e.g. 2.8.0, 2.8.0b, or 2.8.1). Leave blank to derive it from the ref.'
+        description: 'WebGUI version (e.g. 2.8.2). Leave blank to derive it from the upstream ref.'
         required: false
         default: ''
       arch:
@@ -28,8 +28,8 @@ on:
 
 env:
   # The upstream commit the integration patches are written against.
-  # Bump it together with patches/ when moving to a newer upstream commit.
-  DEFAULT_UPSTREAM_REF: 'b352566155a667d8aaeabaa7ecec4966080f92ab'
+  # Update the integration patch alongside this pinned upstream commit.
+  DEFAULT_UPSTREAM_REF: '7631460acbec5f9c45cb36cde95f35e060ea7f91'
 
 permissions:
   contents: read
@@ -60,7 +60,7 @@ jobs:
             else
               LATEST_TAG=$(curl -s https://api.github.com/repos/majd/ipatool/releases/latest | jq -r '.tag_name // empty')
               if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "null" ]; then
-                LATEST_TAG="v2.8.0"
+                LATEST_TAG="v2.8.2"
               fi
               if echo "$REF" | grep -Eq '^[0-9a-f]{7,40}$'; then
                 REF_LABEL=$(echo "$REF" | cut -c1-7)
@@ -131,22 +131,15 @@ jobs:
           DIRECT_PATCH="../webgui/patches/direct-package-range-reads.patch"
           UPSTREAM_REF="${{ needs.get_version.outputs.upstream_ref }}"
 
-          # Keep the upstream integration narrow and explicit: register the GUI
-          # command, expose MinimumOSVersion from the Info.plist that ipatool
-          # already range-reads to build version metadata, and carry the
-          # volumeStore-first download fallback chain. The patch also keeps an app
-          # whose storefront catalog has no offer reachable: after the unpinned
-          # redownload the kbsync ent/download path is tried before Apple's
-          # opaque "403 empty body" is surfaced.
-          # The patches build on each other, so apply them in order: a later
-          # patch expects the lines an earlier one adds.
+          # This patch is generated and checked against the pinned upstream
+          # v2.8.2 commit; refresh it when changing DEFAULT_UPSTREAM_REF.
           for PATCH in "$GUI_PATCH" "$METADATA_PATCH" "$PRIORITY_PATCH" "$DIRECT_PATCH"; do
             if [ ! -f "$PATCH" ]; then
-              echo "::error::Required upstream patch is missing: $PATCH"
+              echo "::error::Required upstream integration patch is missing: $PATCH"
               exit 1
             fi
             if ! git apply "$PATCH"; then
-              echo "::error::$PATCH does not apply to ipatool $UPSTREAM_REF; refresh the integration patch for that upstream ref."
+              echo "::error::$PATCH does not apply to ipatool $UPSTREAM_REF; refresh the integration patch for that ref."
               exit 1
             fi
           done
@@ -155,13 +148,12 @@ jobs:
           mkdir -p ./resources
           cp -r ../webgui/resources/* ./resources/ 2>/dev/null || true
 
-      - name: Verify the GUI builds with the minimal upstream metadata extension
+      - name: Verify the WebGUI integration builds against upstream
         run: |
           cd ipatool
-          # The only permitted package changes are the metadata implementation,
-          # its test, exposing MinimumOSVersion from the IPA Info.plist, the
-          # volumeStore priority patch, and the storefront discovery headers.
-          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/(appstore_(get_version_metadata(_test)?|partial_zip|partial_zip_direct_test|download(_product)?|kbsync|lookup|(macos|platform)_version_(lookup|metadata)(_test)?|macos_preflight_metadata(_test)?)|storefront)\.go$' || true)
+          # The v2.8.2 integration intentionally touches the App Store download,
+          # version metadata, lookup, and package-read paths only.
+          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/(appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_version_lookup|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
           if [ -n "$unexpected_pkg_changes" ]; then
             echo "::error::Unexpected changes to upstream package sources:"
             echo "$unexpected_pkg_changes"
@@ -461,22 +453,15 @@ jobs:
           DIRECT_PATCH="../webgui/patches/direct-package-range-reads.patch"
           UPSTREAM_REF="${{ needs.get_version.outputs.upstream_ref }}"
 
-          # Keep the upstream integration narrow and explicit: register the GUI
-          # command, expose MinimumOSVersion from the Info.plist that ipatool
-          # already range-reads to build version metadata, and carry the
-          # volumeStore-first download fallback chain. The patch also keeps an app
-          # whose storefront catalog has no offer reachable: after the unpinned
-          # redownload the kbsync ent/download path is tried before Apple's
-          # opaque "403 empty body" is surfaced.
-          # The patches build on each other, so apply them in order: a later
-          # patch expects the lines an earlier one adds.
+          # This patch is generated and checked against the pinned upstream
+          # v2.8.2 commit; refresh it when changing DEFAULT_UPSTREAM_REF.
           for PATCH in "$GUI_PATCH" "$METADATA_PATCH" "$PRIORITY_PATCH" "$DIRECT_PATCH"; do
             if [ ! -f "$PATCH" ]; then
-              echo "::error::Required upstream patch is missing: $PATCH"
+              echo "::error::Required upstream integration patch is missing: $PATCH"
               exit 1
             fi
             if ! git apply "$PATCH"; then
-              echo "::error::$PATCH does not apply to ipatool $UPSTREAM_REF; refresh the integration patch for that upstream ref."
+              echo "::error::$PATCH does not apply to ipatool $UPSTREAM_REF; refresh the integration patch for that ref."
               exit 1
             fi
           done
@@ -485,13 +470,12 @@ jobs:
           mkdir -p ./resources
           cp -r ../webgui/resources/* ./resources/ 2>/dev/null || true
 
-      - name: Verify the GUI builds with the minimal upstream metadata extension
+      - name: Verify the WebGUI integration builds against upstream
         run: |
           cd ipatool
-          # The only permitted package changes are the metadata implementation,
-          # its test, exposing MinimumOSVersion from the IPA Info.plist, the
-          # volumeStore priority patch, and the storefront discovery headers.
-          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/(appstore_(get_version_metadata(_test)?|partial_zip|partial_zip_direct_test|download(_product)?|kbsync|lookup|(macos|platform)_version_(lookup|metadata)(_test)?|macos_preflight_metadata(_test)?)|storefront)\.go$' || true)
+          # The v2.8.2 integration intentionally touches the App Store download,
+          # version metadata, lookup, and package-read paths only.
+          unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/(appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_version_lookup|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
           if [ -n "$unexpected_pkg_changes" ]; then
             echo "::error::Unexpected changes to upstream package sources:"
             echo "$unexpected_pkg_changes"
