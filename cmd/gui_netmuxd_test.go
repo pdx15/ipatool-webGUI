@@ -11,13 +11,17 @@ import (
 	"time"
 )
 
-func TestNetmuxdLinuxShimDisablesUnixSocketAndSetsTCPHost(t *testing.T) {
+func TestNetmuxdLinuxShimUsesLocalMuxAndTCPListener(t *testing.T) {
 	args := netmuxdShimArgs("linux")
 	foundDisableUnix := false
 	foundHost := false
+	foundLocalUpstream := false
 	for i, arg := range args {
 		if arg == "--disable-unix" {
 			foundDisableUnix = true
+		}
+		if arg == "--upstream-usbmuxd" && i+1 < len(args) && args[i+1] == usbMuxSocketPath {
+			foundLocalUpstream = true
 		}
 		if arg == "--host" && i+1 < len(args) && args[i+1] == "127.0.0.1" {
 			foundHost = true
@@ -29,10 +33,14 @@ func TestNetmuxdLinuxShimDisablesUnixSocketAndSetsTCPHost(t *testing.T) {
 	if !foundHost {
 		t.Fatalf("Linux netmuxd args %v must bind the TCP shim on 127.0.0.1", args)
 	}
+	if !foundLocalUpstream {
+		t.Fatalf("Linux netmuxd args %v must forward to the local USBMUXD socket", args)
+	}
 
-	for _, arg := range netmuxdShimArgs("darwin") {
+	darwinArgs := netmuxdShimArgs("darwin")
+	for _, arg := range darwinArgs {
 		if arg == "--disable-unix" {
-			t.Fatalf("macOS service has its own Unix socket configuration: %v", args)
+			t.Fatalf("macOS service has its own Unix socket configuration: %v", darwinArgs)
 		}
 	}
 }

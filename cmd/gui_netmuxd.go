@@ -18,10 +18,10 @@ import (
 // usbmuxd reimplementation that discovers those devices itself and serves them on
 // its own port, so the tools reach them at all.
 //
-// It runs in shim mode: netmuxd listens on netmuxdPort and forwards everything
-// (USB devices included) to Apple's service on usbmuxdPort, so nothing on the
-// system is replaced and iTunes keeps working. Only the tool processes this GUI
-// spawns get USBMUXD_SOCKET_ADDRESS pointing at the shim.
+// It runs in shim mode: netmuxd listens on netmuxdPort and forwards requests to
+// the system mux without replacing it. Linux uses the local usbmuxd Unix socket
+// so USB devices remain visible; Windows uses Apple's TCP service. Only tools
+// spawned by this GUI get USBMUXD_SOCKET_ADDRESS pointing at the shim.
 const (
 	netmuxdPort     = 27016
 	netmuxdUpstream = "127.0.0.1:27015"
@@ -197,8 +197,15 @@ func tailLines(text string, n int) string {
 // already owns /var/run/usbmuxd as a system service, so netmuxd must only expose
 // its TCP shim port instead of trying to bind the privileged Unix socket too.
 func netmuxdShimArgs(goos string) []string {
+	upstream := netmuxdUpstream
+	if goos == "linux" {
+		// The system usbmuxd exposes USB devices on its local socket; its TCP
+		// listener is reserved for network devices and would hide USB devices.
+		upstream = usbMuxSocketPath
+	}
+
 	args := []string{
-		"--upstream-usbmuxd", netmuxdUpstream,
+		"--upstream-usbmuxd", upstream,
 		"-p", fmt.Sprintf("%d", netmuxdPort),
 		"--disable-usb",
 	}
