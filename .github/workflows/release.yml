@@ -814,7 +814,7 @@ jobs:
           mkdir -p "$PACKAGE"
           cp "ipatool-linux-${{ matrix.arch }}" "$PACKAGE/ipatool"
           cp -a ipatool/tools "$PACKAGE/tools"
-          cp webgui/README.md "$PACKAGE/" 2>/dev/null || true
+          cp webgui/resources/Apps_ID_List.txt "$PACKAGE/Apps_ID_List.txt"
 
           # The launcher goes from the folder it lives in, so the tools and the
           # default "apps" folder are found next to the binary.
@@ -830,6 +830,10 @@ jobs:
           tar -tzf "$PACKAGE.tar.gz" > "$RUNNER_TEMP/package-files.txt"
           if ! grep -F "$PACKAGE/tools/lib/" "$RUNNER_TEMP/package-files.txt" > /dev/null; then
             echo "::error::the archive does not contain the bundled libraries"
+            exit 1
+          fi
+          if ! grep -F -x "$PACKAGE/Apps_ID_List.txt" "$RUNNER_TEMP/package-files.txt" > /dev/null; then
+            echo "::error::the archive does not contain Apps_ID_List.txt"
             exit 1
           fi
 
