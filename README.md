@@ -53,7 +53,7 @@ Vietnamese, Chinese and Hindi.
 
 ## Install
 
-Download the `.tar.gz` archive for your system from [Releases](https://github.com/pdx15/ipatool-webGUI/releases), extract it, then start `ipatool-gui.bat` on Windows or `./ipatool-gui.sh` on macOS/Linux. See the [guides](guides/README.md) for system-specific steps and requirements.
+Download and extract the `.tar.gz` archive for your system from [Releases](https://github.com/pdx15/ipatool-webGUI/releases), then launch it: Windows — `ipatool-gui.bat`; macOS — `./ipatool-gui.sh`; Linux — `./ipatool-gui.sh`. See the [guides](guides/README.md) for system-specific steps and requirements.
 
 ## Requirements and limitations
 
