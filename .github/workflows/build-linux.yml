@@ -1,6 +1,14 @@
 name: Build Linux WebGUI (Test)
 
 on:
+  # The Linux package is the only one that builds its tools from source, so a
+  # change to the build script or to the GUI is checked before it is merged.
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - 'ipatool-gui.sh'
+      - 'cmd/**'
+      - '.github/workflows/build-linux.yml'
   workflow_dispatch:
     inputs:
       upstream_ref:
@@ -32,12 +40,12 @@ jobs:
       - name: Fetch version
         id: version
         run: |
-          REF="${{ github.event.inputs.upstream_ref }}"
+          REF="${{ github.event.inputs.upstream_ref || '' }}"
           if [ -z "$REF" ]; then
             REF="$DEFAULT_UPSTREAM_REF"
           fi
 
-          VER="${{ github.event.inputs.upstream_version }}"
+          VER="${{ github.event.inputs.upstream_version || '' }}"
           VER=$(echo "$VER" | sed 's/^v//' | sed 's/-webGUI$//')
 
           if [ -z "$VER" ]; then
