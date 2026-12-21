@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       upstream_ref:
-        description: 'Upstream majd/ipatool git ref: tag (v2.8.2), branch (main) or commit SHA. Leave blank for DEFAULT_UPSTREAM_REF.'
+        description: 'Upstream majd/ipatool git ref: tag (v2.8.3), branch (main) or commit SHA. Leave blank for DEFAULT_UPSTREAM_REF.'
         required: false
         default: ''
       upstream_version:
-        description: 'WebGUI version (e.g. 2.8.2). Leave blank to derive it from the upstream ref.'
+        description: 'WebGUI version (e.g. 2.8.3). Leave blank to derive it from the upstream ref.'
         required: false
         default: ''
       arch:
@@ -29,7 +29,7 @@ on:
 env:
   # The upstream commit the integration patches are written against.
   # Update the integration patch alongside this pinned upstream commit.
-  DEFAULT_UPSTREAM_REF: '7631460acbec5f9c45cb36cde95f35e060ea7f91'
+  DEFAULT_UPSTREAM_REF: '6a06ec4f3238f63b127b6bea27fc1af35348582e'
 
 permissions:
   contents: read
@@ -60,7 +60,7 @@ jobs:
             else
               LATEST_TAG=$(curl -s https://api.github.com/repos/majd/ipatool/releases/latest | jq -r '.tag_name // empty')
               if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "null" ]; then
-                LATEST_TAG="v2.8.2"
+                LATEST_TAG="v2.8.3"
               fi
               if echo "$REF" | grep -Eq '^[0-9a-f]{7,40}$'; then
                 REF_LABEL=$(echo "$REF" | cut -c1-7)
@@ -131,8 +131,8 @@ jobs:
           DIRECT_PATCH="../webgui/patches/direct-package-range-reads.patch"
           UPSTREAM_REF="${{ needs.get_version.outputs.upstream_ref }}"
 
-          # This patch is generated and checked against the pinned upstream
-          # v2.8.2 commit; refresh it when changing DEFAULT_UPSTREAM_REF.
+          # The integration patches are checked to apply to the pinned upstream
+          # v2.8.3 commit; refresh them when changing DEFAULT_UPSTREAM_REF.
           for PATCH in "$GUI_PATCH" "$METADATA_PATCH" "$PRIORITY_PATCH" "$DIRECT_PATCH"; do
             if [ ! -f "$PATCH" ]; then
               echo "::error::Required upstream integration patch is missing: $PATCH"
@@ -151,7 +151,7 @@ jobs:
       - name: Verify the WebGUI integration builds against upstream
         run: |
           cd ipatool
-          # The v2.8.2 integration intentionally touches the App Store download,
+          # The v2.8.3 integration intentionally touches the App Store download,
           # version metadata, lookup, and package-read paths only.
           unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/appstore.go$|^pkg/appstore/(appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_range(_test)?|macos_version_lookup(_test)?|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
           if [ -n "$unexpected_pkg_changes" ]; then
@@ -453,8 +453,8 @@ jobs:
           DIRECT_PATCH="../webgui/patches/direct-package-range-reads.patch"
           UPSTREAM_REF="${{ needs.get_version.outputs.upstream_ref }}"
 
-          # This patch is generated and checked against the pinned upstream
-          # v2.8.2 commit; refresh it when changing DEFAULT_UPSTREAM_REF.
+          # The integration patches are checked to apply to the pinned upstream
+          # v2.8.3 commit; refresh them when changing DEFAULT_UPSTREAM_REF.
           for PATCH in "$GUI_PATCH" "$METADATA_PATCH" "$PRIORITY_PATCH" "$DIRECT_PATCH"; do
             if [ ! -f "$PATCH" ]; then
               echo "::error::Required upstream integration patch is missing: $PATCH"
@@ -473,7 +473,7 @@ jobs:
       - name: Verify the WebGUI integration builds against upstream
         run: |
           cd ipatool
-          # The v2.8.2 integration intentionally touches the App Store download,
+          # The v2.8.3 integration intentionally touches the App Store download,
           # version metadata, lookup, and package-read paths only.
           unexpected_pkg_changes=$(git diff --name-only -- pkg/ | grep -Ev '^pkg/appstore/appstore.go$|^pkg/appstore/(appstore_(download_product|emulator_trace_test|get_version_metadata(_test)?|kbsync|lookup(_stage_trace(_test)?)?|macos_preflight_metadata(_test)?|macos_range(_test)?|macos_version_lookup(_test)?|macos_version_metadata(_test)?|package_read_trace(_test)?|partial_zip(_direct_test)?|platform_version_lookup|version_history_download_test))\.go$' || true)
           if [ -n "$unexpected_pkg_changes" ]; then

@@ -12,18 +12,18 @@ on:
   workflow_dispatch:
     inputs:
       upstream_ref:
-        description: 'Upstream majd/ipatool git ref: tag (v2.8.2), branch (main) or commit SHA. Leave blank for DEFAULT_UPSTREAM_REF.'
+        description: 'Upstream majd/ipatool git ref: tag (v2.8.3), branch (main) or commit SHA. Leave blank for DEFAULT_UPSTREAM_REF.'
         required: false
         default: ''
       upstream_version:
-        description: 'WebGUI version (e.g. 2.8.2). Leave blank to derive it from the upstream ref.'
+        description: 'WebGUI version (e.g. 2.8.3). Leave blank to derive it from the upstream ref.'
         required: false
         default: ''
 
 env:
   # The upstream commit the integration patches are written against.
   # Update the integration patch alongside this pinned upstream commit.
-  DEFAULT_UPSTREAM_REF: '7631460acbec5f9c45cb36cde95f35e060ea7f91'
+  DEFAULT_UPSTREAM_REF: '6a06ec4f3238f63b127b6bea27fc1af35348582e'
 
 permissions:
   contents: read
@@ -54,7 +54,7 @@ jobs:
             else
               LATEST_TAG=$(curl -s https://api.github.com/repos/majd/ipatool/releases/latest | jq -r '.tag_name // empty')
               if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "null" ]; then
-                LATEST_TAG="v2.8.2"
+                LATEST_TAG="v2.8.3"
               fi
               if echo "$REF" | grep -Eq '^[0-9a-f]{7,40}$'; then
                 REF_LABEL=$(echo "$REF" | cut -c1-7)

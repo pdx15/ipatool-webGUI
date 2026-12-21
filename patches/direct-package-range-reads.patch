@@ -666,7 +666,7 @@ index 562270f..40bc16a 100644
 +	// lookup starts and the next response says what belongs to it.
 +	t.markStoreTrace("lookup " + input.VersionID)
 +
-+	// The v2.8.2 download flow sends eligible non-Mac requests through
++	// The v2.8.3 download flow sends eligible non-Mac requests through
 +	// ent/download before the legacy offers; the pinned version ID is passed
 +	// through unchanged for version-history lookups.
  	res, _, err := t.sendDownloadProduct(input.Context, input.Account, input.App, guid, input.VersionID, platform)
@@ -1826,7 +1826,7 @@ index ac1c382..90f62aa 100644
  
 -		// Bound the Info.plist fetch to the local header + compressed payload
 -		// instead of pulling a full 1 MiB read-ahead window.
-+		// Preserve v2.8.2's small-range optimization for the local header and
++		// Preserve v2.8.3's small-range optimization for the local header and
 +		// compressed Info.plist rather than fetching a full read-ahead window.
  		reader.mu.Lock()
  		expected := int64(file.CompressedSize64) + int64(len(file.Name)) + 4096
