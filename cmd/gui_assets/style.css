@@ -2383,6 +2383,80 @@ body {
   flex-shrink: 0;
 }
 
+.devmode-mcp-card {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+
+.devmode-mcp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.devmode-mcp-header h3 {
+  margin: 0 0 5px;
+  font-size: 0.96rem;
+}
+
+.devmode-mcp-header p {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.devmode-mcp-switch {
+  flex-shrink: 0;
+}
+
+.devmode-mcp-switch input:checked + .purchases-hidden-toggle-track {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(59, 130, 246, 0.7);
+}
+
+.devmode-mcp-switch input:checked + .purchases-hidden-toggle-track .purchases-hidden-toggle-thumb {
+  background: #3b82f6;
+}
+
+.devmode-mcp-status,
+.devmode-mcp-endpoint-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 11px;
+  color: var(--text-secondary);
+  font-size: 0.83rem;
+}
+
+.devmode-mcp-indicator {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 9px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+.devmode-mcp-indicator.is-running {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);
+}
+
+.devmode-mcp-endpoint-row[hidden] {
+  display: none;
+}
+
+.devmode-mcp-endpoint-row code {
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  user-select: all;
+}
+
 .devmode-offhint {
   margin: 0;
   padding: 28px 16px;

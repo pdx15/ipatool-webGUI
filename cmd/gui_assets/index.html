@@ -1277,6 +1277,28 @@
           </label>
         </div>
 
+        <div class="devmode-mcp-card">
+          <div class="devmode-mcp-header">
+            <div>
+              <h3 data-i18n="devmode_mcp_title">MCP-сервер</h3>
+              <p class="text-secondary" data-i18n="devmode_mcp_desc">Запускает MCP-инструменты App Store по локальному HTTP-адресу. Сервер доступен только на этом компьютере.</p>
+            </div>
+            <label class="purchases-hidden-toggle devmode-mcp-switch">
+              <input type="checkbox" id="devmode-mcp-enabled" onchange="setMCPServerEnabled(this.checked)">
+              <span class="purchases-hidden-toggle-track"><span class="purchases-hidden-toggle-thumb"></span></span>
+              <span class="purchases-hidden-toggle-label" data-i18n="devmode_mcp_enable">Запустить MCP</span>
+            </label>
+          </div>
+          <div class="devmode-mcp-status" aria-live="polite">
+            <span id="devmode-mcp-status-indicator" class="devmode-mcp-indicator"></span>
+            <span id="devmode-mcp-status-text" data-i18n="devmode_mcp_stopped">Остановлен</span>
+          </div>
+          <div id="devmode-mcp-endpoint-row" class="devmode-mcp-endpoint-row" hidden>
+            <span data-i18n="devmode_mcp_endpoint">Адрес MCP:</span>
+            <code id="devmode-mcp-endpoint"></code>
+          </div>
+        </div>
+
         <p id="devmode-offhint" class="devmode-offhint" data-i18n="devmode_off_hint">Режим выключен. Включите его, чтобы начать запись ответов сервера.</p>
 
         <div id="devmode-panel" class="devmode-panel" hidden>
