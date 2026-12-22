@@ -383,6 +383,7 @@ function toggleTheme() {
 // Tab Switching
 function switchTab(tabName) {
   state.activeTab = tabName;
+  if (tabName === 'devmode') refreshMCPServerStatus();
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
   });
@@ -6325,6 +6326,61 @@ function devlogShowDetail(entry) {
   body.textContent = devlogEntryText(entry);
 }
 
+function renderMCPServerStatus(status) {
+  const toggle = document.getElementById('devmode-mcp-enabled');
+  const statusText = document.getElementById('devmode-mcp-status-text');
+  const indicator = document.getElementById('devmode-mcp-status-indicator');
+  const endpointRow = document.getElementById('devmode-mcp-endpoint-row');
+  const endpoint = document.getElementById('devmode-mcp-endpoint');
+  if (!toggle || !statusText || !indicator || !endpointRow || !endpoint) return;
+
+  const running = !!(status && status.running);
+  toggle.checked = running;
+  statusText.textContent = t(running ? 'devmode_mcp_running' : 'devmode_mcp_stopped');
+  indicator.classList.toggle('is-running', running);
+  const address = status && status.endpoint ? status.endpoint : '';
+  endpointRow.hidden = !running || !address;
+  endpoint.textContent = address;
+}
+
+async function refreshMCPServerStatus() {
+  try {
+    const res = await fetch('/api/mcp/status');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    renderMCPServerStatus(await res.json());
+  } catch (err) {
+    const statusText = document.getElementById('devmode-mcp-status-text');
+    const indicator = document.getElementById('devmode-mcp-status-indicator');
+    const endpointRow = document.getElementById('devmode-mcp-endpoint-row');
+    if (statusText) statusText.textContent = t('devmode_mcp_unavailable');
+    if (indicator) indicator.classList.remove('is-running');
+    if (endpointRow) endpointRow.hidden = true;
+  }
+}
+
+async function setMCPServerEnabled(enabled) {
+  const toggle = document.getElementById('devmode-mcp-enabled');
+  const statusText = document.getElementById('devmode-mcp-status-text');
+  const endpointRow = document.getElementById('devmode-mcp-endpoint-row');
+  if (toggle) toggle.disabled = true;
+  if (statusText) statusText.textContent = t(enabled ? 'devmode_mcp_starting' : 'devmode_mcp_stopping');
+  if (endpointRow) endpointRow.hidden = true;
+
+  try {
+    const res = await fetch(enabled ? '/api/mcp/start' : '/api/mcp/stop', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+    renderMCPServerStatus(data);
+    showToast(t(enabled ? 'devmode_mcp_running' : 'devmode_mcp_stopped'), 'success');
+  } catch (err) {
+    if (toggle) toggle.checked = !enabled;
+    await refreshMCPServerStatus();
+    showToast(`${t('devmode_mcp_failed')}: ${String(err.message || err)}`, 'error');
+  } finally {
+    if (toggle) toggle.disabled = false;
+  }
+}
+
 function setDevmodeEnabled(enabled) {
   devlog.enabled = !!enabled;
   try {
@@ -6637,6 +6693,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   applyLanguage();
   initLanguageMenu();
   initDevmode();
+  refreshMCPServerStatus();
   fetchStatus();
   checkICloudStatus();
   // The first screen is the only one where a broken install is cheap to repair.

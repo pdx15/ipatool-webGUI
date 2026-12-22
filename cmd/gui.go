@@ -452,6 +452,9 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 	mux.HandleFunc("/api/install/pair/cancel", handleAPIInstallPairCancel)
 	mux.HandleFunc("/api/install/wifi-connections", handleAPIInstallWifiConnections)
 	mux.HandleFunc("/api/open-folder", handleAPIOpenFolder)
+	mux.HandleFunc("/api/mcp/status", handleAPIMCPStatus)
+	mux.HandleFunc("/api/mcp/start", handleAPIMCPStart)
+	mux.HandleFunc("/api/mcp/stop", handleAPIMCPStop)
 
 	// Wrap mux with CORS headers for local/preview access
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -496,6 +499,7 @@ func runGUIServer(host string, port int, noBrowser bool) error {
 
 	// The netmuxd shim keeps the port busy for the next run if it outlives us.
 	defer stopNetmuxdOnExit()
+	defer func() { _ = guiMCP.stop() }()
 
 	return server.Serve(listener)
 }
