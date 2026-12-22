@@ -559,7 +559,7 @@ index 0000000..8148013
 +	}
 +}
 diff --git a/pkg/appstore/appstore_lookup_test.go b/pkg/appstore/appstore_lookup_test.go
-index b881ba3..419ce6d 100644
+index b881ba3..553e352 100644
 --- a/pkg/appstore/appstore_lookup_test.go
 +++ b/pkg/appstore/appstore_lookup_test.go
 @@ -10,6 +10,17 @@ import (
@@ -586,7 +586,7 @@ index b881ba3..419ce6d 100644
  							Results: []App{},
 -						},
 -					}, nil)
-+						}, nil).Times(2)
++							}}, nil).Times(2)
  			})
  
  			It("returns error", func() {
