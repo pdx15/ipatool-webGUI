@@ -2770,10 +2770,7 @@ function stopQueuePolling() {
 // that was just downloaded can be installed again with one click instead of
 // being uploaded through the browser.
 
-const LIBRARY_SORTS = ['date', 'name', 'size', 'version'];
-
-// Sorting by account made the list jump between unrelated packages; the account
-// is a filter instead. Packages without a record use this sentinel value, so the
+// Packages without an account record use this sentinel value, so the account
 // filter can tell "no account" from "no filter".
 const LIBRARY_NO_ACCOUNT = '__none__';
 
@@ -2783,10 +2780,6 @@ const LIBRARY_OS_FAMILIES = ['ios', 'tvos', 'macos', 'other'];
 const libraryState = {
   items: [],
   directory: '',
-  sort: LIBRARY_SORTS.indexOf(localStorage.getItem('ipatool_library_sort')) >= 0
-    ? localStorage.getItem('ipatool_library_sort')
-    : 'date',
-  order: localStorage.getItem('ipatool_library_order') || 'desc',
   account: localStorage.getItem('ipatool_library_account') || '',
   os: localStorage.getItem('ipatool_library_os') || '',
   device: localStorage.getItem('ipatool_library_device') || '',
@@ -2809,27 +2802,12 @@ function libraryItemName(item) {
 }
 
 function sortLibraryItems(items) {
-  const factor = libraryState.order === 'asc' ? 1 : -1;
-  const sorted = items.slice();
-  sorted.sort((a, b) => {
-    let result = 0;
-    switch (libraryState.sort) {
-      case 'name':
-        result = libraryItemName(a).localeCompare(libraryItemName(b), undefined, { sensitivity: 'base' });
-        break;
-      case 'size':
-        result = (a.sizeBytes || 0) - (b.sizeBytes || 0);
-        break;
-      case 'version':
-        result = String(a.version || '').localeCompare(String(b.version || ''), undefined, { numeric: true });
-        break;
-      default:
-        result = (a.modifiedAt || 0) - (b.modifiedAt || 0);
-    }
-    if (result === 0) result = String(a.fileName).localeCompare(String(b.fileName));
-    return result * factor;
+  // Keep the library in its familiar newest-first order now that sorting is no
+  // longer user-selectable; search and the account/OS filters only hide rows.
+  return items.slice().sort((a, b) => {
+    const dateOrder = (b.modifiedAt || 0) - (a.modifiedAt || 0);
+    return dateOrder || String(a.fileName).localeCompare(String(b.fileName));
   });
-  return sorted;
 }
 
 // The OS of a package is read from the platform the package reports (.pkg is
@@ -2853,23 +2831,30 @@ function libraryOSLabel(family) {
   }
 }
 
-// Both filters only hide rows: the folder stays intact, so clearing a filter
-// brings the packages straight back.
+// Search and filters only hide rows: the folder stays intact, so clearing
+// them brings the packages straight back.
 function libraryMatchesFilters(item) {
   if (libraryState.account) {
     const account = String(item.account || '');
     if (libraryState.account === LIBRARY_NO_ACCOUNT ? account !== '' : account !== libraryState.account) return false;
   }
   if (libraryState.os && libraryOSFamily(item) !== libraryState.os) return false;
-  return true;
+
+  const query = (document.getElementById('library-filter')?.value || '').trim().toLowerCase();
+  if (!query) return true;
+  return [
+    libraryItemName(item),
+    item.fileName,
+    item.bundleId,
+    item.version
+  ].some(value => String(value || '').toLowerCase().includes(query));
 }
 
 async function refreshLibrary(reportErrors = false) {
   if (libraryState.loading) return;
   libraryState.loading = true;
   try {
-    const params = new URLSearchParams({ sort: libraryState.sort, order: libraryState.order });
-    const res = await fetch(`/api/library?${params.toString()}`);
+    const res = await fetch('/api/library?sort=date&order=desc');
     const data = await res.json();
     if (!data.success) {
       if (reportErrors) showToast(data.message || batchText('library_load_failed'), 'error');
@@ -3013,12 +2998,7 @@ function renderLibrary() {
   const emptyEl = document.getElementById('library-empty');
   const directoryEl = document.getElementById('library-directory');
   const summaryEl = document.getElementById('library-summary');
-  const orderBtn = document.getElementById('library-order-btn');
-  const sortSelect = document.getElementById('library-sort');
   if (!listEl) return;
-
-  if (sortSelect && sortSelect.value !== libraryState.sort) sortSelect.value = libraryState.sort;
-  if (orderBtn) orderBtn.textContent = libraryState.order === 'asc' ? '↑' : '↓';
 
   if (directoryEl) directoryEl.textContent = libraryState.directory || '';
 
@@ -3045,7 +3025,11 @@ function renderLibrary() {
   }
 
   if (emptyEl) {
-    const filtersActive = !!(libraryState.account || libraryState.os);
+    const filtersActive = !!(
+      libraryState.account ||
+      libraryState.os ||
+      (document.getElementById('library-filter')?.value || '').trim()
+    );
     emptyEl.style.display = items.length === 0 ? 'block' : 'none';
     const emptyText = document.getElementById('library-empty-text');
     if (emptyText) {
@@ -3263,19 +3247,6 @@ function handleLibraryListClick(event) {
     return;
   }
   deleteLibraryItem(fileName);
-}
-
-function setLibrarySort(value) {
-  if (LIBRARY_SORTS.indexOf(value) < 0) return;
-  libraryState.sort = value;
-  localStorage.setItem('ipatool_library_sort', value);
-  renderLibrary();
-}
-
-function toggleLibraryOrder() {
-  libraryState.order = libraryState.order === 'asc' ? 'desc' : 'asc';
-  localStorage.setItem('ipatool_library_order', libraryState.order);
-  renderLibrary();
 }
 
 function setLibraryAccountFilter(account) {

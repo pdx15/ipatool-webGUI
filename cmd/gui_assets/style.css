@@ -3074,6 +3074,17 @@ body {
   border-radius: var(--radius-md);
 }
 
+.library-toolbar .library-search-wrapper {
+  flex: 1 1 280px;
+  max-width: 480px;
+}
+
+.library-toolbar .library-search-wrapper input {
+  min-width: 0;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+}
+
 .library-label {
   font-size: 0.8rem;
   color: var(--text-secondary);
@@ -3088,11 +3099,6 @@ body {
   border: 1px solid var(--border-color);
   background: var(--bg-card);
   color: var(--text-primary);
-}
-
-.library-order-btn {
-  min-width: 36px;
-  padding: 6px 8px;
 }
 
 .library-summary {

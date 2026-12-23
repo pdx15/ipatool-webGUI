@@ -849,14 +849,10 @@
         </div>
 
         <div class="library-toolbar">
-          <label class="library-label" for="library-sort" data-i18n="library_sort_label">Сортировка</label>
-          <select id="library-sort" class="library-select" onchange="setLibrarySort(this.value)">
-            <option value="date" data-i18n="library_sort_date">По дате</option>
-            <option value="name" data-i18n="library_sort_name">По названию</option>
-            <option value="size" data-i18n="library_sort_size">По размеру</option>
-            <option value="version" data-i18n="library_sort_version">По версии</option>
-          </select>
-          <button class="btn btn-outline btn-sm library-order-btn" id="library-order-btn" onclick="toggleLibraryOrder()" data-i18n-title="library_order_toggle">↓</button>
+          <div class="search-input-wrapper library-search-wrapper">
+            <input type="text" id="library-filter" data-i18n-placeholder="library_search_placeholder"
+                   placeholder="Фильтр по названию, Bundle ID, имени файла или версии" oninput="renderLibrary()">
+          </div>
 
           <label class="library-label" for="library-account-filter" data-i18n="library_filter_account_label">Аккаунт</label>
           <select id="library-account-filter" class="library-select" onchange="setLibraryAccountFilter(this.value)"></select>
