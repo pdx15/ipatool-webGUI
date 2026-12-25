@@ -22,15 +22,15 @@ import (
 //	2. the desktop user is allowed to open the device, which udev grants through
 //	   a rule with TAG+="uaccess" (or the classic plugdev group).
 //
-// A distribution that ships usbmuxd usually ships that rule with it, but a
-// minimal install, a container or a distribution without the package has
-// neither. The interface therefore reports the state and offers one button that
-// installs the rule and starts a mux service with the user's consent: the only
-// step that cannot live inside the archive, because it writes to /etc and needs
-// administrator rights.
+// A distribution that ships usbmuxd usually ships both the service and that
+// rule with it, but a minimal install, a container or a distribution without the
+// package may have neither. The interface reports the state, reuses
+// distribution-provided rules and services when present, and offers one button
+// to install only the missing fallback pieces with the user's consent. The step
+// that writes under /etc needs administrator rights.
 
 const (
-	// usbAccessRulesDir is where udev reads local rules from.
+	// usbAccessRulesDir is where locally installed rules are written.
 	usbAccessRulesDir = "/etc/udev/rules.d"
 	// usbAccessRulesName is the file the usbmuxd package uses, so an existing
 	// installation is recognised and never duplicated.
@@ -45,6 +45,24 @@ const (
 	// usbAccessInstallDir is where the bundled daemon is copied to, so the unit
 	// keeps working when the archive is moved.
 	usbAccessInstallDir = "/usr/local/lib/ipatool-webgui"
+)
+
+// Udev and systemd search these directories for package-managed rules and units.
+// In particular, Fedora and other usr-merged distributions install packages
+// under /usr/lib rather than /etc.
+var (
+	usbAccessRuleDirs = []string{
+		usbAccessRulesDir,
+		"/usr/lib/udev/rules.d",
+		"/lib/udev/rules.d",
+	}
+	usbMuxdSystemdUnitDirs = []string{
+		"/etc/systemd/system",
+		"/run/systemd/system",
+		"/usr/local/lib/systemd/system",
+		"/usr/lib/systemd/system",
+		"/lib/systemd/system",
+	}
 )
 
 // usbAccessFallbackRules is written when the bundle does not carry the udev file
@@ -70,6 +88,12 @@ type usbAccessStatus struct {
 	ServiceRunning bool `json:"serviceRunning"`
 	// RulesInstalled means a udev rule for Apple devices is present.
 	RulesInstalled bool `json:"rulesInstalled"`
+	// SystemServiceAvailable means the distribution provides usbmuxd.service.
+	// It is internal state; the UI only needs the resulting commands/status.
+	SystemServiceAvailable bool `json:"-"`
+	// BundledRuleShadowsSystem means an old app-installed rule in /etc overrides
+	// the matching package-managed rule and should be removed during setup.
+	BundledRuleShadowsSystem bool `json:"-"`
 	// Daemon is the path of the mux daemon the button would start.
 	Daemon string `json:"daemon,omitempty"`
 	// Rules is the udev file that is installed or would be installed.
@@ -82,7 +106,7 @@ type usbAccessStatus struct {
 
 // NeedsSetup reports whether anything has to be installed.
 func (s usbAccessStatus) NeedsSetup() bool {
-	return s.Supported && (!s.ServiceRunning || !s.RulesInstalled)
+	return s.Supported && (!s.ServiceRunning || !s.RulesInstalled || s.BundledRuleShadowsSystem)
 }
 
 // usbAccessStatusNow inspects the host without changing anything.
@@ -94,7 +118,13 @@ func usbAccessStatusNow() usbAccessStatus {
 
 	status.ServiceRunning = usbmuxServiceReachable()
 	status.RulesInstalled = usbAccessRulesInstalled()
-	status.Daemon = findUsbmuxdTool()
+	status.SystemServiceAvailable = systemdUnitInstalled("usbmuxd.service", usbMuxdSystemdUnitDirs)
+	if status.SystemServiceAvailable {
+		status.BundledRuleShadowsSystem = usbAccessBundledRuleShadowsSystem()
+	}
+	if !status.SystemServiceAvailable {
+		status.Daemon = findUsbmuxdTool()
+	}
 	status.Rules = usbAccessRulesTarget()
 	status.Commands = usbAccessCommands(status)
 
@@ -107,29 +137,71 @@ func usbAccessRulesTarget() string {
 }
 
 // usbAccessRulesInstalled reports whether any usbmuxd rule is already in place.
-// The name is not fixed across distributions, so the usual usbmuxd file is
-// checked first and then every rule that mentions the Apple vendor ID.
+// Udev reads both administrator overrides and distribution-provided rules; the
+// name is not fixed across distributions, so inspect every standard directory.
 func usbAccessRulesInstalled() bool {
-	if _, err := os.Stat(usbAccessRulesTarget()); err == nil {
-		return true
+	return usbAccessRulesInstalledIn(usbAccessRuleDirs)
+}
+
+func usbAccessRulesInstalledIn(directories []string) bool {
+	for _, directory := range directories {
+		if _, err := os.Stat(filepath.Join(directory, usbAccessRulesName)); err == nil {
+			return true
+		}
+
+		entries, err := os.ReadDir(directory)
+		if err != nil {
+			continue
+		}
+
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".rules") {
+				continue
+			}
+
+			data, readErr := os.ReadFile(filepath.Join(directory, entry.Name()))
+			if readErr != nil {
+				continue
+			}
+
+			if strings.Contains(string(data), `05ac`) {
+				return true
+			}
+		}
 	}
 
-	entries, err := os.ReadDir(usbAccessRulesDir)
-	if err != nil {
+	return false
+}
+
+func systemdUnitInstalled(unit string, directories []string) bool {
+	for _, directory := range directories {
+		info, err := os.Stat(filepath.Join(directory, unit))
+		if err == nil && !info.IsDir() {
+			return true
+		}
+	}
+
+	return false
+}
+
+func usbAccessBundledRuleShadowsSystem() bool {
+	return usbAccessBundledRuleShadowsSystemIn(usbAccessRulesTarget(), []string{
+		"/usr/lib/udev/rules.d",
+		"/lib/udev/rules.d",
+	})
+}
+
+// Only clean up an /etc override when it carries our private unit name and a
+// same-named Apple rule is present in a package-managed directory.
+func usbAccessBundledRuleShadowsSystemIn(localRule string, distroRuleDirs []string) bool {
+	localData, err := os.ReadFile(localRule)
+	if err != nil || !strings.Contains(string(localData), usbAccessServiceName+".service") {
 		return false
 	}
 
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".rules") {
-			continue
-		}
-
-		data, readErr := os.ReadFile(filepath.Join(usbAccessRulesDir, entry.Name()))
-		if readErr != nil {
-			continue
-		}
-
-		if strings.Contains(string(data), `05ac`) {
+	for _, directory := range distroRuleDirs {
+		data, err := os.ReadFile(filepath.Join(directory, usbAccessRulesName))
+		if err == nil && strings.Contains(string(data), `05ac`) {
 			return true
 		}
 	}
@@ -206,18 +278,38 @@ func bundledUsbRules() string {
 
 // usbAccessCommands lists the shell equivalent of the button.
 func usbAccessCommands(status usbAccessStatus) []string {
-	commands := []string{
-		fmt.Sprintf("sudo install -D -m 0644 %s %s", usbAccessRulesSourceLabel(), usbAccessRulesTarget()),
-		"sudo udevadm control --reload-rules && sudo udevadm trigger",
+	commands := make([]string, 0, 3)
+	if status.BundledRuleShadowsSystem {
+		commands = append(commands, fmt.Sprintf("sudo rm -f %s", shellQuote(usbAccessRulesTarget())))
+	} else if !status.RulesInstalled {
+		if status.SystemServiceAvailable {
+			commands = append(commands, usbAccessFallbackRulesCommand())
+		} else {
+			commands = append(commands, fmt.Sprintf(
+				"sudo install -D -m 0644 %s %s",
+				usbAccessRulesSourceLabel(), usbAccessRulesTarget(),
+			))
+		}
 	}
+	commands = append(commands, "sudo udevadm control --reload-rules && sudo udevadm trigger")
 
-	if status.Daemon != "" {
+	if status.SystemServiceAvailable {
+		commands = append(commands, "sudo systemctl start usbmuxd.service")
+	} else if status.Daemon != "" {
 		commands = append(commands, fmt.Sprintf("sudo %s -f", status.Daemon))
 	} else {
 		commands = append(commands, "sudo systemctl enable --now usbmuxd")
 	}
 
 	return commands
+}
+
+func usbAccessFallbackRulesCommand() string {
+	return fmt.Sprintf(
+		"sudo tee %s >/dev/null <<'IPATOOL_UDEV_RULES'\n%s\nIPATOOL_UDEV_RULES",
+		shellQuote(usbAccessRulesTarget()),
+		strings.TrimSpace(usbAccessFallbackRules),
+	)
 }
 
 // usbAccessRulesSourceLabel names the rules file for the command hint.
@@ -277,22 +369,38 @@ func usbAccessScript(status usbAccessStatus) (string, error) {
 
 	builder.WriteString("#!/bin/sh\nset -u\n")
 
-	rules := bundledUsbRules()
-	if rules != "" {
-		fmt.Fprintf(&builder, "install -D -m 0644 %s %s\n", shellQuote(rules), shellQuote(usbAccessRulesTarget()))
-	} else {
-		fallback, err := writeTemporaryFile("ipatool-usb-rules-*.rules", usbAccessFallbackRules)
-		if err != nil {
-			return "", err
-		}
+	if status.BundledRuleShadowsSystem {
+		fmt.Fprintf(&builder, "rm -f %s\n", shellQuote(usbAccessRulesTarget()))
+	} else if !status.RulesInstalled {
+		if status.SystemServiceAvailable {
+			// Do not install the bundled rule: it activates the bundled unit. A
+			// system usbmuxd service needs only the generic uaccess permissions.
+			fmt.Fprintf(
+				&builder,
+				"cat > %s <<'IPATOOL_UDEV_RULES'\n%s\nIPATOOL_UDEV_RULES\n",
+				shellQuote(usbAccessRulesTarget()),
+				strings.TrimSpace(usbAccessFallbackRules),
+			)
+		} else if rules := bundledUsbRules(); rules != "" {
+			fmt.Fprintf(&builder, "install -D -m 0644 %s %s\n", shellQuote(rules), shellQuote(usbAccessRulesTarget()))
+		} else {
+			fallback, err := writeTemporaryFile("ipatool-usb-rules-*.rules", usbAccessFallbackRules)
+			if err != nil {
+				return "", err
+			}
 
-		fmt.Fprintf(&builder, "install -D -m 0644 %s %s\n", shellQuote(fallback), shellQuote(usbAccessRulesTarget()))
+			fmt.Fprintf(&builder, "install -D -m 0644 %s %s\n", shellQuote(fallback), shellQuote(usbAccessRulesTarget()))
+		}
 	}
 
 	builder.WriteString("udevadm control --reload-rules || true\n")
 	builder.WriteString("udevadm trigger || true\n")
 
-	if status.Daemon != "" && !status.ServiceRunning {
+	if status.SystemServiceAvailable {
+		if !status.ServiceRunning {
+			builder.WriteString("systemctl start usbmuxd.service\n")
+		}
+	} else if status.Daemon != "" && !status.ServiceRunning {
 		fmt.Fprintf(&builder, "install -D -m 0755 %s %s/usbmuxd\n", shellQuote(status.Daemon), usbAccessInstallDir)
 
 		// The bundled daemon links against the libraries that travel next to it,
@@ -313,6 +421,8 @@ func usbAccessScript(status usbAccessStatus) (string, error) {
 		} else {
 			fmt.Fprintf(&builder, "nohup %s/usbmuxd %s >/var/log/ipatool-usbmuxd.log 2>&1 &\n", usbAccessInstallDir, strings.Join(usbmuxdServiceArgs(), " "))
 		}
+	} else if !status.ServiceRunning && hasSystemd() {
+		builder.WriteString("systemctl enable --now usbmuxd.service\n")
 	}
 
 	builder.WriteString("sleep 1\n")
